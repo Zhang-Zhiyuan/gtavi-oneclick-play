@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace LarpManager;
+
+public static class LocalFiles
+{
+    public const string GameExe = "game_scarlett_master.exe";
+    public const string Picture = @"data\7952987A\settings.ini";
+    public const string PrivateFolder = ".larp-manager";
+    public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+    public static string UserFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LarpManager");
+    public static string BasePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path.Trim())) throw new IOException("请选择完整的本地目录。");
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
+        if (string.Equals(full, Path.GetPathRoot(full), StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择专用的 Larp 子目录。");
+        return full;
+    }
+
+    public static string Inside(string root, string relative)
+    {
+        var parts = relative.Replace('\\', '/').Split('/');
+        if (parts.Any(p => p.Length == 0 || p == "." || p == ".." || p.EndsWith(' ') || p.EndsWith('.') ||
+            p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Regex.IsMatch(p, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", RegexOptions.IgnoreCase)))
+            throw new InvalidDataException("路径含有无效的文件名。");
+        var absolute = Path.GetFullPath(Path.Combine(root, Path.Combine(parts)));
+        if (!absolute.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("路径超出了安装目录。");
+        return absolute;
+    }
+
+    public static void NoLinks(string path)
+    {
+        for (string? p = Path.GetFullPath(path); p is not null; p = Path.GetDirectoryName(p))
+            if ((Directory.Exists(p) || File.Exists(p)) && (File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("此操作需要普通目录，检测到链接或挂载点：" + p);
+    }
+
+    public static void AtomicWrite(string destination, Action<FileStream> fill)
+    {
+        NoLinks(destination);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        string temp = destination + ".lm-" + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { fill(file); file.Flush(true); }
+            File.Move(temp, destination, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+    public static void Text(string path, string text) => AtomicWrite(path, s => s.Write(Encoding.UTF8.GetBytes(text)));
+    public static void Save<T>(string path, T obj) => Text(path, JsonSerializer.Serialize(obj, Json));
+    public static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? throw new InvalidDataException("无法读取 " + path);
+    public static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(f)).ToLowerInvariant(); }
+    public static void CopyAtomic(string from, string to) => AtomicWrite(to, f => { using var src = File.OpenRead(from); src.CopyTo(f); });
+
+    public static string? VersionAt(string root) =>
+        File.Exists(Path.Combine(root,"bin","larp.exe")) ? BuildVersion(root) : null;
+
+    public static string? BuildVersion(string root)
+    {
+        var build = Path.Combine(root,"BUILD.txt");
+        if (!File.Exists(build)) return null;
+        var first = File.ReadLines(build).Take(3);
+        var match = Regex.Match(string.Join(" ", first), @"\bv\d+\.\d+\.\d+(?:[.-][0-9A-Za-z]+)*", RegexOptions.IgnoreCase);
+        return match.Success ? match.Value : null;
+    }
+
+    public static bool HasInstallation(string root)
+    {
+        var owned=new FileInfo(Path.Combine(root,PrivateFolder,"owned.json"));
+        if(owned.Exists && owned.Length>2) return true;
+        bool engine=File.Exists(Path.Combine(root,"bin","larp.exe"));
+        if(engine && File.Exists(Path.Combine(root,"BUILD.txt"))) return true;
+        // Unmanaged official packages have these three independent layout markers.
+        return File.Exists(Path.Combine(root,"options.ini")) &&
+            Directory.Exists(Path.Combine(root,"bin","shader-replace")) &&
+            File.Exists(Path.Combine(root,"bin","dlss","nvngx_dlss.dll")) &&
+            (engine || BuildVersion(root)!=null);
+    }
+
+    public static string? GameAt(string root)
+    {
+        var file=Path.Combine(root,"game-dir.txt");
+        string? path=File.Exists(file)?File.ReadLines(file).FirstOrDefault()?.Trim():null;
+        if (GameExists(path)) return path;
+        string? parent=Path.GetDirectoryName(root);
+        if (parent != null && Directory.Exists(parent))
+            try { return Directory.EnumerateDirectories(parent).FirstOrDefault(GameExists); }
+            catch (UnauthorizedAccessException) { }
+        return null;
+    }
+    public static bool GameExists(string? path) => !string.IsNullOrWhiteSpace(path) && File.Exists(Path.Combine(path, GameExe));
+    public static void RequireStopped(string root)
+    {
+        string expected = Path.GetFullPath(Path.Combine(root,"bin","larp.exe"));
+        foreach (var process in Process.GetProcessesByName("larp"))
+        using (process)
+        {
+            string? name;
+            try { name=process.MainModule?.FileName; }
+            catch (InvalidOperationException) { continue; }
+            // A short-lived process can exit after enumeration and before MainModule opens it.
+            catch (System.ComponentModel.Win32Exception) when (process.HasExited) { continue; }
+            catch (System.ComponentModel.Win32Exception ex) { throw new IOException("检测到正在运行的 LARP，请先退出游戏。", ex); }
+            if (string.Equals(name, expected, StringComparison.OrdinalIgnoreCase)) throw new IOException("游戏正在运行。请先正常退出，再进行此操作。");
+        }
+    }
+    public static void ValidateInstallRoot(string root)
+    {
+        NoLinks(root);
+        if (!Directory.Exists(root)) return;
+        if (File.Exists(Path.Combine(root,GameExe))) throw new IOException("此处是游戏本体，请另选 Larp 组件目录。");
+        if (HasInstallation(root)) return;
+        if (Directory.EnumerateFileSystemEntries(root).Any(p => !string.Equals(Path.GetFileName(p),PrivateFolder,StringComparison.OrdinalIgnoreCase)) &&
+            !File.Exists(Path.Combine(root,PrivateFolder,"manager.json")))
+            throw new IOException("当前目录包含其他文件。首次部署请选择空目录或已有的 Larp 安装目录。");
+    }
+    public static FileStream Lock(string root)
+    {
+        root=BasePath(root); ValidateInstallRoot(root);
+        var home=Path.Combine(root,PrivateFolder); NoLinks(home); Directory.CreateDirectory(home);
+        var file=Path.Combine(home,"lock"); NoLinks(file);
+        try { return new FileStream(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
+        catch(IOException e) { throw new IOException("另一个管理器正在操作此安装，请稍后重试。",e); }
+    }
+}
+
+public sealed class Preferences
+{
+    public string InstallRoot {get;set;}="";
+    public string GameDir {get;set;}="";
+    public string Channel {get;set;}="stable";
+    public string Console {get;set;}="series-s";
+    public string Input {get;set;}="mnk";
+    public static Preferences Load()
+    {
+        var path=Path.Combine(LocalFiles.UserFolder,"preferences.json");
+        Preferences p=new();
+        try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); } catch(IOException) {} catch(JsonException) {}
+        if(string.IsNullOrWhiteSpace(p.InstallRoot))
+        {
+            var adjacent=Path.Combine(AppContext.BaseDirectory,"Larp");
+            p.InstallRoot=Directory.Exists(adjacent) || !Directory.Exists(@"D:\GTAVI\Larp") ? adjacent : @"D:\GTAVI\Larp";
+        }
+        try { if(!LocalFiles.GameExists(p.GameDir)) p.GameDir=LocalFiles.GameAt(p.InstallRoot) ?? p.GameDir; } catch(IOException) {}
+        return p;
+    }
+    public void Store(string? home=null) => LocalFiles.Save(Path.Combine(home??LocalFiles.UserFolder,"preferences.json"),this);
+}

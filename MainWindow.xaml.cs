@@ -1,0 +1,416 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Navigation;
+using Microsoft.Win32;
+
+namespace LarpManager;
+
+public partial class MainWindow : Window
+{
+    sealed record Choice(string Value, string Label) { public override string ToString() => Label; }
+
+    readonly Preferences prefs;
+    readonly Releases releases;
+    readonly string gpu;
+    readonly bool networkOnLoad;
+    readonly string? preferencesFolder;
+    ReleaseInfo? release;
+    Picture loadedPicture = Picture.Recommended;
+    string loadedTextLanguage = "keep";
+    string? currentVersion, previousVersion;
+    bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
+    CancellationTokenSource? activeWork, checking;
+
+    public MainWindow() : this(Preferences.Load(), new Releases(), true) { }
+    public MainWindow(Preferences preferences, Releases service, bool checkOnOpen, string? preferencesFolder = null)
+    {
+        InitializeComponent();
+        Title += " " + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+        prefs = preferences;
+        releases = service;
+        networkOnLoad = checkOnOpen;
+        this.preferencesFolder = preferencesFolder;
+        gpu = Hardware.NvidiaName();
+        GpuLabel.Text = gpu;
+        var work = SystemParameters.WorkArea;
+        Width = Math.Min(Width, work.Width);
+        Height = Math.Min(Height, work.Height);
+        RootBox.Text = prefs.InstallRoot;
+        GameBox.Text = prefs.GameDir;
+        SetupChoices();
+        Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
+        Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
+        Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
+        release = releases.Cached(ChannelValue);
+        cachedOnly = release != null;
+        LoadInstallation();
+        if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedIndex=1;
+        initialized = true;
+        Quality.SelectionChanged += (_, _) => UpdateRenderNote();
+        Resolution.SelectionChanged += (_, _) => UpdateRenderNote();
+        Upscaler.SelectionChanged += (_, _) => UpdateRenderNote();
+        FrameGen.SelectionChanged += (_, _) => UpdateRenderNote();
+        Channel.SelectionChanged += Channel_Changed;
+        Activated += (_,_) => { if(initialized && !busy && Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage(); };
+        Loaded += async (_, _) => { if (networkOnLoad) await CheckOnline(); };
+        Closing += OnClosing;
+    }
+
+    static void Set(ComboBox box, params (string Value, string Label)[] choices)
+    {
+        foreach (var (value, label) in choices) box.Items.Add(new Choice(value, label));
+    }
+    static string Value(ComboBox box) => (box.SelectedItem as Choice)?.Value ?? "default";
+    static void Choose(ComboBox box, string value)
+    {
+        var item = box.Items.OfType<Choice>().FirstOrDefault(x => x.Value == value);
+        if (item == null) { item = new Choice(value, "现有配置 · " + value); box.Items.Add(item); }
+        box.SelectedItem = item;
+    }
+    void SetupChoices()
+    {
+        Set(Resolution, ("default","游戏默认"));
+        foreach (var res in new[]{"1280x720","1664x936","1920x1080","2560x1440","3440x1440","3840x2160","5120x1440"})
+            Set(Resolution,(res,res.Replace("x"," × ")));
+        Set(Upscaler,("dlss","NVIDIA DLSS"),("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
+        Set(Quality,("native","原生抗锯齿"),("ultra quality","超高质量"),("quality","质量"),("balanced","平衡"),("performance","性能"),("ultra performance","极致性能"),("default","游戏默认"));
+        Set(FrameGen,("off","关闭"),("2x|fsr","FSR 2×"),("default","游戏默认"));
+        if (Hardware.SupportsDlssFg(gpu)) Set(FrameGen,("2x|dlss","NVIDIA DLSS 2×"));
+        Set(Sharp,("default","游戏默认"),("off","关闭"));
+        for(int i=1;i<=10;i++){ string v=(i/10m).ToString("0.#",CultureInfo.InvariantCulture);Set(Sharp,(v,v)); }
+        Set(Reflex,("on","开启"),("boost","开启 + Boost"),("off","关闭"),("default","游戏默认"));
+        Set(Blur,("off","关闭"),("on","开启"),("default","游戏默认"));
+        Set(Fps,("30","30 FPS"),("40","40 FPS"),("60","60 FPS"));
+        Set(ConsoleMode,("series-s","Xbox Series S"),("series-x","Xbox Series X"));
+        Set(Input,("mnk","键鼠 · 直接鼠标视角"),("auto","自动识别 / 手柄"));
+        Set(TextLanguage,("keep","保留游戏内选择"));
+        foreach(var language in GameTextLanguage.Choices) Set(TextLanguage,(language.Tag,language.Label));
+        Set(Channel,("stable","稳定版"),("preview","候选版 / 预发布"));
+    }
+    string ChannelValue => Value(Channel);
+    void ShowGameLanguage()
+    {
+        loadedTextLanguage="keep";
+        try
+        {
+            string? actual=GameTextLanguage.Read(RootBox.Text);
+            if(GameTextLanguage.Choices.Any(x=>x.Tag==actual)) loadedTextLanguage=actual!;
+            TextLanguage.IsEnabled=true;
+            LanguageNote.Text="游戏语言在下次启动时生效。";
+        }
+        catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            TextLanguage.IsEnabled=false;
+            LanguageNote.Text="无法读取游戏语言设置。"+ex.Message;
+        }
+        Choose(TextLanguage,loadedTextLanguage);
+    }
+    void SaveGameLanguage(string root)
+    {
+        string selection=Value(TextLanguage);
+        if(selection!="keep" && selection!=loadedTextLanguage)
+            GameTextLanguage.Apply(root,selection);
+        ShowGameLanguage();
+    }
+    void ShowPicture(Picture p)
+    {
+        loadedPicture=p;
+        Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
+        Choose(FrameGen,p.FrameGeneration is "off" or "default" ? p.FrameGeneration : p.FrameGeneration+"|"+p.Generator);
+        Choose(Fps,p.Fps);Choose(Sharp,p.Sharpening);Choose(Reflex,p.Reflex);Choose(Blur,p.Blur);
+        UpdateRenderNote();
+    }
+    Picture ReadPicture()
+    {
+        var fg=Value(FrameGen).Split('|',2);
+        var pic=new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
+            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Value(Fps));
+        pic.Validate();return pic;
+    }
+    void UpdateRenderNote()
+    {
+        string mode=Value(Quality), algo=Value(Upscaler);
+        string message=algo is "dlss" or "fsr" ? mode switch
+        {
+            "native" => "原生抗锯齿使用完整输出分辨率，显卡负载较高。",
+            "ultra quality" => "超高质量约以输出分辨率的 77% 渲染，适合优先保留细节。",
+            "quality" => "质量模式约以输出分辨率的 67% 渲染。想再清晰一些，可选「超高质量」。",
+            "balanced" => "平衡模式约以输出分辨率的 58% 渲染。",
+            "performance" => "性能模式约以输出分辨率的 50% 渲染，远景细节会减少。",
+            "ultra performance" => "极致性能约以输出分辨率的 33% 渲染。",
+            _ => "超分画质使用游戏默认值。"
+        } : "分辨率会在下一次启动游戏时生效。";
+        if(Value(FrameGen)=="2x|fsr")message+=" FSR 2× 每两帧之间生成一帧。";
+        RenderNote.Text=message;
+    }
+
+    void LoadInstallation(bool readPicture=true)
+    {
+        try
+        {
+            var installer=new Installer(RootBox.Text);
+            currentVersion=LocalFiles.VersionAt(installer.Root);
+            needsRepair=currentVersion==null && LocalFiles.HasInstallation(installer.Root);
+            if(needsRepair)currentVersion=installer.KnownVersion();
+            recovery=installer.NeedsRecovery;
+            previousVersion=installer.RollbackVersion();
+            if(readPicture)
+            {
+                ShowPicture(currentVersion!=null || needsRepair?Picture.Load(installer.Root):Picture.Recommended);
+                ShowGameLanguage();
+            }
+            string? game=LocalFiles.GameAt(installer.Root);
+            if(!LocalFiles.GameExists(GameBox.Text)&&game!=null) GameBox.Text=game;
+            if(recovery) Status("上次操作中断。点击「恢复安装」即可回到操作前的状态。",true);
+            else if(needsRepair) Status("运行文件不完整，请先修复。",true);
+            else if(currentVersion==null) Status("选择 LARP 目录后，点击「一键部署」。");
+            else if(!LocalFiles.GameExists(GameBox.Text)) Status("请在「安装与恢复」选择游戏本体目录。");
+            else Status("已读取本机设置，保存后将在下次启动时生效。");
+        }
+        catch(Exception ex){currentVersion=null; previousVersion=null; recovery=false;needsRepair=false;Status(ex.Message,true);}
+        Refresh();
+    }
+    void Refresh()
+    {
+        LocalVersion.Text=currentVersion??(needsRepair?"待修复":"未安装");
+        ChannelCaption.Text=ChannelValue=="preview"?"官方候选版":"官方稳定版";
+        OnlineVersion.Text=release?.Tag??(checking!=null?"检查中…":"待检查");
+        int compare=release!=null && currentVersion!=null ? ReleaseInfo.CompareVersions(release.Tag,currentVersion) : 1;
+        bool canDeploy=release!=null && compare>=0;
+        string action=recovery?"恢复安装":compare<0?"本机版本较新":needsRepair?"校验并修复":currentVersion==null?"一键部署":compare==0 && release!=null?"校验并修复":"一键更新";
+        InstallButton.Content=action;
+        bool cacheChange=release?.SeparateCache(currentVersion)??false;
+        ReleaseNote.Text=recovery?"检测到未完成的安装操作。":
+            release==null?"首次检查会从 LarpCity 的 GitHub 发布页读取完整包信息。":
+            needsRepair?"检测到已有安装缺少关键文件，修复时会保留存档、键位和画面设置。":
+            cacheChange && compare>0?"升级后首次启动会重建着色器，旧缓存随还原点保留。":
+            currentVersion==null?"部署 Windows NVIDIA 组件，首次启动会编译着色器。":
+            compare==0?"当前版本一致，可以校验和修复运行文件。":
+            compare<0?"当前通道发布的版本早于本机版本。":"更新会保留现有设置、键位和存档。";
+        if(cachedOnly && release!=null) ReleaseNote.Text+=" 版本信息来自上次检查。";
+        RollbackNote.Text=previousVersion==null?"首次升级后，这里会显示可还原的版本。":"可还原至 "+previousVersion+"，保留个人存档与设置。";
+        if(checking!=null) NetworkNote.Text="正在连接 LarpCity 的 GitHub 发布页…";
+        else if(release!=null) NetworkNote.Text=(cachedOnly?"上次成功检查":"已检查官方发布")+" · "+release.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+" · Windows NVIDIA 完整包";
+        else NetworkNote.Text="尚未取得官方完整包的版本和校验值。";
+        CheckButton.IsEnabled=!busy && checking==null;
+        InstallButton.IsEnabled=!busy && (canDeploy||recovery);
+        ZipButton.IsEnabled=!busy && canDeploy && !recovery;
+        RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
+        PathFields.IsEnabled=!busy;
+        ReleaseFields.IsEnabled=!busy;
+        GraphicsFields.IsEnabled=!busy;
+        LaunchFields.IsEnabled=!busy;
+        SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null;
+        PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
+        LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
+    }
+    void Status(string text,bool error=false)
+    {
+        StatusText.Text=text;
+        StatusText.Foreground=error?Brushes.Firebrick:new SolidColorBrush(Color.FromRgb(48,87,67));
+    }
+    void StorePreferences()
+    {
+        prefs.InstallRoot=RootBox.Text; prefs.GameDir=GameBox.Text;
+        prefs.Console=Value(ConsoleMode);prefs.Input=Value(Input);prefs.Channel=ChannelValue;
+        prefs.Store(preferencesFolder);
+    }
+    async Task CheckOnline()
+    {
+        checking?.Cancel();
+        using var operation=new CancellationTokenSource();
+        checking=operation;
+        string channel=ChannelValue;
+        Refresh();
+        try
+        {
+            var fresh=await releases.Check(channel,operation.Token);
+            if(checking==operation && !closing){ release=fresh;cachedOnly=false; }
+        }
+        catch(OperationCanceledException) when(operation.IsCancellationRequested){}
+        catch(Exception ex)
+        {
+            if(checking==operation && !closing)
+            {
+                release=releases.Cached(channel);cachedOnly=release!=null;
+                if(!busy) Status(release!=null?"联网检查失败，已载入上次确认的版本。":"检查失败："+ex.Message,true);
+            }
+        }
+        finally{if(checking==operation){checking=null;if(!closing)Refresh();}}
+    }
+    async void Check_Click(object sender,RoutedEventArgs e)=>await CheckOnline();
+    async void Channel_Changed(object sender,SelectionChangedEventArgs e)
+    {
+        if(!initialized)return;
+        release=releases.Cached(ChannelValue);cachedOnly=release!=null;
+        try{StorePreferences();}catch(Exception ex){Status(ex.Message,true);}
+        await CheckOnline();
+    }
+    void SelectPath(bool component)
+    {
+        try
+        {
+            var initial=component?RootBox.Text:GameBox.Text;
+            var dialog=new OpenFolderDialog{Title=component?"选择空目录或现有 Larp 组件目录":"选择含 game_scarlett_master.exe 的游戏本体目录",Multiselect=false};
+            if(Directory.Exists(initial))dialog.InitialDirectory=initial;
+            if(dialog.ShowDialog(this)!=true)return;
+            var path=LocalFiles.BasePath(dialog.FolderName);
+            if(component)
+            {
+                LocalFiles.ValidateInstallRoot(path);RootBox.Text=path;
+                GameBox.Text=LocalFiles.GameAt(path)??GameBox.Text;
+                LoadInstallation();
+            }
+            else
+            {
+                if(!LocalFiles.GameExists(path))throw new IOException("此目录中找不到 "+LocalFiles.GameExe+"。");
+                GameBox.Text=path;Refresh();Status("已选择游戏目录。");
+            }
+            StorePreferences();
+        }
+        catch(Exception ex){Status(ex.Message,true);}
+    }
+    void Root_Click(object sender,RoutedEventArgs e)=>SelectPath(true);
+    void Game_Click(object sender,RoutedEventArgs e)=>SelectPath(false);
+
+    void SaveSettings()
+    {
+        var root=LocalFiles.BasePath(RootBox.Text);
+        var pic=ReadPicture();
+        if(new Installer(root).NeedsRecovery)throw new IOException("请先恢复中断的安装。");
+        using var guard=LocalFiles.Lock(root);
+        LocalFiles.RequireStopped(root);
+        if(LocalFiles.VersionAt(root)==null)throw new IOException("请先部署 LARP。");
+        var oldPicture=Picture.Load(root);
+        pic.Store(root);
+        try{SaveGameLanguage(root);}
+        catch{if(oldPicture!=pic)oldPicture.Store(root);throw;}
+        if(LocalFiles.GameExists(GameBox.Text))
+        {
+            string file=Path.Combine(root,"game-dir.txt");
+            if(!File.Exists(file)||!File.ReadAllText(file).Trim().Equals(GameBox.Text,StringComparison.OrdinalIgnoreCase))
+                LocalFiles.Text(file,GameBox.Text+Environment.NewLine);
+        }
+        loadedPicture=pic;StorePreferences();
+    }
+    void Save_Click(object sender,RoutedEventArgs e)
+    {
+        try{SaveSettings();Status("设置已保存，下次启动游戏时生效。");}
+        catch(Exception ex){Status(ex.Message,true);}
+    }
+    async void Play_Click(object sender,RoutedEventArgs e)
+    {
+        if(busy)return;
+        busy=true;Refresh();
+        try
+        {
+            SaveSettings();Status("正在启动游戏…");
+            await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input));
+            Status("游戏进程已启动。运行日志保存在 LARP 目录的 logs 文件夹。");
+        }
+        catch(Exception ex){Status(ex.Message,true);}
+        finally{busy=false;Refresh();if(quitAfterWork)Close();}
+    }
+    async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel)
+    {
+        if(busy)return;
+        busy=true;
+        using var operation=new CancellationTokenSource();
+        activeWork=operation;
+        CancelButton.Visibility=allowCancel?Visibility.Visible:Visibility.Collapsed;
+        CancelButton.IsEnabled=true;
+        ProgressBar.Visibility=Visibility.Visible;ProgressBar.IsIndeterminate=true;
+        Refresh();
+        string result=success;bool error=false;
+        var progress=new Progress<WorkProgress>(p=>
+        {
+            if(activeWork!=operation)return;
+            Status(p.Text);
+            ProgressBar.IsIndeterminate=p.Percent<0;
+            if(p.Percent>=0)ProgressBar.Value=Math.Clamp(p.Percent,0,100);
+        });
+        try{await perform(progress,operation.Token);}
+        catch(OperationCanceledException){result="操作已取消。";error=false;}
+        catch(Exception ex){result=ex.Message;error=true;}
+        finally
+        {
+            activeWork=null;busy=false;
+            CancelButton.Visibility=Visibility.Collapsed;ProgressBar.Visibility=Visibility.Collapsed;
+            LoadInstallation(false);Status(result,error);
+            if(quitAfterWork)Close();
+        }
+    }
+    async Task Deploy(string? local)
+    {
+        Installer installer;
+        try{installer=new Installer(RootBox.Text);}catch(Exception ex){Status(ex.Message,true);return;}
+        if(installer.NeedsRecovery)
+        {
+            await Work(async (_,_)=>{await Task.Run(installer.Recover);LoadInstallation();},"已恢复上次操作前的版本。",false);
+            return;
+        }
+        if(release==null){Status("请先检查官方版本。",true);return;}
+        var target=release;
+        bool fresh=currentVersion==null && !needsRepair;
+        var game=GameBox.Text;
+        Picture? initial=null;
+        try{ LocalFiles.ValidateInstallRoot(installer.Root);LocalFiles.RequireStopped(installer.Root); if(fresh)initial=ReadPicture();StorePreferences(); }
+        catch(Exception ex){Status(ex.Message,true);return;}
+        await Work(async(progress,ct)=>
+        {
+            var zip=await releases.Package(target,progress,ct,local);
+            await installer.Install(zip,target,game,progress,ct);
+            if(initial!=null)
+            {
+                using var guard=LocalFiles.Lock(installer.Root);
+                LocalFiles.RequireStopped(installer.Root);
+                initial.Store(installer.Root);
+                SaveGameLanguage(installer.Root);
+                ShowPicture(initial);
+            }
+        },fresh?"已部署 "+target.Tag+(LocalFiles.GameExists(game)?"，可以启动游戏。":"。请选择游戏本体目录。"):"已完成 "+target.Tag+" 的安装与校验。",true);
+    }
+    async void Install_Click(object sender,RoutedEventArgs e)=>await Deploy(null);
+    async void Zip_Click(object sender,RoutedEventArgs e)
+    {
+        var dialog=new OpenFileDialog{Title="选择所选通道对应的官方 FULL.zip",Filter="官方完整包 (*.zip)|*.zip",CheckFileExists=true};
+        if(dialog.ShowDialog(this)==true)await Deploy(dialog.FileName);
+    }
+    async void Rollback_Click(object sender,RoutedEventArgs e)
+    {
+        if(previousVersion==null)return;
+        string version=previousVersion;
+        if(MessageBox.Show(this,"将还原运行文件至 "+version+"，并恢复该版本的着色器缓存（如有）。继续吗？","还原 LARP",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        var installer=new Installer(RootBox.Text);
+        await Work(async(progress,_)=>{progress.Report(new("正在校验还原点并恢复上一版"));await Task.Run(installer.Rollback);LoadInstallation();},"已还原至 "+version+"。",false);
+    }
+    void Cancel_Click(object sender,RoutedEventArgs e)
+    {
+        activeWork?.Cancel();CancelButton.IsEnabled=false;Status("正在取消，等待当前文件操作结束…");
+    }
+    void Logs_Click(object sender,RoutedEventArgs e)
+    {
+        try{Process.Start(new ProcessStartInfo(Path.Combine(RootBox.Text,"logs")){UseShellExecute=true});}
+        catch(Exception ex){Status(ex.Message,true);}
+    }
+    void OpenWebsite(string address)
+    {
+        try{Process.Start(new ProcessStartInfo(address){UseShellExecute=true});}
+        catch(Exception ex){Status(ex.Message,true);}
+    }
+    void Page_Click(object sender,RoutedEventArgs e)=>OpenWebsite(release?.Page??"https://github.com/larpcity/larp/releases");
+    void Share_RequestNavigate(object sender,RequestNavigateEventArgs e)
+    {
+        e.Handled=true;
+        OpenWebsite(e.Uri.OriginalString);
+    }
+    void OnClosing(object? sender,CancelEventArgs e)
+    {
+        if(busy){e.Cancel=true;quitAfterWork=true;activeWork?.Cancel();Status("正在结束当前操作，完成后管理器会自动关闭。");return;}
+        closing=true;checking?.Cancel();
+    }
+}
