@@ -126,8 +126,11 @@ public static class LocalFiles
         root=BasePath(root); ValidateInstallRoot(root);
         var home=Path.Combine(root,PrivateFolder); NoLinks(home); Directory.CreateDirectory(home);
         var file=Path.Combine(home,"lock"); NoLinks(file);
-        try { return new FileStream(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
+        FileStream guard;
+        try { guard = new FileStream(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
         catch(IOException e) { throw new IOException("另一个管理器正在操作此安装，请稍后重试。",e); }
+        try { SaveManager.RecoverLocked(root); return guard; }
+        catch { guard.Dispose(); throw; }
     }
 }
 

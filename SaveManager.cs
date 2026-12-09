@@ -1,0 +1,189 @@
+using System.Globalization;
+
+namespace LarpManager;
+
+internal sealed class PreparedSaves : IDisposable
+{
+    readonly string stage;
+    internal List<SaveSlot> Slots { get; }
+    internal PreparedSaves(string source, bool nativeFolder, CancellationToken ct)
+    {
+        stage = Directory.CreateTempSubdirectory("gtavi-save-").FullName;
+        try
+        {
+            LocalFiles.NoLinks(stage);
+            Slots = nativeFolder ? SavePackage.CopyNative(source, stage, ct) : SavePackage.Unpack(source, stage, ct);
+        }
+        catch { Dispose(); throw; }
+    }
+    public void Dispose() => SaveManager.RemoveTree(stage);
+}
+
+internal static class SaveManager
+{
+    internal static string BackupFolder(string root) => Path.Combine(LocalFiles.BasePath(root), "backups", "saves");
+    static string Transaction(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "save-import");
+    static bool Under(string file, string directory) => file.StartsWith(
+        Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    internal static SaveInventory Read(string root)
+    {
+        string profile = NativeSaves.Profile(root);
+        if (Directory.Exists(Transaction(root)))
+        {
+            using var guard = LocalFiles.Lock(root);
+            return NativeSaves.Scan(profile);
+        }
+        return NativeSaves.Scan(profile);
+    }
+    static void RequireReady(string root)
+    {
+        if (!LocalFiles.HasInstallation(root)) throw new IOException("请先选择已部署的 LARP 组件目录。");
+        if (new Installer(root).NeedsRecovery) throw new IOException("请先恢复中断的 LARP 安装。");
+        LocalFiles.RequireStopped(root);
+    }
+    static void RequireComplete(SaveInventory inventory)
+    {
+        if (inventory.Issues.Count > 0) throw new InvalidDataException("有存档无法完整读取：" + inventory.Issues[0]);
+    }
+
+    internal static void Export(string root, string? name, string dest, CancellationToken ct)
+    {
+        root = LocalFiles.BasePath(root);
+        dest = Path.GetFullPath(dest);
+        if (!string.Equals(Path.GetExtension(dest), ".zip", StringComparison.OrdinalIgnoreCase) ||
+            Under(dest, Path.Combine(root, "data")) || Under(dest, Path.Combine(root, LocalFiles.PrivateFolder)))
+            throw new IOException("请选择存档数据与管理器工作目录以外的 ZIP 文件。");
+        using var guard = LocalFiles.Lock(root);
+        RequireReady(root);
+        var inventory = NativeSaves.Scan(NativeSaves.Profile(root));
+        if (name == null) RequireComplete(inventory);
+        var slots = name == null ? inventory.Slots : inventory.Slots.Where(s => s.Name == name).ToList();
+        if (slots.Count == 0) throw new IOException("找不到要导出的存档，请刷新列表。");
+        SavePackage.Write(dest, slots, ct);
+    }
+
+    // Caller holds the per-installation lock. The two directory renames publish all selected slots together.
+    // 'before' exists only after the original profile was moved. 'ready' disappears at the commit point.
+    internal static void RecoverLocked(string root)
+    {
+        string work = Transaction(root);
+        LocalFiles.NoLinks(work);
+        if (!Directory.Exists(work)) return;
+        string profile = NativeSaves.Profile(root), before = Path.Combine(work, "before"), ready = Path.Combine(work, "ready");
+        LocalFiles.NoLinks(profile);
+        LocalFiles.NoLinks(before);
+        if (Directory.Exists(before))
+        {
+            if (!Directory.Exists(profile))
+            {
+                LocalFiles.RequireStopped(root);
+                Directory.Move(before, profile);
+            }
+            else if (Directory.Exists(ready))
+                throw new IOException("存档恢复时发现另一个程序创建了游戏存档。两份进度均已保留，请检查 " + work);
+        }
+        RemoveTree(work);
+    }
+
+    internal static void RemoveTree(string path)
+    {
+        LocalFiles.NoLinks(path);
+        if (!Directory.Exists(path)) return;
+        foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
+        {
+            LocalFiles.NoLinks(entry.FullName);
+            if (entry is DirectoryInfo) RemoveTree(entry.FullName);
+            else
+            {
+                if ((entry.Attributes & FileAttributes.ReadOnly) != 0) entry.Attributes &= ~FileAttributes.ReadOnly;
+                entry.Delete();
+            }
+        }
+        Directory.Delete(path);
+    }
+
+    static void CopyTree(string from, string to, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        LocalFiles.NoLinks(from);
+        Directory.CreateDirectory(to);
+        if (!Directory.Exists(from)) return;
+        foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos())
+        {
+            ct.ThrowIfCancellationRequested();
+            LocalFiles.NoLinks(entry.FullName);
+            string dest = Path.Combine(to, entry.Name);
+            if (entry is DirectoryInfo) CopyTree(entry.FullName, dest, ct);
+            else File.Copy(entry.FullName, dest);
+        }
+    }
+
+    static Dictionary<string, SaveSlot> ByName(SaveInventory inventory) =>
+        inventory.Slots.ToDictionary(s => s.Name, StringComparer.Ordinal);
+
+    internal static string? Import(string root, PreparedSaves package, IReadOnlyCollection<string> selection,
+        SaveInventory preview, CancellationToken ct)
+    {
+        root = LocalFiles.BasePath(root);
+        using var guard = LocalFiles.Lock(root);
+        RequireReady(root);
+        string profile = NativeSaves.Profile(root);
+        var current = NativeSaves.Scan(profile);
+        RequireComplete(current);
+        var local = ByName(current);
+        var shown = ByName(preview);
+        var chosen = package.Slots.Where(s => selection.Contains(s.Name)).ToList();
+        if (chosen.Count == 0 || chosen.Count != selection.Count) throw new IOException("请选择要导入的存档。");
+        foreach (var slot in chosen)
+            if (local.GetValueOrDefault(slot.Name)?.Stamp != shown.GetValueOrDefault(slot.Name)?.Stamp)
+                throw new IOException("本机存档在预览后已更新，请重新导入并核对。");
+        var replaced = chosen.Where(s => local.ContainsKey(s.Name)).Select(s => local[s.Name]).ToList();
+        if (current.Slots.Sum(s => s.Size) - replaced.Sum(s => s.Size) + chosen.Sum(s => s.Size) > NativeSaves.Quota)
+            throw new IOException("导入后将超过本游戏 256 MB 的存档容量。");
+        string work = Transaction(root), ready = Path.Combine(work, "ready"), before = Path.Combine(work, "before");
+        string? backup = null;
+        bool committed = false;
+        try
+        {
+            CopyTree(profile, ready, ct);
+            foreach (var slot in chosen)
+            {
+                string folder = Path.Combine(ready, NativeSaves.FolderName(slot.Name));
+                string version = "v" + checked((local.GetValueOrDefault(slot.Name)?.Highest ?? 0) + 1).ToString(CultureInfo.InvariantCulture);
+                SavePackage.CopyVersion(slot, Path.Combine(folder, version), ct);
+                var staged = NativeSaves.ReadContainer(folder);
+                if (staged?.Name != slot.Name) throw new InvalidDataException("无法校验暂存的槽位。");
+                NativeSaves.CheckGameData(staged, false, ct);
+            }
+            if (replaced.Count > 0)
+            {
+                string id = Guid.NewGuid().ToString("N")[..8];
+                backup = Path.Combine(BackupFolder(root), $"导入前-{DateTime.Now:yyyyMMdd-HHmmss}-{id}.zip");
+                SavePackage.Write(backup, replaced, ct, checkGameData: false);
+            }
+            var latest = NativeSaves.Scan(profile);
+            RequireComplete(latest);
+            if (latest.Slots.Count != local.Count || latest.Slots.Any(s => local.GetValueOrDefault(s.Name)?.Stamp != s.Stamp))
+                throw new IOException("导入期间游戏更新了存档，请重新读取后再试。");
+            ct.ThrowIfCancellationRequested();
+            LocalFiles.RequireStopped(root);
+            Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
+            if (Directory.Exists(profile)) Directory.Move(profile, before);
+            Directory.Move(ready, profile);
+            committed = true;
+            return backup;
+        }
+        finally
+        {
+            if (!committed) RecoverLocked(root);
+            else
+            {
+                // A successful swap stays committed if cleanup must be retried at the next lock.
+                try { RemoveTree(work); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+}

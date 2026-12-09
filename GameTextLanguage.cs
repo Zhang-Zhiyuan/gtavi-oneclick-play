@@ -15,7 +15,7 @@ public static class GameTextLanguage
     ];
 
     const string ContainerName = "SettingsProfileSettings";
-    const string RelativeContainer = @"data\7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a\SettingsProfileSettings~0b4e25fca06268d0";
+    const string RelativeContainer = NativeSaves.RelativeProfile + @"\SettingsProfileSettings~0b4e25fca06268d0";
     const string DataBlob = "Save Game Data";
     const string HeaderBlob = "Save Game Header";
     const int HeaderSize = 0x170;
@@ -30,21 +30,35 @@ public static class GameTextLanguage
     static void Put(Span<byte> data, int offset, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data[offset..], value);
 
     // The game's ASAV format hashes signed bytes with Jenkins one-at-a-time.
-    static uint Hash(ReadOnlySpan<byte> data, uint seed = 0)
+    static uint Accumulate(ReadOnlySpan<byte> data, uint h)
     {
         unchecked
         {
-            uint h = seed;
             foreach (byte b in data)
             {
                 h += (uint)(sbyte)b;
                 h += h << 10;
                 h ^= h >> 6;
             }
-            h += h << 3;
-            h ^= h >> 11;
-            return h + (h << 15);
+            return h;
         }
+    }
+    static uint Finish(uint h)
+    {
+        unchecked { h += h << 3; h ^= h >> 11; return h + (h << 15); }
+    }
+    static uint Hash(ReadOnlySpan<byte> data, uint seed = 0) => Finish(Accumulate(data, seed));
+    internal static uint DataChecksum(Stream stream, CancellationToken ct)
+    {
+        byte[] buffer = new byte[81920];
+        uint h = 0;
+        int count;
+        while ((count = stream.Read(buffer)) != 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            h = Accumulate(buffer.AsSpan(0, count), h);
+        }
+        return Finish(h);
     }
     static uint TagHash(string tag) => Hash(Encoding.ASCII.GetBytes(tag));
     static uint EnvelopeHash(byte[] data)
@@ -54,7 +68,7 @@ public static class GameTextLanguage
         head.Slice(0x160, 4).Clear();
         return Hash(head, 0x4bf672ed);
     }
-    static uint DescriptorHash(byte[] header)
+    internal static uint DescriptorHash(byte[] header)
     {
         uint h = Hash(header.AsSpan(0x10, 8));
         h = Hash(header.AsSpan(0x24, 0x100), h);
@@ -73,20 +87,6 @@ public static class GameTextLanguage
         stream.ReadExactly(bytes);
         return bytes;
     }
-    static List<string>? ManifestNames(byte[] bytes)
-    {
-        var names = new List<string>();
-        for (int i = 0; i < bytes.Length;)
-        {
-            if (bytes.Length - i < 4) return null;
-            uint length = U32(bytes, i);
-            i += 4;
-            if (length > bytes.Length-i || names.Count >= 256) return null;
-            names.Add(Encoding.UTF8.GetString(bytes, i, (int)length));
-            i += (int)length;
-        }
-        return names;
-    }
     static string BlobPath(string directory, int i) => Path.Combine(directory, i.ToString(CultureInfo.InvariantCulture));
     static Revision? Latest(string container)
     {
@@ -96,8 +96,7 @@ public static class GameTextLanguage
         foreach (string path in Directory.EnumerateDirectories(container, "v*"))
         {
             var name = Path.GetFileName(path);
-            if (name.Length>1 && name[0]=='v' && name[1]!='0' &&
-                ulong.TryParse(name.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out ulong n))
+            if (NativeSaves.VersionNumber(name, out ulong n))
                 versions.Add(n, path);
         }
         if (versions.Count == 0)
@@ -113,7 +112,7 @@ public static class GameTextLanguage
             var file = Path.Combine(path, "manifest");
             if (!File.Exists(file)) continue;
             var manifest = ReadLimited(file, 65536);
-            var names = ManifestNames(manifest);
+            var names = NativeSaves.ManifestNames(manifest, 256);
             if (names == null || names.Count<2 || names[0]!=ContainerName) continue;
             var blobs = names.Skip(2).ToList();
             if (!Enumerable.Range(0, blobs.Count).All(i => File.Exists(BlobPath(path, i)))) continue;

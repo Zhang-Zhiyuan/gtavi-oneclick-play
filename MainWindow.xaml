@@ -185,6 +185,50 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem x:Name="SavesTab" Header="存档管理">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button x:Name="RefreshSavesButton" DockPanel.Dock="Right" Content="刷新存档" Click="RefreshSaves_Click"/>
+                                    <TextBlock Text="本机存档" FontSize="18" FontWeight="SemiBold"/>
+                                </DockPanel>
+                                <DataGrid x:Name="SaveList" AutomationProperties.Name="本机存档列表" IsReadOnly="True" AutoGenerateColumns="False"
+                                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserReorderColumns="False"
+                                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E3EBE6" BorderBrush="#D1DED6"
+                                          RowHeight="36" ColumnHeaderHeight="30" MinHeight="112" MaxHeight="256" Background="White"
+                                          SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="SaveList_Changed">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="存档名称" Binding="{Binding Label}" Width="2*" MinWidth="105"/>
+                                        <DataGridTextColumn Header="槽位" Binding="{Binding Name}" Width="*" MinWidth="80"/>
+                                        <DataGridTextColumn Header="类型" Binding="{Binding Kind}" Width="70"/>
+                                        <DataGridTextColumn Header="保存时间" Binding="{Binding TimeText}" Width="128"/>
+                                        <DataGridTextColumn Header="大小" Binding="{Binding SizeText}" Width="62"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock x:Name="SavesNote" Style="{StaticResource Help}" Margin="0,9,0,0" AutomationProperties.LiveSetting="Polite"/>
+                                <WrapPanel Margin="0,7,0,0">
+                                    <Button x:Name="ExportSlotButton" Content="导出所选存档…" Click="ExportSlot_Click" Margin="0,4,8,0"/>
+                                    <Button x:Name="ExportAllButton" Content="导出全部…" Click="ExportAll_Click" Margin="0,4,8,0"/>
+                                    <Button x:Name="OpenSavesButton" Content="打开存档位置" Click="OpenSaves_Click" Margin="0,4,0,0"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,9,0,4">
+                            <StackPanel>
+                                <TextBlock Text="导入与恢复" FontSize="18" FontWeight="SemiBold"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,5" Text="退出游戏后，可导入启动器导出的 ZIP 或 LARP 原生存档文件夹。导入前可勾选槽位，已有的同名存档会自动备份。"/>
+                                <WrapPanel>
+                                    <Button x:Name="ImportZipButton" Content="导入存档包…" Click="ImportSaveZip_Click" Style="{StaticResource Primary}" Margin="0,4,8,0"/>
+                                    <Button x:Name="ImportFolderButton" Content="导入原生文件夹…" Click="ImportSaveFolder_Click" Margin="0,4,8,0"/>
+                                    <Button x:Name="SaveBackupsButton" Content="打开自动备份" Click="SaveBackups_Click" Margin="0,4,0,0"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem x:Name="InstallationTab" Header="安装与恢复">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
                     <StackPanel>

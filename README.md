@@ -1,6 +1,6 @@
 # GTAVI 一键玩
 
-在 Windows 上用键鼠或手柄通过 LARP 游玩 GTA VI。启动器可以部署和更新 LARP，调整光追阴影、超分辨率与插帧，在游戏中显示帧率、功耗和显存占用，并切换菜单和剧情字幕的语言。
+在 Windows 上用键鼠或手柄通过 LARP 游玩 GTA VI。启动器可以部署和更新 LARP，管理剧情存档，调整光追阴影、超分辨率与插帧，在游戏中显示帧率、功耗和显存占用，并切换菜单和剧情字幕的语言。
 
 **[下载 Windows x64 启动器](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/latest/download/GTAVI-OneClick-Play-win-x64.exe)** · [版本记录](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases)
 
@@ -27,6 +27,17 @@
 
 要同时看基础帧率和插帧后的帧率，请选择「详细帧率（含插帧）+ 硬件」。F9 可在游戏内切换 LARP 的统计面板。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/overlay/perf.rs)
 
+## 存档管理
+
+打开「存档管理」即可看到当前 LARP 安装中的剧情槽位、玩家资料和游戏设置。列表会从存档中读取名称和保存时间，游戏运行时也可点「刷新存档」。导入和导出前请先正常退出游戏。
+
+- **备份进度**　选中剧情槽位后点「导出所选存档」。要迁移到另一台电脑，点「导出全部」，把生成的 ZIP 复制到新电脑即可。
+- **恢复存档**　点「导入存档包」选择启动器生成的 ZIP，核对导入时间和本机时间，再勾选要恢复的条目。只想换剧情进度时，单选剧情槽位即可。新安装可以直接导入第一份存档。
+- **导入原生存档**　点「导入原生文件夹」选择备份里的 `saves` 文件夹、游戏配置文件夹或单个槽位。单个 `v数字` 版本目录也可导入。普通 ZIP 压缩的原生文件夹可先解压。
+- **找回覆盖前的进度**　每次导入前，已有的同名槽位会自动备份到当前 LARP 目录的 `backups/saves`。点「打开自动备份」即可找到对应 ZIP，再用「导入存档包」恢复。
+
+启动器会核对存档包的游戏标识、文件清单和 SHA-256，并验证已识别的游戏存档校验值。游戏保留多个版本时，列表读取最新的完整版本。[LARP 存档格式](https://github.com/larpcity/larp/blob/v1.2.4/crates/larp-hle/src/modules/xgamesave.rs)
+
 ## 从源码构建
 
 在 Windows 上安装 .NET 8 SDK 后，可以在仓库根目录用 PowerShell 构建。
@@ -36,6 +47,8 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 ```
 
 生成的单文件程序位于 `artifacts\publish\GTAVI 一键玩.exe`。
+
+运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
 
 ## 许可证
 

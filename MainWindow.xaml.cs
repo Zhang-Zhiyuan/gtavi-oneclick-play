@@ -54,6 +54,10 @@ public partial class MainWindow : Window
         LoadInstallation();
         if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
         initialized = true;
+        Tabs.SelectionChanged += async (_, e) =>
+        {
+            if (e.OriginalSource == Tabs && Tabs.SelectedItem == SavesTab) await ReadSavesAsync();
+        };
         Quality.SelectionChanged += (_, _) => UpdateRenderNote();
         Resolution.SelectionChanged += (_, _) => UpdateRenderNote();
         Upscaler.SelectionChanged += (_, _) => UpdateRenderNote();
@@ -263,6 +267,7 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
         LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
+        UpdateSaveButtons();
     }
     void Status(string text,bool error=false)
     {
@@ -370,7 +375,7 @@ public partial class MainWindow : Window
         catch(Exception ex){Status(ex.Message,true);}
         finally{busy=false;Refresh();if(quitAfterWork)Close();}
     }
-    async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel)
+    async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel,Func<string>? completed=null)
     {
         if(busy)return;
         busy=true;
@@ -388,7 +393,7 @@ public partial class MainWindow : Window
             ProgressBar.IsIndeterminate=p.Percent<0;
             if(p.Percent>=0)ProgressBar.Value=Math.Clamp(p.Percent,0,100);
         });
-        try{await perform(progress,operation.Token);}
+        try{await perform(progress,operation.Token);if(completed!=null)result=completed();}
         catch(OperationCanceledException){result="操作已取消。";error=false;}
         catch(Exception ex){result=ex.Message;error=true;}
         finally
