@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Navigation;
@@ -20,6 +21,8 @@ public partial class MainWindow : Window
     readonly string? preferencesFolder;
     ReleaseInfo? release;
     Picture loadedPicture = Picture.Recommended;
+    readonly Dictionary<string, ComboBox> detailBoxes = new();
+    readonly Dictionary<string, string> loadedDetails = new();
     string loadedTextLanguage = "keep";
     string? currentVersion, previousVersion;
     bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
@@ -45,10 +48,11 @@ public partial class MainWindow : Window
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
         Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
+        Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
         release = releases.Cached(ChannelValue);
         cachedOnly = release != null;
         LoadInstallation();
-        if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedIndex=1;
+        if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
         initialized = true;
         Quality.SelectionChanged += (_, _) => UpdateRenderNote();
         Resolution.SelectionChanged += (_, _) => UpdateRenderNote();
@@ -87,11 +91,61 @@ public partial class MainWindow : Window
         Set(Fps,("30","30 FPS"),("40","40 FPS"),("60","60 FPS"));
         Set(ConsoleMode,("series-s","Xbox Series S"),("series-x","Xbox Series X"));
         Set(Input,("mnk","键鼠 · 直接鼠标视角"),("auto","自动识别 / 手柄"));
+        Set(MonitorMode, ("hardware","紧凑面板 · 帧率、功耗与显存"), ("detailed","详细帧率（含插帧）+ 硬件"),
+            ("mini","仅精简帧率"), ("off","关闭自动显示"));
+        foreach (var option in GraphicsDetail.Options)
+        {
+            var group = new StackPanel { Margin = new Thickness(0, 0, 12, 11) };
+            group.Children.Add(new TextBlock { Text = option.Label, Style = (Style)FindResource("Label") });
+            var box = new ComboBox();
+            AutomationProperties.SetName(box, option.Label);
+            AutomationProperties.SetAutomationId(box, option.Key);
+            Set(box, option.Choices);
+            group.Children.Add(box);
+            DetailGrid.Children.Add(group);
+            detailBoxes.Add(option.Key, box);
+        }
         Set(TextLanguage,("keep","保留游戏内选择"));
         foreach(var language in GameTextLanguage.Choices) Set(TextLanguage,(language.Tag,language.Label));
         Set(Channel,("stable","稳定版"),("preview","候选版 / 预发布"));
     }
     string ChannelValue => Value(Channel);
+    void ShowDetails(string root)
+    {
+        string file = Path.Combine(root, LocalFiles.Picture);
+        foreach (var group in GraphicsDetail.Options.GroupBy(option => option.Section))
+        {
+            var values = IniFile.Read(file, group.Key);
+            foreach (var option in group)
+            {
+                string current = values.GetValueOrDefault(option.Key, "default");
+                loadedDetails[option.Key] = current;
+                Choose(detailBoxes[option.Key], current);
+            }
+        }
+    }
+    Dictionary<string, string> DetailEdits() => detailBoxes
+        .Where(pair => Value(pair.Value) != loadedDetails.GetValueOrDefault(pair.Key, "default"))
+        .ToDictionary(pair => pair.Key, pair => Value(pair.Value));
+
+    async void Sensors_Click(object sender, RoutedEventArgs e)
+    {
+        SensorButton.IsEnabled = false;
+        try
+        {
+            SensorPreview.Text = await Task.Run(() =>
+            {
+                using var sensors = new HardwareSensors();
+                return sensors.Read(explainMissingCpu: true);
+            });
+        }
+        catch (Exception) { SensorPreview.Text = "当前无法读取硬件传感器。"; }
+        finally
+        {
+            SensorPreview.Visibility = Visibility.Visible;
+            SensorButton.IsEnabled = true;
+        }
+    }
     void ShowGameLanguage()
     {
         loadedTextLanguage="keep";
@@ -161,6 +215,7 @@ public partial class MainWindow : Window
             if(readPicture)
             {
                 ShowPicture(currentVersion!=null || needsRepair?Picture.Load(installer.Root):Picture.Recommended);
+                ShowDetails(installer.Root);
                 ShowGameLanguage();
             }
             string? game=LocalFiles.GameAt(installer.Root);
@@ -203,6 +258,7 @@ public partial class MainWindow : Window
         PathFields.IsEnabled=!busy;
         ReleaseFields.IsEnabled=!busy;
         GraphicsFields.IsEnabled=!busy;
+        DetailFields.IsEnabled=!busy;
         LaunchFields.IsEnabled=!busy;
         SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
@@ -217,6 +273,7 @@ public partial class MainWindow : Window
     {
         prefs.InstallRoot=RootBox.Text; prefs.GameDir=GameBox.Text;
         prefs.Console=Value(ConsoleMode);prefs.Input=Value(Input);prefs.Channel=ChannelValue;
+        prefs.PerformanceHud=Value(MonitorMode);
         prefs.Store(preferencesFolder);
     }
     async Task CheckOnline()
@@ -285,10 +342,8 @@ public partial class MainWindow : Window
         using var guard=LocalFiles.Lock(root);
         LocalFiles.RequireStopped(root);
         if(LocalFiles.VersionAt(root)==null)throw new IOException("请先部署 LARP。");
-        var oldPicture=Picture.Load(root);
-        pic.Store(root);
-        try{SaveGameLanguage(root);}
-        catch{if(oldPicture!=pic)oldPicture.Store(root);throw;}
+        pic.Store(root, DetailEdits(), () => SaveGameLanguage(root));
+        ShowDetails(root);
         if(LocalFiles.GameExists(GameBox.Text))
         {
             string file=Path.Combine(root,"game-dir.txt");
@@ -309,7 +364,7 @@ public partial class MainWindow : Window
         try
         {
             SaveSettings();Status("正在启动游戏…");
-            await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input));
+            await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode));
             Status("游戏进程已启动。运行日志保存在 LARP 目录的 logs 文件夹。");
         }
         catch(Exception ex){Status(ex.Message,true);}
@@ -368,8 +423,8 @@ public partial class MainWindow : Window
             {
                 using var guard=LocalFiles.Lock(installer.Root);
                 LocalFiles.RequireStopped(installer.Root);
-                initial.Store(installer.Root);
-                SaveGameLanguage(installer.Root);
+                initial.Store(installer.Root, DetailEdits(), () => SaveGameLanguage(installer.Root));
+                ShowDetails(installer.Root);
                 ShowPicture(initial);
             }
         },fresh?"已部署 "+target.Tag+(LocalFiles.GameExists(game)?"，可以启动游戏。":"。请选择游戏本体目录。"):"已完成 "+target.Tag+" 的安装与校验。",true);

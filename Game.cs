@@ -29,7 +29,7 @@ public static class Hardware
 
 public static class Game
 {
-    public static ProcessStartInfo Engine(string root, string game, string console, string input, string gpu)
+    public static ProcessStartInfo Engine(string root, string game, string console, string input, string gpu, string monitorMode = "off")
     {
         if (!LocalFiles.GameExists(game)) throw new IOException("请选择包含 " + LocalFiles.GameExe + " 的游戏目录。");
         if (console is not ("series-s" or "series-x") || input is not ("mnk" or "auto"))
@@ -57,6 +57,7 @@ public static class Game
         if (Hardware.PrefersPresetK(gpu)) env["LARP_DLSS_PRESET"] = "K";
         env["LARP_FRAME_RATE"] = fps;
         env["LARP_DISPLAY_MODE"] = "borderless";
+        env["LARP_PERF_OVERLAY"] = PerformanceMode.NativePanel(monitorMode);
         env["LARP_DS_TRIGGERS"] = "1";
         env["LARP_PROMPTS"] = "auto";
         env["LARP_TRAINER"] = "1";
@@ -80,13 +81,13 @@ public static class Game
     static string ReadyEvent(string id) => @"Local\LarpManagerStart-" + id;
     static string FailurePath(string id) => Path.Combine(Path.GetTempPath(), "LarpManagerStart-" + id + ".txt");
 
-    public static async Task Start(string root, string game, string console, string input)
+    public static async Task Start(string root, string game, string console, string input, string monitorMode = "hardware")
     {
         var id = Guid.NewGuid().ToString("N");
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, ReadyEvent(id));
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root };
-        foreach (var arg in new[] { "--run-game", root, game, console, input, id }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode) }) start.ArgumentList.Add(arg);
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
         await Task.Run(() =>
         {
@@ -104,7 +105,8 @@ public static class Game
 
     public static int RunWorker(string[] args)
     {
-        if (args.Length != 6 || !Guid.TryParseExact(args[5], "N", out _)) return 2;
+        if (args.Length is not (6 or 7) || !Guid.TryParseExact(args[5], "N", out _)) return 2;
+        string monitorMode = args.Length == 7 ? PerformanceMode.Normalize(args[6]) : "off";
         try
         {
             string root = LocalFiles.BasePath(args[1]);
@@ -114,7 +116,7 @@ public static class Game
             using (var guard = LocalFiles.Lock(root))
             {
                 LocalFiles.RequireStopped(root);
-                var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], Hardware.NvidiaName());
+                var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], Hardware.NvidiaName(), monitorMode);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(root, folder);
@@ -130,15 +132,23 @@ public static class Game
             {
                 writer.WriteLine($"{DateTime.Now:O}  {LocalFiles.VersionAt(root)}  {args[3]}  {args[4]}  PID {engine.Id}");
                 var gate = new object();
+                void WriteLine(string line) { lock (gate) writer.WriteLine(line); }
+                WriteLine($"性能监控 {monitorMode} · LARP_PERF_OVERLAY={PerformanceMode.NativePanel(monitorMode)}");
                 async Task Pump(StreamReader stream)
                 {
-                    while (await stream.ReadLineAsync() is string line) lock (gate) writer.WriteLine(line);
+                    while (await stream.ReadLineAsync().ConfigureAwait(false) is string line) WriteLine(line);
                 }
                 var output = Pump(engine.StandardOutput);
                 var errors = Pump(engine.StandardError);
                 if (EventWaitHandle.TryOpenExisting(ReadyEvent(args[5]), out var signal))
                     using (signal) signal.Set();
-                Task.WhenAll(output, errors, engine.WaitForExitAsync()).GetAwaiter().GetResult();
+                var finished = Task.WhenAll(output, errors, engine.WaitForExitAsync());
+                if (PerformanceMode.ShowsHardware(monitorMode))
+                {
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine); }
+                    catch (Exception ex) { WriteLine("无法启动硬件监控。"+ex.Message); }
+                }
+                finished.GetAwaiter().GetResult();
                 writer.WriteLine($"{DateTime.Now:O}  exit {engine.ExitCode}");
                 return engine.ExitCode;
             }

@@ -138,6 +138,7 @@ public sealed class Preferences
     public string Channel {get;set;}="stable";
     public string Console {get;set;}="series-s";
     public string Input {get;set;}="mnk";
+    public string PerformanceHud {get;set;}="hardware";
     public static Preferences Load()
     {
         var path=Path.Combine(LocalFiles.UserFolder,"preferences.json");

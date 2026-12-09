@@ -26,30 +26,50 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
             throw new InvalidDataException("画面选项含有无效值。");
     }
     // Caller holds the installation lock; every write preserves other keys and comments.
-    public void Store(string root)
+    public void Store(string root, IReadOnlyDictionary<string, string>? detailEdits = null, Action? saveLanguage = null)
     {
         Validate();
         var settings=Path.Combine(root,LocalFiles.Picture);
         var options=Path.Combine(root,"options.ini");
-        string? nextPicture=IniFile.Render(settings,"picture",new()
+        var pictureValues = new Dictionary<string, string>
         {
             ["resolution"]=Resolution,["upscaler"]=Upscaler,["upscaler_mode"]=Quality,
             ["frame_generation"]=FrameGeneration,["frame_generator"]=Generator,["upscaler_sharpening"]=Sharpening,
             ["reflex"]=Reflex,["motion_blur"]=Blur
-        });
-        string? nextOptions=IniFile.Render(options,"",new(){["frame_rate"]=Fps});
-        if(nextOptions==null)
+        };
+        var experimental = new Dictionary<string, string>();
+        if (detailEdits != null)
         {
-            if(nextPicture!=null)LocalFiles.Text(settings,nextPicture);
-            return;
+            foreach (var (key, value) in detailEdits)
+            {
+                var setting = GraphicsDetail.Options.FirstOrDefault(option => option.Key == key);
+                if (setting == null || !setting.Choices.Any(choice => choice.Value == value))
+                    throw new InvalidDataException("不支持的画面细节选项：" + key);
+                var section = setting.Section == "picture" ? pictureValues : experimental;
+                section[key] = value;
+            }
         }
-        byte[]? previous=File.Exists(options)?File.ReadAllBytes(options):null;
-        LocalFiles.Text(options,nextOptions);
-        try { if(nextPicture!=null)LocalFiles.Text(settings,nextPicture); }
+        string? nextPicture = IniFile.Render(settings, ("picture", pictureValues), ("untested", experimental));
+        string? nextOptions = IniFile.Render(options, ("", new() { ["frame_rate"] = Fps }));
+        var written = new Stack<(string Path, byte[]? Previous)>();
+        try
+        {
+            foreach (var (path, next) in new[] { (options, nextOptions), (settings, nextPicture) })
+            {
+                if (next == null) continue;
+                byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                LocalFiles.Text(path, next);
+                written.Push((path, old));
+            }
+            saveLanguage?.Invoke();
+        }
         catch
         {
-            if(previous!=null)LocalFiles.AtomicWrite(options,f=>f.Write(previous));
-            else File.Delete(options);
+            foreach (var (path, previous) in written)
+            {
+                if (previous == null) File.Delete(path);
+                else LocalFiles.AtomicWrite(path, f => f.Write(previous));
+            }
             throw;
         }
     }
@@ -71,9 +91,16 @@ public static class IniFile
         }
         return map;
     }
-    public static string? Render(string file,string scope,Dictionary<string,string> values)
+    public static string? Render(string file, params (string Scope, Dictionary<string,string> Values)[] changes)
     {
         var prior=File.Exists(file)?File.ReadAllText(file):"";
+        string next = prior;
+        foreach (var (scope, values) in changes)
+            if (values.Count > 0) next = Merge(next, scope, values);
+        return next == prior ? null : next;
+    }
+    static string Merge(string prior,string scope,Dictionary<string,string> values)
+    {
         var eol=prior.Contains("\r\n")?"\r\n":"\n";
         var lines=prior.Replace("\r\n","\n").Split('\n').ToList();
         if(lines.Count>0 && lines[^1]=="")lines.RemoveAt(lines.Count-1);
@@ -95,7 +122,6 @@ public static class IniFile
         }
         if(!found){if(lines.Count>0)lines.Add("");lines.Add("["+scope+"]");insertion=lines.Count;}
         lines.InsertRange(insertion,values.Where(v=>!seen.Contains(v.Key)).Select(v=>v.Key+" = "+v.Value));
-        var next=string.Join(eol,lines)+eol;
-        return next==prior?null:next;
+        return string.Join(eol,lines)+eol;
     }
 }

@@ -160,7 +160,32 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="安装与恢复">
+            <TabItem Header="光追与监控">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
+                    <StackPanel x:Name="DetailFields">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="光追与画面细节" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <UniformGrid x:Name="DetailGrid" Columns="3" Margin="0,0,-12,0"/>
+                                <TextBlock Style="{StaticResource Help}" Text="LARP 将光追、光照、反射和体积效果列为实验项。画面变化取决于游戏版本和场景。"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,9,0,4">
+                            <StackPanel>
+                                <TextBlock Text="游戏内性能监控" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <TextBlock Text="启动游戏时显示" Style="{StaticResource Label}"/>
+                                <DockPanel LastChildFill="True">
+                                    <Button x:Name="SensorButton" DockPanel.Dock="Right" Margin="12,0,0,0" Content="读取当前硬件数据" Click="Sensors_Click"/>
+                                    <ComboBox x:Name="MonitorMode" AutomationProperties.Name="启动游戏时显示"/>
+                                </DockPanel>
+                                <TextBlock Margin="0,9,0,0" Style="{StaticResource Help}" Text="紧凑面板在游戏右上角显示帧率、显卡功耗、温度、利用率与显存。MSI Afterburner 提供 CPU 功耗时也会显示。F9 可切换 LARP 的详细统计。"/>
+                                <TextBlock x:Name="SensorPreview" Visibility="Collapsed" Margin="0,9,0,0" FontSize="13" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="InstallationTab" Header="安装与恢复">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
                     <StackPanel>
                         <Border Style="{StaticResource Card}">
