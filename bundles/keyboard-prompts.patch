@@ -1,6 +1,20 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 4f9c459..04bae76 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -165,6 +165,7 @@ pub fn run(
+             {
+                 larp_game::prompts::use_bound_keys(
+                     larp_hle::modules::gameinput::mouse::bound_keys(),
++                    larp_hle::modules::gameinput::mouse::keyboard_driving_wanted(),
+                 );
+             }
+             
+diff --git a/crates/larp-game/Cargo.toml b/crates/larp-game/Cargo.toml
+index 6b9ea61..510cfb8 100644
 --- a/crates/larp-game/Cargo.toml
 +++ b/crates/larp-game/Cargo.toml
-@@ -17,7 +17,7 @@
+@@ -17,7 +17,7 @@ zlib-rs.workspace = true
  [target.'cfg(windows)'.dependencies]
  thiserror.workspace = true
  larp-loader.workspace = true
@@ -9,9 +23,11 @@
  
  [lints]
  workspace = true
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+index e51578c..811ebdd 100644
 --- a/crates/larp-game/src/prompts.rs
 +++ b/crates/larp-game/src/prompts.rs
-@@ -182,9 +182,15 @@
+@@ -182,9 +182,15 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
          VK_BACK => "\u{232B}",
          VK_TAB => "Tab",
          VK_RETURN => "\u{21B5}",
@@ -30,7 +46,7 @@
          0x14 => "Caps",
          VK_ESCAPE => "Esc",
          0x20 => "Space",
-@@ -198,6 +204,13 @@
+@@ -198,6 +204,13 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
          VK_DOWN => "\u{2193}",
          0x2D => "Ins",
          0x2E => "Del",
@@ -44,7 +60,7 @@
          0x70 => "F1",
          0x71 => "F2",
          0x72 => "F3",
-@@ -210,6 +223,8 @@
+@@ -210,6 +223,8 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
          0x79 => "F10",
          0x7A => "F11",
          0x7B => "F12",
@@ -53,12 +69,10 @@
          b'0'..=b'9' => {
              let at = usize::from(virtual_key - b'0');
              DIGITS.get(at..=at)?
-@@ -222,6 +237,21 @@
-         }
-         _ => return None,
+@@ -224,6 +239,21 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
      })
-+}
-+
+ }
+ 
 +// Windows assigns these virtual keys different characters on different keyboard layouts.
 +#[cfg(windows)]
 +fn punctuation_label(vk: u8) -> Option<&'static str> {
@@ -72,13 +86,188 @@
 +            (!ch.is_control() && !ch.is_whitespace()).then(|| (code, ch.to_string()))
 +        }).collect()
 +    }).get(&vk).map(String::as_str)
++}
++
+ /// The letter the player's keyboard prints where the US layout has each of A to Z, for
+ /// the letters read by their place (`larp_core::pad::LETTER_POSITIONS`): on AZERTY the
+ /// prompt for forward shows Z, the key pressed, not W. Unset: the US letters.
+@@ -237,19 +267,24 @@ pub fn use_printed_letters(printed: [u8; 26]) -> bool {
+ 
+ /// The keys F1's MOUSE AND KEYBOARD binds to each control (`bindings.ini`),
+ /// when it is on: the prompts show those in place of the stand-in pad's.
+-static BOUND_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
++struct PromptBindings {
++    keys: Vec<(PadControl, Vec<u8>)>,
++    keyboard_driving: bool,
++}
++static BOUND_KEYS: OnceLock<PromptBindings> = OnceLock::new();
+ 
+ /// Has the prompts show `keys` (each control's keys, first choice first)
+ /// instead of the stand-in pad's. Called before the hook is placed; `false`
+ /// when keys were given already. A control that none of its keys can name
+ /// (bound to the mouse wheel, or not at all: the right stick is the mouse)
+ /// keeps its gamepad picture.
+-pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
+-    BOUND_KEYS.set(keys).is_ok()
++pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>, keyboard_driving: bool) -> bool {
++    BOUND_KEYS.set(PromptBindings { keys, keyboard_driving }).is_ok()
  }
  
- /// The letter the player's keyboard prints where the US layout has each of A to Z, for
-@@ -1026,6 +1056,56 @@
++#[cfg(test)]
+ fn input_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+-    labels_for(BOUND_KEYS.get().map(Vec::as_slice), controls)
++    labels_for(BOUND_KEYS.get().map(|p| p.keys.as_slice()), controls)
+ }
+ 
+ /// [`input_labels`] with the bound keys given: with them, a control shows
+@@ -298,6 +333,11 @@ fn cap() -> Contour {
+ /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
+ /// in two rows of two keys for four. `None` when a character has no glyph.
+ fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
++    let room = CELL_TWIPS - 2 * LABEL_MARGIN_TWIPS;
++    label_in_box(keys, glyphs, Point { x: CELL_TWIPS / 2, y: CELL_TWIPS / 2 }, room, room)
++}
++
++fn label_in_box(keys: &[&str], glyphs: &HashMap<char, Glyph>, center: Point, width: i32, height: i32) -> Option<Vec<Contour>> {
+     let rows: Vec<String> = if keys.len() == 4 {
+         keys.chunks(2).map(<[&str]>::concat).collect()
+     } else {
+@@ -345,11 +385,9 @@ fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
+     if !(widest > 0.0 && tallest_row > 0.0) {
+         return None;
+     }
+-    let room = f64::from(CELL_TWIPS - 2 * LABEL_MARGIN_TWIPS);
+-    let scale = (room / widest)
+-        .min(room / (bottom - top))
++    let scale = (f64::from(width) / widest)
++        .min(f64::from(height) / (bottom - top))
+         .min(TALLEST_ROW_TWIPS / tallest_row);
+-    let middle = f64::from(CELL_TWIPS) / 2.0;
+     let mut contours = Vec::new();
+     for (row, (low, high)) in placed.iter().zip(&widths) {
+         // Inside the cell by construction, so the conversion keeps the value.
+@@ -358,14 +396,36 @@ fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
+             reason = "a position inside one icon cell"
+         )]
+         let twips = |[x, y]: EmPoint| Point {
+-            x: (middle + (x - (low + high) / 2.0) * scale).round() as i32,
+-            y: (middle + (y - (top + bottom) / 2.0) * scale).round() as i32,
++            x: (f64::from(center.x) + (x - (low + high) / 2.0) * scale).round() as i32,
++            y: (f64::from(center.y) + (y - (top + bottom) / 2.0) * scale).round() as i32,
+         };
+         contours.extend(row.iter().map(|contour| contour.map(twips)));
+     }
+     Some(contours)
+ }
+ 
++// Static icon for the two directions of the left stick's vertical axis.
++const LEFT_STICK_VERTICAL: u32 = 18;
++const DRIVER_AXIS: [&str; 3] = ["Shift", "/", "Ctrl"];
++
++// One shared icon movie is loaded at startup. Icon 18 is used both on foot
++// and for vehicle equipment. Mark the driver row with a small side-view car.
++fn vehicle_axis_label(on_foot: Option<&[&str]>, glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
++    let mut ink = Vec::new();
++    if let Some([up, down]) = on_foot {
++        ink.extend(label_in_box(&[up, "/", down], glyphs, Point { x: 640, y: 395 }, 960, 430)?);
++    }
++    let y = if ink.is_empty() { 640 } else { 850 };
++    ink.extend(label_in_box(&DRIVER_AXIS, glyphs, Point { x: 764, y }, 852, 420)?);
++    let outline = [(0, 5), (13, -29), (48, -38), (73, -78), (147, -78),
++        (182, -40), (216, -31), (229, 3), (223, 29), (201, 29), (192, 51),
++        (166, 51), (155, 29), (73, 29), (64, 51), (37, 51), (26, 29), (0, 29), (0, 5)];
++    let point = |(x, dy)| Point { x: 90 + x, y: y + dy };
++    ink.push(Contour { start: point(outline[0]), edges: outline[1..].iter()
++        .map(|&p| Edge::Line(point(p))).collect() });
++    Some(ink)
++}
++
+ /// The icon number a class name ends in, after its last `_`.
+ fn icon_number(name: &[u8]) -> Option<u32> {
+     let digits = name.get(name.iter().rposition(|&byte| byte == b'_')? + 1..)?;
+@@ -502,14 +562,21 @@ pub(crate) fn key_caps(
+     movie: &[u8],
+     glyph: &dyn Fn(char) -> Option<Glyph>,
+ ) -> Result<Vec<u8>, Refusal> {
++    key_caps_for(movie, glyph, BOUND_KEYS.get())
++}
++
++fn key_caps_for(movie: &[u8], glyph: &dyn Fn(char) -> Option<Glyph>, bindings: Option<&PromptBindings>) -> Result<Vec<u8>, Refusal> {
+     let Icons { movie, icons } = read_icons(movie)?;
++    let keys_for = |number| labels_for(bindings.map(|b| b.keys.as_slice()), controls(number)?);
++    let driver_axis = bindings.is_some_and(|b| b.keyboard_driving) && icons.iter().any(|(n, _)| *n == LEFT_STICK_VERTICAL);
+     // The font is asked for each character once.
+     let mut asked = HashSet::new();
+     let mut glyphs: HashMap<char, Glyph> = HashMap::new();
+     for character in icons
+         .iter()
+-        .filter_map(|&(number, _)| input_labels(controls(number)?))
++        .filter_map(|&(number, _)| keys_for(number))
+         .flatten()
++        .chain(DRIVER_AXIS.into_iter().filter(|_| driver_axis))
+         .flat_map(str::chars)
+     {
+         if asked.insert(character)
+@@ -525,10 +592,13 @@ pub(crate) fn key_caps(
+         let [back, front, rest @ ..] = shapes.as_slice() else {
+             continue;
+         };
+-        let Some(keys) = controls(*number).and_then(input_labels) else {
+-            continue;
++        let keys = keys_for(*number);
++        let ink = if driver_axis && *number == LEFT_STICK_VERTICAL {
++            vehicle_axis_label(keys.as_deref(), &glyphs)
++        } else {
++            keys.and_then(|k| label(&k, &glyphs))
+         };
+-        let Some(label) = label(&keys, &glyphs).and_then(|label| gfx::shape(*front, BLACK, &label))
++        let Some(label) = ink.and_then(|shape| gfx::shape(*front, BLACK, &shape))
+         else {
+             continue;
+         };
+@@ -703,6 +773,37 @@ mod tests {
+         assert_eq!(input_labels(&[C::RightStick]), Some(vec!["H"]));
      }
  
-     #[test]
++    #[test]
++    fn shared_crane_axis_uses_the_driver_keys_and_keeps_the_players_foot_bindings() {
++        use PadControl as C;
++        let original = icon_movie(&known_icons());
++        let mut config = super::PromptBindings {
++            keys: vec![(C::LeftStickUp, vec![b'W']), (C::LeftStickDown, vec![b'S']),
++                (C::LeftStickRight, vec![b'D']), (C::RightStickLeft, vec![b'J'])],
++            keyboard_driving: false,
++        };
++        let draw = |config: &super::PromptBindings| super::key_caps_for(&original, &square, Some(config)).unwrap();
++        let foot = draw(&config);
++        config.keyboard_driving = true;
++        let driver = draw(&config);
++        let changed: Vec<_> = shape_bodies(&foot).into_iter().zip(shape_bodies(&driver))
++            .filter_map(|((id, a), (_, b))| (a != b).then_some(id)).collect();
++        assert_eq!(changed, [1801], "only the shared vertical icon needs another row");
++        assert_eq!(super::DRIVER_AXIS, ["Shift", "/", "Ctrl"]);
++        let driver_shape = |bytes: &[u8]| shape_bodies(bytes).into_iter()
++            .find(|(id, _)| *id == 1801).unwrap().1.to_vec();
++        config.keys[0].1 = vec![0x21];
++        assert_ne!(driver_shape(&driver), driver_shape(&draw(&config)), "custom foot key survives");
++        config.keys[0].1.clear();
++        let driver_only = draw(&config);
++        assert_ne!(driver_shape(&driver_only), picture(1801), "driver keys still work with no foot binding");
++        let glyphs = squares("WS/ShiftCtrl");
++        let ink = super::vehicle_axis_label(Some(&["W", "S"]), &glyphs).unwrap();
++        assert!(ink.iter().flat_map(Contour::points).all(|p| (50..1230).contains(&p.x) && (50..1230).contains(&p.y)));
++        assert!(ink.iter().take(3).flat_map(Contour::points).all(|p| p.y < 640));
++        assert!(ink.iter().skip(3).flat_map(Contour::points).all(|p| p.y > 640));
++    }
++
+     /// A square half an em wide on the baseline, clockwise with y up.
+     fn square(_: char) -> Option<Glyph> {
+         Some(Glyph {
+@@ -1025,6 +1126,56 @@ mod tests {
+         assert_eq!(controls(31), Some(&[PadControl::B][..]));
+     }
+ 
++    #[test]
 +    fn inward_stick_icons_name_both_keyboard_directions() {
 +        use PadControl as C;
 +        let mut bound = vec![
@@ -128,13 +317,14 @@
 +        assert!(checked > 0);
 +    }
 +
-+    #[test]
+     #[test]
      fn each_character_is_asked_for_once() {
          let asked = Cell::new(0);
-         let counting = |character| {
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 019d26e..d70370c 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -183,14 +183,14 @@
+@@ -183,14 +183,14 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
          key: "move_up",
          aliases: &["moveup"],
          label: "Move forward / Gas",
@@ -151,7 +341,7 @@
          default_text: "S",
      },
      ControlMeta {
-@@ -253,14 +253,14 @@
+@@ -253,14 +253,14 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
          key: "cover",
          aliases: &["rb"],
          label: "Cover / Next inventory (RB)",
@@ -168,7 +358,7 @@
          default_text: "Ctrl",
      },
      ControlMeta {
-@@ -287,8 +287,8 @@
+@@ -287,8 +287,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta {
          key: "view",
          aliases: &["back", "select"],
@@ -179,7 +369,7 @@
          default_text: "V",
      },
      ControlMeta {
-@@ -322,22 +322,22 @@
+@@ -322,22 +322,22 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta {
          key: "shoot_key",
          aliases: &["rt"],
@@ -207,7 +397,7 @@
          default_text: "Space",
      },
      ControlMeta {
-@@ -358,21 +358,21 @@
+@@ -358,21 +358,21 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
          key: "horn",
          aliases: &[],
          label: "Horn (in vehicle)",
@@ -233,7 +423,7 @@
          default_text: "none",
      },
      ControlMeta {
-@@ -385,78 +385,78 @@
+@@ -385,78 +385,78 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
      ControlMeta {
          key: "right_stick_drag",
          aliases: &[],
@@ -328,7 +518,7 @@
          default_text: "none",
      },
  ];
-@@ -872,6 +872,29 @@
+@@ -872,6 +872,29 @@ fn key_list(custom: &HashMap<String, String>, names: &[&str], default: u8) -> Ve
      vec![default]
  }
  
@@ -358,7 +548,7 @@
  fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
      let key_for = |names: &[&str], default: u8| -> Vec<u8> {
          for &name in names {
-@@ -894,34 +917,12 @@
+@@ -894,34 +917,12 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
          vec![default]
      };
  
@@ -395,7 +585,7 @@
      // `melee`: more keys for X beside jump's, none by default.
      for vk in key_for(&["melee"], 0) {
          if vk != 0 {
-@@ -1376,33 +1377,44 @@
+@@ -1376,33 +1377,44 @@ pub(crate) fn format_binding(control_key: &str) -> String {
      let Some(meta) = CONTROLS.iter().find(|m| m.key == control_key) else {
          return "(unknown)".to_owned();
      };
@@ -467,7 +657,7 @@
  }
  
  pub(crate) fn rebind_control(control_key: &str, raw_vk: u8) -> Result<(String, PathBuf), String> {
-@@ -1917,8 +1929,8 @@
+@@ -1917,8 +1929,8 @@ pub(crate) fn reset_defaults() -> Result<PathBuf, String> {
  
  /// The keys mouse & keyboard binds to each gamepad control (`controls.ini`,
  /// or the defaults), first choice first: what the key-cap prompts show
@@ -478,7 +668,7 @@
  pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      let cfg = load_config();
      bound_keys_of(&cfg)
-@@ -1955,6 +1967,9 @@
+@@ -1955,6 +1967,9 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      let mouse_claimed = |vk: u8| {
          cfg.buttons.iter().any(|&(k, _)| k == vk)
              || cfg.focus_vks.contains(&vk)
@@ -488,7 +678,7 @@
              || cfg.walk_vks.contains(&vk)
              || cfg.left_drag_vks.contains(&vk)
              || cfg.right_drag_vks.contains(&vk)
-@@ -1966,6 +1981,11 @@
+@@ -1966,6 +1981,11 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
              then(first, &[vk])
          }
      };
@@ -500,7 +690,7 @@
      vec![
          (C::Menu, keys(MENU)),
          (C::View, keys(VIEW)),
-@@ -1981,13 +2001,16 @@
+@@ -1981,13 +2001,16 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
          (C::RightShoulder, then_mouse(keys(RIGHT_SHOULDER), VK_XBUTTON2)),
          (C::LeftStick, keys(LEFT_STICK)),
          (C::RightStick, then_mouse(keys(RIGHT_STICK), VK_MBUTTON)),
@@ -520,7 +710,7 @@
      ]
  }
  
-@@ -3091,9 +3114,9 @@
+@@ -3091,9 +3114,9 @@ fn apply_driving_overrides(
          *left_trigger = (*left_trigger).max(on_any(&cfg.move_down));
          *right_trigger = (*right_trigger).max(on_any(&cfg.move_up));
      } else {
@@ -533,20 +723,19 @@
              *buttons |= RIGHT_SHOULDER;
          }
      }
-@@ -3266,8 +3289,10 @@
+@@ -3266,8 +3289,10 @@ fn ijkl_right_stick(keys: &[KeyState], flying: bool, flight: &FlightBinds) -> (f
  
  /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
  pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
 -    let cfg = load_config();
--
 +    mnk_pad_with_bindings(keys, &load_config())
 +}
-+
+ 
 +fn mnk_pad_with_bindings(keys: &[KeyState], cfg: &Bindings) -> PadState {
      let direct_active = crate::mousehook::active();
      let captured = CAPTURED.load(Ordering::Relaxed);
      let map_open = crate::mapmouse::is_map_active();
-@@ -3322,9 +3347,9 @@
+@@ -3322,9 +3347,9 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
  
      let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
      let mut buttons = if flying {
@@ -558,7 +747,7 @@
      };
  
      let wheel = WHEEL_ACCUM.swap(0, Ordering::Relaxed);
-@@ -3346,7 +3371,7 @@
+@@ -3346,7 +3371,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      let mut left_x = on_any(&cfg.move_right) - on_any(&cfg.move_left);
      if driving {
          apply_driving_overrides(
@@ -567,7 +756,7 @@
              keys,
              mb,
              wheel_open,
-@@ -3358,7 +3383,7 @@
+@@ -3358,7 +3383,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
          );
      } else if flying {
          apply_flight_overrides(
@@ -576,7 +765,7 @@
              keys,
              mb,
              &mut buttons,
-@@ -3914,7 +3939,8 @@
+@@ -3914,7 +3939,8 @@ mod tests {
      #[test]
      fn prompts_get_the_keys_that_drive_each_control() {
          use larp_core::pad::PadControl as C;
@@ -586,7 +775,7 @@
          // Issue #62: the prompts named the stand-in pad's keys (Y, X, C, F, ...)
          // while mouse & keyboard reads these.
          assert_eq!(keys_of(&bound, C::Y), vec![b'F']);
-@@ -3927,8 +3953,167 @@
+@@ -3927,8 +3953,167 @@ mod tests {
          assert_eq!(keys_of(&bound, C::RightTrigger), vec![0x01, b'X']);
          assert_eq!(keys_of(&bound, C::LeftTrigger), vec![0x02, b'Z']);
          assert_eq!(keys_of(&bound, C::LeftStickUp), vec![b'W']);
@@ -756,9 +945,11 @@
      }
  
      #[test]
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 14b7db3..c82dedc 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
-@@ -1143,8 +1143,11 @@
+@@ -1143,8 +1143,11 @@ fn show_controls(s: &State) {
              ));
              spans.push(span(WHEN_AT, tag, tag_tone));
          } else {
@@ -771,7 +962,7 @@
          }
          rows.push(row(
              if selected {
-@@ -1170,10 +1173,14 @@
+@@ -1170,10 +1173,14 @@ fn show_controls(s: &State) {
      let effect_text = if s.menu.rebind.is_some() {
          "Press any keyboard key or Mouse3/4/5 to bind. Esc cancels; Delete clears the binding.".to_owned()
      } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
@@ -790,10 +981,11 @@
      } else {
          "Applies immediately and updates controls.ini. Hotkeys while captured: [ / ] adjust sensitivity."
              .to_owned()
-@@ -1399,6 +1406,21 @@
+@@ -1398,6 +1405,21 @@ fn show_classic(s: &State) {
+ mod release_tests {
      use super::*;
  
-     #[test]
++    #[test]
 +    fn controls_labels_and_reset_hints_match_the_panel() {
 +        for meta in mouse::CONTROLS {
 +            assert!(larp_core::i18n::display_width(meta.label) < usize::from(VALUE_AT - LABEL_AT),
@@ -808,7 +1000,6 @@
 +        }
 +    }
 +
-+    #[test]
+     #[test]
      fn keys_still_down_after_the_dialog_keep_the_menu_waiting() {
          let t0 = Instant::now();
-         let until = t0 + DIALOG_RELEASE;
