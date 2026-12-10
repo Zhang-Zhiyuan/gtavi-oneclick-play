@@ -6,7 +6,7 @@
  larp-loader.workspace = true
 -windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
 +windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse"] }
-
+ 
  [lints]
  workspace = true
 --- a/crates/larp-game/src/prompts.rs
@@ -73,11 +73,11 @@
 +        }).collect()
 +    }).get(&vk).map(String::as_str)
  }
-
+ 
  /// The letter the player's keyboard prints where the US layout has each of A to Z, for
 @@ -1026,6 +1056,56 @@
      }
-
+ 
      #[test]
 +    fn inward_stick_icons_name_both_keyboard_directions() {
 +        use PadControl as C;
@@ -179,19 +179,22 @@
          default_text: "V",
      },
      ControlMeta {
-@@ -323,21 +323,21 @@
+@@ -322,22 +322,22 @@
+     ControlMeta {
          key: "shoot_key",
          aliases: &["rt"],
-         label: "Shoot fallback (RT)",
+-        label: "Shoot fallback (RT)",
 -        about: "Keyboard fallback for Right Trigger (LMB always fires/accelerates).",
++        label: "Shoot / right trigger (RT)",
 +        about: "A keyboard binding also accepts the left mouse button. A mouse binding uses the selected button.",
          default_text: "X",
      },
      ControlMeta {
          key: "aim_key",
          aliases: &["lt"],
-         label: "Aim fallback (LT)",
+-        label: "Aim fallback (LT)",
 -        about: "Keyboard fallback for Left Trigger (RMB always aims/brakes).",
++        label: "Aim / left trigger (LT)",
 +        about: "A keyboard binding also accepts the right mouse button. A mouse binding uses the selected button.",
          default_text: "Z",
      },
@@ -202,6 +205,32 @@
 -        about: "Vehicle handbrake when keyboard_driving=1 (yields to X in Cinematic Camera for Auto Drive).",
 +        about: "With Keyboard driving on, this applies the handbrake. In Cinematic Camera the key returns to its normal binding.",
          default_text: "Space",
+     },
+     ControlMeta {
+@@ -358,21 +358,21 @@
+         key: "horn",
+         aliases: &[],
+         label: "Horn (in vehicle)",
+-        about: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle. Unbound by default.",
++        about: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle.",
+         default_text: "none",
+     },
+     ControlMeta {
+         key: "radio_wheel",
+         aliases: &[],
+-        label: "Radio / vehicle menu (in vehicle)",
+-        about: "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle. Unbound by default.",
++        label: "Radio / vehicle menu",
++        about: "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle.",
+         default_text: "none",
+     },
+     ControlMeta {
+         key: "headlights",
+         aliases: &[],
+         label: "Headlights (in vehicle)",
+-        about: "While driving (keyboard_driving): toggles headlights (presses X; also duck if held). Replaces that key's on-foot action in a vehicle. Unbound by default.",
++        about: "While driving (keyboard_driving): toggles headlights (presses X; also duck if held). Replaces that key's on-foot action in a vehicle.",
+         default_text: "none",
      },
      ControlMeta {
 @@ -385,78 +385,78 @@
@@ -217,16 +246,18 @@
      ControlMeta {
          key: "flight_throttle_up",
          aliases: &["flightthrottleup"],
-         label: "Aircraft: throttle up / climb",
+-        label: "Aircraft: throttle up / climb",
 -        about: "Pilot seat only: plane throttle, helicopter climb (Right Trigger). Replaces the key's normal action while flying. Unbound by default (Classic PC profile: W, Num+).",
++        label: "Aircraft: increase thrust",
 +        about: "Pilot seat only: plane throttle, helicopter climb (Right Trigger). Replaces the key's normal action while flying.",
          default_text: "none",
      },
      ControlMeta {
          key: "flight_throttle_down",
          aliases: &["flightthrottledown"],
-         label: "Aircraft: throttle down / descend",
+-        label: "Aircraft: throttle down / descend",
 -        about: "Pilot seat only: plane brake / reverse, helicopter descend (Left Trigger). Unbound by default (Classic PC profile: S, Num-).",
++        label: "Aircraft: reduce thrust",
 +        about: "Pilot seat only: plane brake / reverse, helicopter descend (Left Trigger).",
          default_text: "none",
      },
@@ -249,16 +280,18 @@
      ControlMeta {
          key: "flight_pitch_down",
          aliases: &["flightpitchdown"],
-         label: "Aircraft: pitch forward (nose down)",
+-        label: "Aircraft: pitch forward (nose down)",
 -        about: "Pilot seat only: left stick forward. Unbound by default (Classic PC profile: Num8, I).",
++        label: "Aircraft: pitch nose down",
 +        about: "Pilot seat only: left stick forward.",
          default_text: "none",
      },
      ControlMeta {
          key: "flight_pitch_up",
          aliases: &["flightpitchup"],
-         label: "Aircraft: pitch back (nose up)",
+-        label: "Aircraft: pitch back (nose up)",
 -        about: "Pilot seat only: left stick back (lift off / climb). Unbound by default (Classic PC profile: Num5, K).",
++        label: "Aircraft: pitch nose up",
 +        about: "Pilot seat only: left stick back (lift off / climb).",
          default_text: "none",
      },
@@ -298,7 +331,7 @@
 @@ -872,6 +872,29 @@
      vec![default]
  }
-
+ 
 +// Button bindings in input order. The first valid INI name wins, including legacy aliases.
 +const BUTTON_BINDS: &[(&[&str], u8, u32)] = &[
 +    (&["menu", "start"], 0x1B, MENU),
@@ -328,7 +361,7 @@
 @@ -894,34 +917,12 @@
          vec![default]
      };
-
+ 
 -    // Supports both larp controls.ini names (sprint, jump, enter_vehicle, ...)
 -    // and Darner bindings.ini names (A, X, Y, B, LB, RB, LS, RS, Menu, View, DpadUp, MoveUp, ...),
 -    // including comma-separated multi-key binds (e.g. `A = Shift, Enter`).
@@ -362,7 +395,7 @@
      // `melee`: more keys for X beside jump's, none by default.
      for vk in key_for(&["melee"], 0) {
          if vk != 0 {
-@@ -1376,33 +1377,33 @@
+@@ -1376,33 +1377,44 @@
      let Some(meta) = CONTROLS.iter().find(|m| m.key == control_key) else {
          return "(unknown)".to_owned();
      };
@@ -396,6 +429,17 @@
 +    resolved_binding_text(meta, &guard.entries, &guard.bindings)
 +}
 +
++/// Binding restored by F10's Reset / Preset action.
++pub(crate) fn classic_binding_text(meta: &ControlMeta) -> String {
++    static CLASSIC: OnceLock<(HashMap<String, String>, Bindings)> = OnceLock::new();
++    let (entries, bindings) = CLASSIC.get_or_init(|| {
++        let entries = preset_entries(Profile::Classic);
++        let bindings = build_bindings(&entries);
++        (entries, bindings)
++    });
++    resolved_binding_text(meta, entries, bindings)
++}
++
 +fn resolved_binding_text(meta: &ControlMeta, entries: &HashMap<String, String>, cfg: &Bindings) -> String {
 +    let names = |keys: &[u8]| {
 +        let text: Vec<_> = keys.iter().filter(|&&vk| vk != 0).map(|&vk| vk_name(vk)).collect();
@@ -421,10 +465,10 @@
 +        _ => return "(unknown)".to_owned(),
 +    })
  }
-
+ 
  pub(crate) fn rebind_control(control_key: &str, raw_vk: u8) -> Result<(String, PathBuf), String> {
-@@ -1917,8 +1918,8 @@
-
+@@ -1917,8 +1929,8 @@
+ 
  /// The keys mouse & keyboard binds to each gamepad control (`controls.ini`,
  /// or the defaults), first choice first: what the key-cap prompts show
 -/// (`larp_game::prompts::use_bound_keys`). The right stick's directions are
@@ -434,7 +478,7 @@
  pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      let cfg = load_config();
      bound_keys_of(&cfg)
-@@ -1955,6 +1956,9 @@
+@@ -1955,6 +1967,9 @@
      let mouse_claimed = |vk: u8| {
          cfg.buttons.iter().any(|&(k, _)| k == vk)
              || cfg.focus_vks.contains(&vk)
@@ -444,7 +488,7 @@
              || cfg.walk_vks.contains(&vk)
              || cfg.left_drag_vks.contains(&vk)
              || cfg.right_drag_vks.contains(&vk)
-@@ -1966,6 +1970,11 @@
+@@ -1966,6 +1981,11 @@
              then(first, &[vk])
          }
      };
@@ -456,7 +500,7 @@
      vec![
          (C::Menu, keys(MENU)),
          (C::View, keys(VIEW)),
-@@ -1981,13 +1990,16 @@
+@@ -1981,13 +2001,16 @@
          (C::RightShoulder, then_mouse(keys(RIGHT_SHOULDER), VK_XBUTTON2)),
          (C::LeftStick, keys(LEFT_STICK)),
          (C::RightStick, then_mouse(keys(RIGHT_STICK), VK_MBUTTON)),
@@ -475,8 +519,8 @@
 +        stick_key(C::RightStickRight),
      ]
  }
-
-@@ -3091,9 +3103,9 @@
+ 
+@@ -3091,9 +3114,9 @@
          *left_trigger = (*left_trigger).max(on_any(&cfg.move_down));
          *right_trigger = (*right_trigger).max(on_any(&cfg.move_up));
      } else {
@@ -489,8 +533,8 @@
              *buttons |= RIGHT_SHOULDER;
          }
      }
-@@ -3266,8 +3278,10 @@
-
+@@ -3266,8 +3289,10 @@
+ 
  /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
  pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
 -    let cfg = load_config();
@@ -502,8 +546,8 @@
      let direct_active = crate::mousehook::active();
      let captured = CAPTURED.load(Ordering::Relaxed);
      let map_open = crate::mapmouse::is_map_active();
-@@ -3322,9 +3336,9 @@
-
+@@ -3322,9 +3347,9 @@
+ 
      let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
      let mut buttons = if flying {
 -        eval_flight_buttons(&cfg, keys, mb, direct_active)
@@ -512,9 +556,9 @@
 -        eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
 +        eval_buttons(cfg, keys, mb, driving, cinematic, direct_active)
      };
-
+ 
      let wheel = WHEEL_ACCUM.swap(0, Ordering::Relaxed);
-@@ -3346,7 +3360,7 @@
+@@ -3346,7 +3371,7 @@
      let mut left_x = on_any(&cfg.move_right) - on_any(&cfg.move_left);
      if driving {
          apply_driving_overrides(
@@ -523,7 +567,7 @@
              keys,
              mb,
              wheel_open,
-@@ -3358,7 +3372,7 @@
+@@ -3358,7 +3383,7 @@
          );
      } else if flying {
          apply_flight_overrides(
@@ -532,7 +576,7 @@
              keys,
              mb,
              &mut buttons,
-@@ -3914,7 +3928,8 @@
+@@ -3914,7 +3939,8 @@
      #[test]
      fn prompts_get_the_keys_that_drive_each_control() {
          use larp_core::pad::PadControl as C;
@@ -542,7 +586,7 @@
          // Issue #62: the prompts named the stand-in pad's keys (Y, X, C, F, ...)
          // while mouse & keyboard reads these.
          assert_eq!(keys_of(&bound, C::Y), vec![b'F']);
-@@ -3927,8 +3942,167 @@
+@@ -3927,8 +3953,167 @@
          assert_eq!(keys_of(&bound, C::RightTrigger), vec![0x01, b'X']);
          assert_eq!(keys_of(&bound, C::LeftTrigger), vec![0x02, b'Z']);
          assert_eq!(keys_of(&bound, C::LeftStickUp), vec![b'W']);
@@ -710,5 +754,59 @@
 +            }
 +        }
      }
-
+ 
      #[test]
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -1143,8 +1143,11 @@
+             ));
+             spans.push(span(WHEN_AT, tag, tag_tone));
+         } else {
++            let show_tag = larp_core::i18n::display_width(&value) < usize::from(WHEN_AT - VALUE_AT);
+             spans.push(span(VALUE_AT, value, Tone::Value));
+-            spans.push(span(WHEN_AT, tag, tag_tone));
++            if show_tag {
++                spans.push(span(WHEN_AT, tag, tag_tone));
++            }
+         }
+         rows.push(row(
+             if selected {
+@@ -1170,10 +1173,14 @@
+     let effect_text = if s.menu.rebind.is_some() {
+         "Press any keyboard key or Mouse3/4/5 to bind. Esc cancels; Delete clears the binding.".to_owned()
+     } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
+-        format!(
+-            "Default: {}. Applies immediately and updates controls.ini (keycap prompts update on restart).",
+-            mouse::CONTROLS[i].default_text
+-        )
++        let meta = &mouse::CONTROLS[i];
++        let binding = mouse::format_binding(meta.key);
++        if larp_core::i18n::display_width(&binding) >= usize::from(COLUMNS - VALUE_AT) {
++            format!("Full binding in controls.ini: {binding}")
++        } else {
++            format!("Classic PC preset: {}. Changes apply now. Restart the game to refresh keycaps.",
++                mouse::classic_binding_text(meta))
++        }
+     } else {
+         "Applies immediately and updates controls.ini. Hotkeys while captured: [ / ] adjust sensitivity."
+             .to_owned()
+@@ -1399,6 +1406,19 @@
+     use super::*;
+ 
+     #[test]
++    fn controls_labels_and_reset_hints_match_the_panel() {
++        for meta in mouse::CONTROLS {
++            assert!(larp_core::i18n::display_width(meta.label) < usize::from(VALUE_AT - LABEL_AT),
++                "{} overlaps its binding", meta.label);
++        }
++        for (control, expected) in [("sprint", "Space"), ("reload", "Ctrl"),
++            ("headlights", "H"), ("left_stick_drag", "Mouse4"), ("right_stick_drag", "R, Mouse5")] {
++            let meta = mouse::CONTROLS.iter().find(|m| m.key == control).unwrap();
++            assert_eq!(mouse::classic_binding_text(meta), expected, "Classic PC preset: {control}");
++        }
++    }
++
++    #[test]
+     fn keys_still_down_after_the_dialog_keep_the_menu_waiting() {
+         let t0 = Instant::now();
+         let until = t0 + DIALOG_RELEASE;
