@@ -192,7 +192,7 @@
                                     <Button Grid.Column="4" VerticalAlignment="Bottom" x:Name="LogsButton" Content="打开运行日志" Click="Logs_Click"/>
                                 </Grid>
                                 <TextBlock x:Name="KeyboardNote" Style="{StaticResource Help}" Margin="0,8,0,0"
-                                    Text="启动车辆提示双摇杆向内时，鼠标保持静止，同时按住「向右移动」和 J（默认 D + J）。右摇杆上、左、下、右分别用 I、J、K、L。F10 → Controls 可查看各场景的实际绑定，改键后重启游戏可刷新键帽。"/>
+                                    Text="启动车辆提示双摇杆向内时，鼠标保持静止，同时按住「向右移动」和 J（默认 D + J）。右摇杆上、左、下、右分别用 I、J、K、L。吊臂提示中，小汽车旁的 Shift / Ctrl 表示驾驶位的两个方向，分别按住即可。F10 → Controls 可查看绑定，改键后重启游戏可刷新键帽。"/>
                                 <TextBlock x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
@@ -207,6 +207,16 @@
                                 </Grid>
                                 <TextBlock Margin="0,9,0,0" Style="{StaticResource Help}" Text="硬件面板显示游戏帧率、显卡功耗、温度、利用率与显存。MSI Afterburner 提供 CPU 功耗时也会显示。F9 可切换 LARP 的详细统计。"/>
                                 <TextBlock x:Name="SensorPreview" Visibility="Collapsed" Margin="0,9,0,0" FontSize="13" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,5,0,4">
+                            <StackPanel>
+                                <TextBlock Text="故事模式修改器" FontSize="18" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="TrainerNote" Style="{StaticResource Help}" Margin="0,6,0,8"/>
+                                <TextBlock Text="首次安装后，进游戏按 Home 打开中文菜单。用方向键选择、Enter 切换、Backspace 返回。" Style="{StaticResource Help}"/>
+                                <TextBlock Text="玩家 → 无敌模式　　武器 → 弹药 → 无限弹药" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,8"/>
+                                <WrapPanel><Button x:Name="TrainerInstall" Content="安装并启用" Click="TrainerInstall_Click"/>
+                                    <Button x:Name="TrainerToggle" Margin="8,0,0,0" Click="TrainerToggle_Click"/></WrapPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>

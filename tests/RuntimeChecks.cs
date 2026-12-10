@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -41,8 +42,10 @@ internal static class RuntimeChecks
         win.Show();
         var hint=Field<TextBlock>("KeyboardNote");
         var input=Field<ComboBox>("Input");
-        Check(hint.Visibility==Visibility.Visible && hint.Text.Contains("D + J") && hint.Text.Contains("I、J、K、L"),
-            "keyboard help shows the inward-stick chord and all four directions");
+        Check(hint.Visibility==Visibility.Visible && hint.Text.Contains("D + J") && hint.Text.Contains("I、J、K、L") && hint.Text.Contains("吊臂") && hint.Text.Contains("Shift / Ctrl"),
+            "keyboard help shows the inward-stick chord, crane driver keys and all four right-stick directions");
+        Check(!Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerToggle").Visibility == Visibility.Collapsed,
+            "the story trainer awaits a compatible installed runtime");
         input.SelectedIndex=1;
         Check(hint.Visibility==Visibility.Collapsed,"controller mode hides the keyboard-only hint");
         input.SelectedIndex=0;
@@ -78,6 +81,8 @@ internal static class RuntimeChecks
         var status=Field<TextBlock>("StatusText").Text;
         Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.3.0-amd" && Picture.Load(root).Upscaler=="fsr" &&
             Field<Button>("PlayButton").IsEnabled,"actual offline button deploys AMD and saves FSR defaults ("+status+")");
+        Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
+            "the AMD install exposes the optional story trainer through the launch tab");
         var args=Game.Engine(root,game,"series-s","mnk",cards[0].Name).ArgumentList;
         int budgetArg=args.IndexOf("--stream-budget");
         Check(budgetArg>=0 && args[budgetArg+1]=="2500","balanced preset sends its streaming budget to the engine");
@@ -169,6 +174,57 @@ internal static class RuntimeChecks
                 picture.Upscaler=="fsr" && picture.Reflex=="off" && picture.Fps=="144", "valid settings for "+p.Label);
         }
     }
+    sealed class ArchiveResponse(byte[] bytes) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        }
+    }
+
+    static void TrainerChecks(string root, string game)
+    {
+        bool StartsWithTrainer() => Game.Engine(root, game, "series-s", "mnk", "AMD Radeon").Environment.ContainsKey(StoryTrainer.LaunchVariable);
+        void Install(byte[] bytes)
+        {
+            using var http = new HttpClient(new ArchiveResponse(bytes));
+            StoryTrainer.Install(root, Progress, Token, http).GetAwaiter().GetResult();
+        }
+        Check(!StartsWithTrainer() && StoryTrainer.Read(root) == default, "ordinary launches omit the trainer");
+        try { Install([1, 2, 3]); throw new Exception("trainer accepted an invalid download"); } catch (InvalidDataException) { }
+        Check(StoryTrainer.Read(root) == default, "a failed download leaves the installation untouched");
+        var path = Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP");
+        if (string.IsNullOrEmpty(path)) return;
+        var archive = File.ReadAllBytes(path);
+        Install(archive);
+        var dir = Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
+        var settings = Path.Combine(dir, "mods", "Kerosene", "settings.ini");
+        var plugin = Path.Combine(dir, "mods", "Kerosene.asi");
+        Check(StartsWithTrainer() && StoryTrainer.Read(root) is { Healthy: true, Enabled: true } &&
+            File.ReadAllText(settings).Contains("language=zh-CN") && File.ReadAllText(settings).Contains("menu_key=Home"),
+            "a verified package enables the menu with Chinese and the Home key");
+        Check(!File.Exists(Path.Combine(dir, "bin", "xinput1_4.dll")) && !File.Exists(Path.Combine(dir, "install.bat")) &&
+            !File.Exists(Path.Combine(root, "bin", "xinput1_4.dll")), "only the author's native mod payload was installed");
+        File.WriteAllText(settings, "language=en-US\nmenu_key=End\n");
+        File.WriteAllText(plugin, "corrupt");
+        try { _ = StartsWithTrainer(); throw new Exception("damaged active mod was launched"); } catch (IOException) { }
+        StoryTrainer.SetEnabled(root, false);
+        Check(!StartsWithTrainer(), "a damaged trainer can be disabled to launch normally");
+        Install(archive);
+        Check(StoryTrainer.Read(root) is { Healthy: true, Enabled: false } && File.ReadAllText(settings).Contains("menu_key=End"),
+            "repair restores the components while preserving preferences and disabled state");
+        var conflicting = Path.Combine(root, "mods", "ViceHook.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(conflicting)!);
+        File.WriteAllText(conflicting, "existing host");
+        try { StoryTrainer.SetEnabled(root, true); throw new Exception("duplicate host was enabled"); } catch (IOException) { }
+        Check(!StartsWithTrainer() && File.ReadAllText(conflicting) == "existing host", "an external mod host is preserved");
+        File.Delete(conflicting);
+        StoryTrainer.SetEnabled(root, true);
+        Check(StartsWithTrainer(), "re-enabling works offline");
+        StoryTrainer.SetEnabled(root, false);
+    }
+
     internal static void Run(string home)
     {
         foreach (var (w, h, hudW, hudH, margin) in new[] {
@@ -223,6 +279,7 @@ internal static class RuntimeChecks
             ManagedRuntime.IsEngine(root,launch.FileName),"AMD keyboard prompts, native launch arguments and FSR version");
         ManagedRuntime.Prepare(root);
         string amdComponent=LocalFiles.Hash(launch.FileName);
+        TrainerChecks(root, game);
         Check(amdComponent!=engineHash && LocalFiles.Hash(engine)==engineHash,"AMD key-cap component alongside the original engine");
         LocalFiles.Text(Path.Combine(root,"cache","before.txt"),"AMD cache");
         LocalFiles.Text(Path.Combine(root,"data","user-file"),"user data");

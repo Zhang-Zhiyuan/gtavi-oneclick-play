@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     readonly Dictionary<string, string> loadedDetails = new();
     string loadedTextLanguage = "keep";
     string? currentVersion, previousVersion;
+    StoryTrainer.State trainer;
+    string? trainerError;
     bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
     CancellationTokenSource? activeWork, checking;
 
@@ -299,6 +301,10 @@ public partial class MainWindow : Window
             else Status("已读取本机设置，保存后将在下次启动时生效。");
         }
         catch(Exception ex){currentVersion=null; previousVersion=null; installedPlatform=null;recovery=false;needsRepair=false;Status(ex.Message,true);}
+        trainer = default;
+        trainerError = null;
+        if (currentVersion != null)
+            try { trainer = StoryTrainer.Read(RootBox.Text); } catch (Exception ex) { trainerError = ex.Message; }
         Refresh();
     }
     void Refresh()
@@ -341,7 +347,31 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
         LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
+        bool trainerSupported = currentVersion is "v1.3.0" or "v1.3.0-amd";
+        TrainerNote.Text = trainerError ?? (!trainerSupported ? "请先部署内置 NVIDIA 或 AMD 版 LARP v1.3.0。" :
+            !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
+            !trainer.Healthy ? "修改器文件待修复。" : trainer.Enabled ? "已启用，下次启动游戏时加载。" : "已停用，保留修改器设置。");
+        TrainerInstall.Content = trainer.Installed ? "修复文件" : "安装并启用";
+        TrainerInstall.IsEnabled = trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null;
+        TrainerToggle.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
+        TrainerToggle.Content = trainer.Enabled ? "停用修改器" : "启用修改器";
+        TrainerToggle.IsEnabled = trainer.Enabled || (TrainerInstall.IsEnabled && trainer.Healthy);
         UpdateSaveButtons();
+    }
+
+    async void TrainerInstall_Click(object sender, RoutedEventArgs e)
+    {
+        var root = RootBox.Text;
+        await Work((progress, token) => Task.Run(() => StoryTrainer.Install(root, progress, token), token),
+            trainer.Installed ? "修改器文件已修复。" : "修改器已安装并启用。下次进入游戏按 Home 打开菜单。", true);
+    }
+
+    async void TrainerToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var root = RootBox.Text;
+        bool enable = !trainer.Enabled;
+        await Work((_, _) => Task.Run(() => StoryTrainer.SetEnabled(root, enable)),
+            enable ? "修改器已启用，下次启动游戏时加载。" : "修改器已停用，下次启动游戏时生效。", false);
     }
     void Status(string text,bool error=false)
     {

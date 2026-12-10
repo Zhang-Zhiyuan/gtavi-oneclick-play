@@ -54,6 +54,7 @@ public static class Game
         env["LARP_DS_TRIGGERS"] = "1";
         env["LARP_PROMPTS"] = "auto";
         env["LARP_TRAINER"] = "1";
+        StoryTrainer.ConfigureLaunch(root, start);
         if (input == "mnk")
         {
             env["LARP_CONTROLS"] = "mnk";
