@@ -23,6 +23,7 @@ Vehicle currentVehicle(Ped p) {
 void restoreVitals(Ped p) {
     int maximum = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
     if (maximum > 0) ENTITY::SET_ENTITY_HEALTH(p, maximum, Entity{}, FALSE, FALSE);
+    PED::_RESTORE_PED_STAMINA(p, 100.f);
     for (int i = 0; i < 6; ++i) {
         float value = PED::VI_GET_PED_VITAL_MAX(p, i);
         if (value > 0) PED::VI_SET_PED_VITAL(p, value, i);
@@ -42,7 +43,7 @@ void tripPrep(void*) {
     restoreVitals(p);
     Vehicle v = currentVehicle(p);
     if (v.valid()) service(v);
-    notice(v.valid() ? "角色体能已恢复，座驾已完成检修。" : "角色生命和体能已恢复。");
+    notice(v.valid() ? "角色生命和耐力已恢复，座驾已完成检修。" : "角色生命和耐力已恢复。");
 }
 void clearWanted(void*) {
     Ped p = currentPlayer();
@@ -142,7 +143,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
     if (!page) return KEROSENE_ERROR;
     struct Action { const char* name; const char* detail; KeroActionFn run; };
     const Action actions[] = {
-        {"出行整备", "恢复角色的生命和六项体能。坐在载具中时，同时检修、补胎和清洗座驾。", tripPrep},
+        {"出行整备", "恢复生命、耐力和当前角色可用的体能状态。乘车时，同时检修、补胎和清洗座驾。", tripPrep},
         {"清除当前通缉", "清除本次通缉。任务或其他已开启的通缉选项仍可再次设置星级。", clearWanted},
         {"检修并清洗座驾", "修复当前载具的引擎、车身、油箱和轮胎，并清洗车身。", serviceCar},
         {"停车并扶正座驾", "将当前载具停下，保留朝向并将车身扶正。", rightCar}

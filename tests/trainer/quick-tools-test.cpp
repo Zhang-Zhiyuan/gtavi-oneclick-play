@@ -47,7 +47,7 @@ int main() {
     assert(health == 22 && wanted == 4 && clockWrites == 0);
     inStory = true;
     use("出行整备");
-    assert(health == 150 && fixes == 0);
+    assert(health == 150 && stamina == 100 && fixes == 0);
     for (int i = 0; i < 6; ++i) assert(vitals[i] == 75.f + i);
     use("清除当前通缉");
     assert(wanted == 0);
