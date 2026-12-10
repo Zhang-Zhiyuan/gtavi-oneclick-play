@@ -1,0 +1,48 @@
+--- a/crates/larp-gpu/src/frame.rs
++++ b/crates/larp-gpu/src/frame.rs
+@@ -39,6 +39,33 @@
+     CLOCK.lock().unwrap_or_else(|e| e.into_inner())
+ }
+ 
++/// Respect the explicit high-refresh target at the device clock as well as in
++/// the title's settings. Keep slower intervals requested by cutscenes.
++fn high_fps_interval(requested: Duration, rate: Option<u32>) -> Duration {
++    match rate {
++        Some(hz @ 61..=1000) if requested <= SIXTIETH =>
++            requested.min(Duration::from_secs(1) / hz),
++        _ => requested,
++    }
++}
++
++#[cfg(test)]
++mod high_fps_tests {
++    use super::*;
++
++    #[test]
++    fn high_refresh_clock_and_slower_sequences() {
++        for hz in [61, 75, 90, 120, 144, 165, 240, 360, 1000] {
++            assert_eq!(high_fps_interval(SIXTIETH, Some(hz)), Duration::from_secs(1) / hz);
++            let cinematic = Duration::from_micros(33_333);
++            assert_eq!(high_fps_interval(cinematic, Some(hz)), cinematic);
++        }
++        for rate in [None, Some(0), Some(30), Some(40), Some(60), Some(1001)] {
++            assert_eq!(high_fps_interval(SIXTIETH, rate), SIXTIETH);
++        }
++    }
++}
++
+ /// Device method: a frame every `length` microseconds. The period is how
+ /// many intervals a frame may take to reach the display (pipeline depth),
+ /// not part of the rate.
+@@ -53,7 +80,10 @@
+         0 => SIXTIETH,
+         us => Duration::from_micros(u64::from(us)),
+     };
+-    tracing::info!(?interval, "frame interval: asked by the title");
++    let requested = interval;
++    let rate = std::env::var("LARP_FRAME_RATE").ok().and_then(|s| s.trim().parse().ok());
++    let interval = high_fps_interval(requested, rate);
++    tracing::info!(?requested, ?interval, ?rate, "frame interval: requested and selected");
+     // A new interval starts from now, after the last tick handed out.
+     let first = LAST
+         .iter()

@@ -1,0 +1,42 @@
+name: Build NVIDIA high FPS runtime
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - bundles/high-fps.patch
+      - .github/workflows/high-fps.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: larpcity/larp
+          ref: f2d29fea48a920b608c2e750d25ebfe06e0288c2
+          path: upstream
+          persist-credentials: false
+      - name: Build and test the v1.3.0 NVIDIA frame clock
+        working-directory: upstream
+        shell: pwsh
+        env:
+          LARP_BUILD: v1.3.0-manager-highfps
+          LARP_COMMIT: f2d29fea48a9-highfps
+        run: |
+          git apply --check ../bundles/high-fps.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git apply ../bundles/high-fps.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-gpu --lib high_refresh_clock_and_slower_sequences
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --release -p larp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-high-fps
+          path: upstream/target/release/larp.exe
+          if-no-files-found: error
