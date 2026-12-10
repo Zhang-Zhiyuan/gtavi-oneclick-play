@@ -10,11 +10,15 @@ internal static class StoryTrainer
     const string PackageUrl = "https://github.com/ACDevkit/Kerosene/releases/download/v0.10.1-alpha/Kerosene-0.10.1-alpha-larp.zip";
     const string PackageHash = "eae4d5c6810efa65087279b0241fba6a45cdfaa9b43cee0549d60d37d0fef537";
     const int PackageBytes = 2720281;
+    internal const string CacheName = "kerosene-" + Version + "-eae4d5c6810e.zip";
     const string PluginHash = "f04c2167785f5db2a87c5d74abf32a1324bbd65ec05a0ca7735394cdb024fbdd";
     const string HostHash = "becfed30ab81b0c15228c0e2239da8719f4ddd421baacf4a21e88857a420dd36";
     static readonly HttpClient Downloads = new() { MaxResponseContentBufferSize = PackageBytes, Timeout = TimeSpan.FromSeconds(90) };
 
-    internal readonly record struct State(bool Installed, bool Enabled, bool Healthy);
+    internal readonly record struct State(bool Installed, bool Enabled, bool HostHealthy, TrainerQuickTools.Status QuickTools)
+    {
+        internal bool Healthy => HostHealthy && QuickTools is not (TrainerQuickTools.Status.Damaged or TrainerQuickTools.Status.Conflict);
+    }
     internal static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
     internal static bool Enabled(string root) => File.Exists(Path.Combine(Folder(root), "enabled"));
 
@@ -28,7 +32,7 @@ internal static class StoryTrainer
         }
         var locale = Path.Combine(dir, "mods", "Kerosene", "locales", "zh-CN.ini");
         LocalFiles.NoLinks(locale);
-        return Matches("Kerosene.asi", PluginHash) && Matches("ViceHook.dll", HostHash) && File.Exists(locale);
+        return Matches("Kerosene.asi", PluginHash) && Matches("ViceHook.dll", HostHash) && new FileInfo(locale) is { Exists: true, Length: > 0 };
     }
 
     internal static State Read(string root)
@@ -37,15 +41,19 @@ internal static class StoryTrainer
         var receipt = Path.Combine(dir, "package.txt");
         LocalFiles.NoLinks(receipt);
         if (!Directory.Exists(dir)) return default;
-        var package = File.Exists(receipt) ? File.ReadAllText(receipt).Trim() : "";
-        if (!package.StartsWith("Kerosene ", StringComparison.Ordinal))
+        var package = new FileInfo(receipt) is { Exists: true, Length: <= 256 } ? File.ReadAllText(receipt).Trim() : "";
+        bool coreMatches;
+        try { coreMatches = FilesMatch(dir); }
+        catch (IOException) { coreMatches = false; }
+        catch (UnauthorizedAccessException) { coreMatches = false; }
+        if (!package.StartsWith("Kerosene ", StringComparison.Ordinal) && !(coreMatches && TrainerQuickTools.HasKnownReceipt(dir)))
             throw new IOException("修改器目录中有其他文件，启动器无法接管该目录。");
-        bool healthy;
-        try { healthy = package == "Kerosene " + Version &&
-            !File.Exists(Path.Combine(dir, "repair.pending")) && FilesMatch(dir); }
-        catch (IOException) { healthy = false; }
-        catch (UnauthorizedAccessException) { healthy = false; }
-        return new(true, Enabled(root), healthy);
+        bool healthy = coreMatches && package == "Kerosene " + Version && !File.Exists(Path.Combine(dir, "repair.pending"));
+        TrainerQuickTools.Status tools;
+        try { tools = TrainerQuickTools.Check(dir); }
+        catch (IOException) { tools = TrainerQuickTools.Status.Conflict; }
+        catch (UnauthorizedAccessException) { tools = TrainerQuickTools.Status.Conflict; }
+        return new(true, Enabled(root), healthy, tools);
     }
 
     static string CompatibleEngine(string root)
@@ -71,7 +79,11 @@ internal static class StoryTrainer
     internal static void ConfigureLaunch(string root, System.Diagnostics.ProcessStartInfo start)
     {
         if (!Enabled(root) || !ManagedRuntime.IsEngine(root, start.FileName)) return;
-        if (!Read(root).Healthy) throw new IOException("故事模式修改器文件不完整，请先修复或停用修改器。");
+        var state = Read(root);
+        if (!state.HostHealthy) throw new IOException("故事模式修改器文件不完整，请先修复或停用修改器。");
+        if (!state.Healthy) throw new IOException(state.QuickTools == TrainerQuickTools.Status.Conflict
+            ? "快捷工具路径被其他文件占用，请移开同名文件或停用修改器。"
+            : "快捷工具文件损坏，请在启动器中修复或停用修改器。");
         CheckOtherHosts(root, start.FileName);
         start.Environment[LaunchVariable] = "1";
     }
@@ -102,6 +114,30 @@ internal static class StoryTrainer
     static bool PackageMod(string name) => name is "mods/Kerosene.asi" or "mods/ViceHook.dll" ||
         (name.StartsWith("mods/Kerosene/", StringComparison.Ordinal) && Path.GetExtension(name) is ".ini" or ".png" or ".txt");
 
+    static bool EditableAsset(string name) =>
+        name is "mods/Kerosene/banner.png" or "mods/Kerosene/vehicles.txt" or "mods/Kerosene/weapons.txt" or
+            "mods/Kerosene/peds.txt" or "mods/Kerosene/scenarios.txt" or "mods/Kerosene/locations.txt" ||
+        name.EndsWith(".ini", StringComparison.Ordinal) && (name.StartsWith("mods/Kerosene/themes/", StringComparison.Ordinal) ||
+            name.StartsWith("mods/Kerosene/locales/", StringComparison.Ordinal));
+
+    static bool ValidPackage(byte[] bytes) => bytes.Length == PackageBytes &&
+        Convert.ToHexString(SHA256.HashData(bytes)).Equals(PackageHash, StringComparison.OrdinalIgnoreCase);
+
+    static async Task<(byte[] Bytes, bool Cached)> Package(string target, IProgress<WorkProgress> progress, HttpClient? client, CancellationToken token)
+    {
+        var cache = Path.Combine(target, CacheName);
+        LocalFiles.NoLinks(cache);
+        if (new FileInfo(cache) is { Exists: true, Length: PackageBytes })
+        {
+            var saved = await File.ReadAllBytesAsync(cache, token).ConfigureAwait(false);
+            if (ValidPackage(saved)) return (saved, true);
+        }
+        progress.Report(new("正在下载 Kerosene " + Version + "…", -1));
+        var bytes = await (client ?? Downloads).GetByteArrayAsync(PackageUrl, token).ConfigureAwait(false);
+        if (!ValidPackage(bytes)) throw new InvalidDataException("Kerosene 下载文件与发布版本的 SHA-256 不符。");
+        return (bytes, false);
+    }
+
     internal static async Task Install(string root, IProgress<WorkProgress> progress, CancellationToken token, HttpClient? client = null)
     {
         using var guard = LocalFiles.Lock(root);
@@ -109,12 +145,14 @@ internal static class StoryTrainer
         var before = Read(root);
         if (before.Installed) LocalFiles.RequireStopped(root);
         if (!before.Installed || before.Enabled) CheckOtherHosts(root, engine);
-        progress.Report(new("正在下载 Kerosene " + Version + "…", -1));
-        var bytes = await (client ?? Downloads).GetByteArrayAsync(PackageUrl, token).ConfigureAwait(false);
-        if (bytes.Length != PackageBytes || !Convert.ToHexString(SHA256.HashData(bytes)).Equals(PackageHash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Kerosene 下载文件与发布版本的 SHA-256 不符。");
-
         var target = Folder(root);
+        token.ThrowIfCancellationRequested();
+        if (before.HostHealthy && before.QuickTools != TrainerQuickTools.Status.Current)
+        {
+            TrainerQuickTools.Ensure(target, repair: true);
+            return;
+        }
+        var (bytes, cached) = await Package(target, progress, client, token).ConfigureAwait(false);
         var stage = Path.Combine(root, LocalFiles.PrivateFolder, "kerosene-stage-" + Guid.NewGuid().ToString("N"));
         LocalFiles.NoLinks(stage);
         Directory.CreateDirectory(stage);
@@ -138,6 +176,7 @@ internal static class StoryTrainer
             if (!before.Installed)
             {
                 TrainerQuickTools.Ensure(stage);
+                LocalFiles.AtomicWrite(Path.Combine(stage, CacheName), f => f.Write(bytes));
                 LocalFiles.Text(Path.Combine(stage, settings), defaults);
                 LocalFiles.Text(Path.Combine(stage, "package.txt"), receipt);
                 LocalFiles.Text(Path.Combine(stage, "enabled"), "1\n");
@@ -153,10 +192,16 @@ internal static class StoryTrainer
                 {
                     token.ThrowIfCancellationRequested();
                     var name = entry.FullName;
-                    LocalFiles.CopyAtomic(LocalFiles.Inside(stage, name), LocalFiles.Inside(target, name));
+                    var destination = LocalFiles.Inside(target, name);
+                    LocalFiles.NoLinks(destination);
+                    var existing = new FileInfo(destination);
+                    if (EditableAsset(name) && existing.Exists &&
+                        (name != "mods/Kerosene/locales/zh-CN.ini" || existing.Length > 0)) continue;
+                    LocalFiles.CopyAtomic(LocalFiles.Inside(stage, name), destination);
                 }
                 if (!File.Exists(Path.Combine(target, settings))) LocalFiles.Text(Path.Combine(target, settings), defaults);
                 LocalFiles.Text(Path.Combine(target, "package.txt"), receipt);
+                if (!cached) LocalFiles.AtomicWrite(Path.Combine(target, CacheName), f => f.Write(bytes));
                 File.Delete(pending);
             }
         }

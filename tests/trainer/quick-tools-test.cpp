@@ -38,7 +38,7 @@ int main() {
     };
     api.item_remove = [](void*, KeroItem item) -> int32_t { actions.erase(rows.at(item)); rows.erase(item); return KEROSENE_OK; };
     api.subscribe = [](void*, uint32_t type, KeroEventFn fn, void*) -> int32_t { events[type] = fn; return 1; };
-    assert(kerosene_addon_init(&api) == KEROSENE_OK && pageTitle == info.name && actions.size() == 9);
+    assert(kerosene_addon_init(&api) == KEROSENE_OK && pageTitle == info.name && actions.size() == 9 && rows.size() == 9);
     auto use = [](const char* key) { auto a = actions.at(key); a.call(a.user); };
 
     using namespace world;
@@ -46,11 +46,15 @@ int main() {
     use("出行整备"); use("清除当前通缉"); use("清晨 07:00");
     assert(health == 22 && wanted == 4 && clockWrites == 0);
     inStory = true;
+    dead = true; use("出行整备"); use("清除当前通缉"); use("正午 12:00");
+    assert(health == 22 && wanted == 4 && clockWrites == 0); dead = false;
     use("出行整备");
     assert(health == 150 && stamina == 100 && fixes == 0);
     for (int i = 0; i < 6; ++i) assert(vitals[i] == 75.f + i);
-    use("清除当前通缉");
+    wantedLocked = true; use("清除当前通缉"); assert(wanted == 4 && lastNotice.find("仍显示") != std::string::npos);
+    wantedLocked = false; use("清除当前通缉");
     assert(wanted == 0);
+    use("清除当前通缉"); assert(lastNotice.find("没有通缉") != std::string::npos);
     use("检修并清洗座驾"); use("停车并扶正座驾");
     assert(fixes == 0 && speed == 40 && lastNotice.find("先坐进") != std::string::npos);
     inVehicle = true; use("出行整备"); use("检修并清洗座驾");
@@ -58,15 +62,19 @@ int main() {
     assert(tyres.size() == 8 && *tyres.begin() == 0 && *tyres.rbegin() == 7);
     use("停车并扶正座驾");
     assert(speed == 0 && rotation.x == 0 && rotation.y == 0 && rotation.z == 75);
+    assert(velocity.x == 0 && velocity.y == 0 && velocity.z == 0 && spin.x == 0 && spin.y == 0 && spin.z == 0);
     use("还原调整前的时间"); assert(clockWrites == 0);
     hour = -1; use("日落 19:00"); assert(clockWrites == 0);
     hour = 16;
+    clockLocked = true; use("午夜 00:00"); assert(hour == 16 && lastNotice.find("没有应用") != std::string::npos);
+    use("还原调整前的时间"); assert(lastNotice.find("尚未使用") != std::string::npos); clockLocked = false;
     use("清晨 07:00"); assert(hour == 7 && minute == 0 && second == 0);
     use("正午 12:00"); assert(hour == 12);
     use("日落 19:00"); assert(hour == 19);
     use("午夜 00:00"); assert(hour == 0);
     inStory = false; use("还原调整前的时间"); assert(clockWrites == 4);
-    inStory = true; use("还原调整前的时间"); assert(hour == 16 && minute == 32 && second == 41);
+    inStory = true; clockLocked = true; use("还原调整前的时间"); assert(hour == 0 && lastNotice.find("已保留") != std::string::npos);
+    clockLocked = false; use("还原调整前的时间"); assert(hour == 16 && minute == 32 && second == 41);
     use("还原调整前的时间"); assert(clockWrites == 5);
     hour = 10; use("正午 12:00"); use("还原调整前的时间"); assert(hour == 10);
     KeroEventV1 e{};
@@ -74,11 +82,11 @@ int main() {
         e.type = type; events.at(type)(nullptr, &e);
         assert(lastLog == (type == KEROSENE_EVENT_MENU_OPENED ? "In-game menu opened" : "In-game menu closed"));
     }
-    for (size_t limit : {8, 9}) {
-        actions.clear(); rows.clear(); pageLimit = limit;
-        assert(kerosene_addon_init(&api) == KEROSENE_OK && rows.size() <= pageLimit && picker);
-        picker(nullptr, 2); use("应用所选时段"); assert(hour == 19);
-        use("还原调整前的时间"); assert(hour == 10);
-    }
+    actions.clear(); rows.clear(); pageLimit = 8;
+    assert(kerosene_addon_init(&api) == KEROSENE_OK && rows.size() <= pageLimit && picker);
+    picker(nullptr, 2); use("应用所选时段"); assert(hour == 19);
+    use("还原调整前的时间"); assert(hour == 10);
+    actions.clear(); rows.clear(); pageLimit = 9; picker = nullptr;
+    assert(kerosene_addon_init(&api) == KEROSENE_OK && !picker && actions.size() == 9 && rows.size() == 9);
     std::puts("All nine menu actions, vehicle and player guards, time restoration, and menu events passed.");
 }

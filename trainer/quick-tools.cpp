@@ -5,14 +5,18 @@
 namespace {
 const KeroseneApiV1* host = nullptr;
 constexpr uint32_t supportedBuild = 1794606036; // Xbox Series 1.0.2.1, the SDK's build.
-struct ClockTime { int hour, minute, second; };
+struct ClockTime {
+    int hour, minute, second;
+    bool valid() const { return hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60; }
+    int seconds() const { return (hour * 60 + minute) * 60 + second; }
+};
 ClockTime previousTime{};
 bool canRestoreTime = false;
 
 void notice(const char* text) { host->notify(host->context, text); }
 Ped currentPlayer() {
     Ped p = PLAYER::PLAYER_PED_ID();
-    if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p)) return p;
+    if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && !ENTITY::IS_ENTITY_DEAD(p)) return p;
     notice("请先进入故事模式并取得角色控制权。");
     return {};
 }
@@ -48,8 +52,9 @@ void tripPrep(void*) {
 void clearWanted(void*) {
     Ped p = currentPlayer();
     if (!p.valid()) return;
+    if (PLAYER::GET_PLAYER_WANTED_LEVEL(p) == 0) return notice("当前没有通缉。");
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
-    notice("已清除当前通缉。");
+    notice(PLAYER::GET_PLAYER_WANTED_LEVEL(p) == 0 ? "已清除当前通缉。" : "已请求清除通缉，游戏当前仍显示通缉星级。");
 }
 void serviceCar(void*) {
     Ped p = currentPlayer();
@@ -66,19 +71,25 @@ void rightCar(void*) {
     if (!v.valid()) return notice("请先坐进需要扶正的载具。");
     Vector3 angle = ENTITY::GET_ENTITY_ROTATION(v, 2);
     VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
+    ENTITY::SET_ENTITY_VELOCITY(v, Vector3{});
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(v, Vector3{});
     ENTITY::SET_ENTITY_ROTATION(v, Vector3{0, 0, angle.z, 0}, 2, TRUE);
     notice("载具已停稳并扶正。");
 }
+ClockTime readClock() { return {CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), CLOCK::GET_CLOCK_SECONDS()}; }
+bool applyClock(ClockTime target) {
+    CLOCK::SET_CLOCK_TIME(target.hour, target.minute, target.second, FALSE);
+    ClockTime actual = readClock();
+    // A running clock may tick during readback, including across midnight.
+    return actual.valid() && (actual.seconds() - target.seconds() + 86400) % 86400 <= 2;
+}
 void setHour(void* user) {
     if (!currentPlayer().valid()) return;
-    if (!canRestoreTime) {
-        previousTime = {CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), CLOCK::GET_CLOCK_SECONDS()};
-        canRestoreTime = previousTime.hour >= 0 && previousTime.hour < 24 && previousTime.minute >= 0 &&
-            previousTime.minute < 60 && previousTime.second >= 0 && previousTime.second < 60;
-        if (!canRestoreTime) return notice("未能读取游戏时钟。");
-    }
+    ClockTime before = readClock();
+    if (!before.valid()) return notice("未能读取游戏时钟。");
     const int hour = *static_cast<const int*>(user);
-    CLOCK::SET_CLOCK_TIME(hour, 0, 0, FALSE);
+    if (!applyClock({hour, 0, 0})) return notice("游戏没有应用所选时段，请稍后重试。");
+    if (!canRestoreTime) { previousTime = before; canRestoreTime = true; }
     char message[100];
     std::snprintf(message, sizeof(message), "游戏时间已设为 %02d:00。", hour);
     notice(message);
@@ -86,7 +97,7 @@ void setHour(void* user) {
 void restoreTime(void*) {
     if (!canRestoreTime) return notice("本次游玩尚未使用快捷工具调整时间。");
     if (!currentPlayer().valid()) return;
-    CLOCK::SET_CLOCK_TIME(previousTime.hour, previousTime.minute, previousTime.second, FALSE);
+    if (!applyClock(previousTime)) return notice("游戏暂未还原时间，原时刻已保留，可再次尝试。");
     canRestoreTime = false;
     notice("已还原首次使用时间预设前的时刻。");
 }
@@ -125,12 +136,12 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.0");
+    std::snprintf(info->version, sizeof(info->version), "1.1");
     return KEROSENE_OK;
 }
 
 extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* api) {
-    if (!api || !KEROSENE_API_HAS(api, add_header) || api->abi_major != KEROSENE_ADDON_ABI_MAJOR)
+    if (!api || !KEROSENE_API_HAS(api, subscribe) || api->abi_major != KEROSENE_ADDON_ABI_MAJOR)
         return KEROSENE_UNSUPPORTED_ABI;
     if (api->game_build != supportedBuild) {
         api->log(api->context, 1, "Quick tools require Xbox Series 1.0.2.1");
@@ -150,8 +161,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
     };
     for (const auto& a : actions)
         if (!api->add_action(c, page, a.name, a.detail, a.run, nullptr)) return KEROSENE_ERROR;
-    if (!api->add_header(c, page, "时间预设") || !addTimePresets(api, page))
-        return KEROSENE_ERROR;
+    if (!addTimePresets(api, page)) return KEROSENE_ERROR;
     api->subscribe(c, KEROSENE_EVENT_MENU_OPENED, menuEvent, nullptr);
     api->subscribe(c, KEROSENE_EVENT_MENU_CLOSED, menuEvent, nullptr);
     return KEROSENE_OK;

@@ -6,6 +6,8 @@ internal static class TrainerQuickTools
 {
     internal const string FileName = "OneClickQuickTools.asi";
     internal const string Receipt = "quick-tools.sha256";
+    const string Version180 = "fbe429c34488d121bf308b665e072468b25807d84cdd216d0bd03f255a072999";
+    internal enum Status { Missing, Current, Outdated, Damaged, Conflict }
     static readonly Lazy<string> Digest = new(() =>
     {
         using var reader = new StreamReader(Resource("quick-tools.sha256"));
@@ -15,25 +17,59 @@ internal static class TrainerQuickTools
     static Stream Resource(string name) => typeof(TrainerQuickTools).Assembly.GetManifestResourceStream("LarpManager." + name)
         ?? throw new InvalidDataException("启动器缺少内置快捷工具。");
 
-    internal static void Ensure(string folder, bool repair = false)
+    static string? ReadReceipt(string folder)
+    {
+        var path = Path.Combine(folder, Receipt);
+        LocalFiles.NoLinks(path);
+        return new FileInfo(path) is { Exists: true, Length: <= 128 }
+            ? File.ReadAllText(path).Trim().ToLowerInvariant() : null;
+    }
+    internal static bool HasKnownReceipt(string folder) => ReadReceipt(folder) is string hash && (hash == Version180 || hash == Digest.Value);
+
+    static (Status State, string? Installed, string? Owned) Inspect(string folder)
     {
         string file = Path.Combine(folder, "mods", FileName), receipt = Path.Combine(folder, Receipt);
         LocalFiles.NoLinks(file);
-        LocalFiles.NoLinks(receipt);
-        if (Directory.Exists(file) || Directory.Exists(receipt)) throw new IOException("快捷工具路径已被同名目录占用。");
+        string? owned = ReadReceipt(folder);
+        if (Directory.Exists(file) || Directory.Exists(receipt)) return (Status.Conflict, null, null);
         string expected = Digest.Value;
-        string? owned = File.Exists(receipt) ? File.ReadAllText(receipt).Trim().ToLowerInvariant() : null;
         string? installed = File.Exists(file) ? LocalFiles.Hash(file) : null;
-        if (installed != expected)
+        var state = installed switch
         {
-            if (installed != null && owned != installed && !(repair && owned == expected))
-                throw new IOException("快捷工具文件与安装记录不符。可在启动器中修复已安装的组件；自行添加的同名文件请先移开：" + file);
+            null => Status.Missing,
+            _ when installed == expected => Status.Current,
+            Version180 => Status.Outdated,
+            _ when owned == expected || owned == Version180 => Status.Damaged,
+            _ => Status.Conflict
+        };
+        return (state, installed, owned);
+    }
+
+    internal static Status Check(string folder) => Inspect(folder).State;
+
+    internal static void Ensure(string folder, bool repair = false)
+    {
+        var (state, installed, owned) = Inspect(folder);
+        string file = Path.Combine(folder, "mods", FileName);
+        if (state == Status.Conflict) throw new IOException("快捷工具路径已被其他文件占用，请先移开同名文件：" + file);
+        if (state == Status.Damaged)
+        {
+            if (!repair) throw new IOException("快捷工具文件与安装记录不符，请在启动器中修复或停用修改器。");
+            // Preserve a user's replacement as well as damaged bytes. The backup is outside the loader's mods folder.
+            string backup = Path.Combine(folder, "backups", FileName + "." + installed + ".bak");
+            LocalFiles.NoLinks(backup);
+            if (!File.Exists(backup)) LocalFiles.CopyAtomic(file, backup);
+            if (LocalFiles.Hash(backup) != installed) throw new IOException("无法核实修复前的备份，原文件已保留。");
+        }
+        string expected = Digest.Value;
+        if (state != Status.Current)
+        {
             using var payload = Resource("quick-tools.asi");
             if (!string.Equals(Convert.ToHexString(SHA256.HashData(payload)), expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("内置快捷工具校验失败。");
             payload.Position = 0;
             LocalFiles.AtomicWrite(file, payload.CopyTo);
         }
-        if (owned != expected) LocalFiles.Text(receipt, expected + "\n");
+        if (owned != expected) LocalFiles.Text(Path.Combine(folder, Receipt), expected + "\n");
     }
 }

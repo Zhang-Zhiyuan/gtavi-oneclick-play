@@ -24,7 +24,7 @@ try {
     dlltool -m i386:x86-64 -d (Join-Path $sourceDir 'sdk/vicehook/ViceHook.def') -l $lib
     if ($LASTEXITCODE) { throw 'Could not build the ViceHook SDK import library.' }
     $addon = Join-Path $build.FullName 'OneClickQuickTools.asi'
-    g++ -std=c++17 -O2 -s -shared -static-libgcc -static-libstdc++ -fno-exceptions -fno-rtti -finput-charset=UTF-8 -fexec-charset=UTF-8 '-Wl,--no-insert-timestamp,--image-base,0x180000000' "-I$sourceDir/include" "-I$sourceDir/sdk/vicehook/inc" (Join-Path $PSScriptRoot 'quick-tools.cpp') $lib -o $addon
+    g++ -std=c++17 -O2 -s -shared -static -fno-exceptions -fno-rtti -finput-charset=UTF-8 -fexec-charset=UTF-8 '-Wl,--no-insert-timestamp,--image-base,0x180000000' "-I$sourceDir/include" "-I$sourceDir/sdk/vicehook/inc" (Join-Path $PSScriptRoot 'quick-tools.cpp') $lib -o $addon
     if ($LASTEXITCODE) { throw 'Could not compile the addon.' }
     [IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
     Copy-Item -LiteralPath $addon -Destination (Join-Path $OutputDirectory 'OneClickQuickTools.asi') -Force

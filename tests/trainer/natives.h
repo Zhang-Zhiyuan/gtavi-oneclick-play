@@ -4,22 +4,27 @@
 #include <array>
 #include <set>
 namespace world {
-    inline bool inStory = true, inVehicle = false;
+    inline bool inStory = true, inVehicle = false, dead = false, clockLocked = false, wantedLocked = false;
     inline int health = 22, wanted = 4, hour = 16, minute = 32, second = 41, clockWrites = 0, fixes = 0;
     inline float stamina = 10, engine = 10, body = 25, tank = 50, dirt = 1, speed = 40;
     inline Vector3 rotation{20, 180, 75, 0};
+    inline Vector3 velocity{11, 30, -4, 0}, spin{8, 16, 3, 0};
     inline std::array<float, 6> vitals{};
     inline std::set<int> tyres;
 }
 namespace PLAYER {
     inline Ped PLAYER_PED_ID() { return {1,0}; }
-    inline void CLEAR_PLAYER_WANTED_LEVEL(Ped) { world::wanted = 0; }
+    inline int GET_PLAYER_WANTED_LEVEL(Ped) { return world::wanted; }
+    inline void CLEAR_PLAYER_WANTED_LEVEL(Ped) { if (!world::wantedLocked) world::wanted = 0; }
 }
 namespace ENTITY {
     inline bool DOES_ENTITY_EXIST(Entity e) { return world::inStory && (e.a == 1 || (e.a == 2 && world::inVehicle)); }
+    inline bool IS_ENTITY_DEAD(Entity) { return world::dead; }
     inline int GET_ENTITY_MAX_HEALTH(Entity, BOOL) { return 150; }
     inline void SET_ENTITY_HEALTH(Entity, int value, Entity, BOOL, BOOL) { world::health = value; }
     inline Vector3 GET_ENTITY_ROTATION(Entity, int) { return world::rotation; }
+    inline void SET_ENTITY_VELOCITY(Entity, Vector3 v) { world::velocity = v; }
+    inline void SET_ENTITY_ANGULAR_VELOCITY(Entity, Vector3 v) { world::spin = v; }
     inline void SET_ENTITY_ROTATION(Entity, Vector3 value, int, BOOL) { world::rotation = value; }
 }
 namespace PED {
@@ -42,6 +47,7 @@ namespace CLOCK {
     inline int GET_CLOCK_MINUTES() { return world::minute; }
     inline int GET_CLOCK_SECONDS() { return world::second; }
     inline void SET_CLOCK_TIME(int h, int m, int s, BOOL) {
+        if (world::clockLocked) return;
         world::hour = h; world::minute = m; world::second = s; ++world::clockWrites;
     }
 }

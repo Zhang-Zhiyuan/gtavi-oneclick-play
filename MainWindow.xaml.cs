@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     string? currentVersion, previousVersion;
     StoryTrainer.State trainer;
     string trainerMenuKey = TrainerMenuKey.Default;
+    bool trainerPageEnabled = true;
     string? trainerError;
     bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
     CancellationTokenSource? activeWork, checking;
@@ -78,7 +79,13 @@ public partial class MainWindow : Window
         ConsoleMode.SelectionChanged += (_, _) => UpdateConsoleNote();
         Channel.SelectionChanged += Channel_Changed;
         PlatformBox.SelectionChanged += Channel_Changed;
-        Activated += (_,_) => { if(initialized && !busy && Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage(); };
+        Activated += (_,_) =>
+        {
+            if (!initialized || busy) return;
+            if (Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage();
+            LoadTrainerState(keepChoice: true);
+            RefreshTrainer();
+        };
         Loaded += async (_, _) => { if (networkOnLoad) await CheckOnline(); };
         Closing += OnClosing;
     }
@@ -304,18 +311,24 @@ public partial class MainWindow : Window
             else Status("已读取本机设置，保存后将在下次启动时生效。");
         }
         catch(Exception ex){currentVersion=null; previousVersion=null; installedPlatform=null;recovery=false;needsRepair=false;Status(ex.Message,true);}
+        LoadTrainerState();
+        Refresh();
+    }
+    void LoadTrainerState(bool keepChoice = false)
+    {
+        string? pending = keepChoice && TrainerKeyBox.SelectedItem is string choice && choice != trainerMenuKey ? choice : null;
         trainer = default;
         trainerError = null;
         trainerMenuKey = TrainerMenuKey.Default;
+        trainerPageEnabled = true;
         if (currentVersion != null)
             try
             {
                 trainer = StoryTrainer.Read(RootBox.Text);
-                if (trainer.Installed) trainerMenuKey = TrainerMenuKey.Effective(RootBox.Text);
+                if (trainer.Installed) (trainerMenuKey, trainerPageEnabled) = TrainerMenuKey.Read(RootBox.Text);
             }
             catch (Exception ex) { trainerError = ex.Message; }
-        TrainerKeyBox.SelectedItem = trainerMenuKey;
-        Refresh();
+        TrainerKeyBox.SelectedItem = pending ?? trainerMenuKey;
     }
     void Refresh()
     {
@@ -358,26 +371,41 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
         LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
+        RefreshTrainer();
+        UpdateSaveButtons();
+    }
+    void RefreshTrainer()
+    {
         bool trainerSupported = currentVersion is "v1.3.0" or "v1.3.0-amd";
+        bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? "请先部署内置 NVIDIA 或 AMD 版 LARP v1.3.0。" :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
-            !trainer.Healthy ? "修改器文件待修复。" : trainer.Enabled ? "已启用，下次启动游戏时加载。" : "已停用，保留修改器设置。");
-        TrainerInstall.Content = trainer.Installed ? "修复文件" : "安装并启用";
-        TrainerInstall.IsEnabled = !busy && trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null;
-        TrainerMenuHint.Text = $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";
+            !trainer.HostHealthy ? "修改器主文件待修复。" :
+            trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
+            trainer.QuickTools == TrainerQuickTools.Status.Damaged ? "快捷工具已损坏，可离线修复。修复前会备份现有文件。" :
+            !trainer.Enabled ? "已停用，保留修改器设置。" :
+            !trainerPageEnabled ? "游戏菜单中已停用快捷工具，可在「扩展 → 扩展设置」重新启用。" :
+            toolsOnly ? "已启用，下次启动游戏时会离线补齐快捷工具。" : "已启用，下次启动游戏时加载。");
+        TrainerInstall.Content = !trainer.Installed ? "安装并启用" : toolsOnly ? "修复快捷工具" : "修复文件";
+        TrainerInstall.IsEnabled = !busy && trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null &&
+            trainer.QuickTools != TrainerQuickTools.Status.Conflict;
+        TrainerMenuHint.Text = !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
+            !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
+            !trainer.Healthy ? $"修复后，进游戏按 {trainerMenuKey} 呼出菜单。" :
+            $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";
         TrainerKeyControls.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
         TrainerKeyControls.IsEnabled = TrainerInstall.IsEnabled;
         TrainerToggle.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
         TrainerToggle.Content = trainer.Enabled ? "停用修改器" : "启用修改器";
         TrainerToggle.IsEnabled = !busy && (trainer.Enabled || (TrainerInstall.IsEnabled && trainer.Healthy));
-        UpdateSaveButtons();
     }
 
     async void TrainerInstall_Click(object sender, RoutedEventArgs e)
     {
         var root = RootBox.Text;
         await Work((progress, token) => Task.Run(() => StoryTrainer.Install(root, progress, token), token),
-            trainer.Installed ? "修改器文件已修复。" : "修改器已安装并启用。下次进入游戏按 Home 打开菜单。", true);
+            !trainer.Installed ? "修改器已安装并启用。下次进入游戏按 Home 打开菜单。" :
+            trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current ? "快捷工具已修复。" : "修改器文件已修复。", true);
     }
 
     async void TrainerToggle_Click(object sender, RoutedEventArgs e)

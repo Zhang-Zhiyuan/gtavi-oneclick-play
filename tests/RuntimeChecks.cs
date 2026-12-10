@@ -99,6 +99,14 @@ internal static class RuntimeChecks
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitUntil(() => menuHint.Text.Contains("End"));
             Check(TrainerMenuKey.Effective(root) == "End", "applying a shortcut from the launch tab updates the game configuration");
+            key.SelectedItem = "Page Up";
+            File.AppendAllText(Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini"),
+                "\nmenu_key=Page Down\naddons_enabled=0\n");
+            // Raise the ordinary WPF activation event without giving a fixture window desktop focus.
+            typeof(Window).GetMethod("OnActivated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(second, [EventArgs.Empty]);
+            Check(menuHint.Text.Contains("Page Down") && ((TextBlock)second.FindName("TrainerNote")).Text.Contains("扩展设置") &&
+                (string?)key.SelectedItem == "Page Up", "returning from the game refreshes the real shortcut and addon state without reverting a pending selection");
             second.Close();
         }
         var autoClean=Field<CheckBox>("AutoCleanCache");
@@ -238,6 +246,8 @@ internal static class RuntimeChecks
             StoryTrainer.PrepareForLaunch(root, Game.Engine(root, game, "series-s", "mnk", "AMD Radeon"));
         }
         string addonHash = File.ReadAllText(receipt).Trim();
+        var cache = Path.Combine(dir, StoryTrainer.CacheName);
+        Check(File.ReadAllBytes(cache).SequenceEqual(archive), "the first install keeps a verified package for offline repairs");
         Check(LocalFiles.Hash(addon) == addonHash && TrainerMenuKey.Effective(root) == "Home",
             "fresh installs deploy the verified in-game addon and its configured shortcut");
         File.Delete(addon); File.Delete(receipt);
@@ -246,11 +256,33 @@ internal static class RuntimeChecks
         StoryTrainer.SetEnabled(root, true); Prepare(); Prepare();
         Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
             "an enabled legacy install migrates offline on the normal preparation path and can retry");
+        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_PREVIOUS") is string previous)
+        {
+            File.Copy(previous, addon, true); File.Delete(receipt);
+            Check(StoryTrainer.Read(root).QuickTools == TrainerQuickTools.Status.Outdated, "the released 1.8.0 payload is identified from its own SHA-256");
+            Prepare();
+            Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
+                "the previous release upgrades offline even after losing just its receipt");
+        }
         Check(StartsWithTrainer() && StoryTrainer.Read(root) is { Healthy: true, Enabled: true } &&
             File.ReadAllText(settings).Contains("language=zh-CN") && File.ReadAllText(settings).Contains("menu_key=Home"),
             "a verified package enables the menu with Chinese and the Home key");
         Check(!File.Exists(Path.Combine(dir, "bin", "xinput1_4.dll")) && !File.Exists(Path.Combine(dir, "install.bat")) &&
             !File.Exists(Path.Combine(root, "bin", "xinput1_4.dll")), "only the author's native mod payload was installed");
+        const string fallback = "\uFEFF# 中文备注\r\nmenu_key=End\r\n[account]\r\nMENU_KEY=Delete\r\nclean_key=F5\r\n  menu_key = Home ; my note\r\n";
+        File.WriteAllText(settings, fallback);
+        Check(TrainerMenuKey.Effective(root) == "F4", "named keys with inline notes fall back exactly as the flat host parser does");
+        TrainerMenuKey.Set(root, "End");
+        var keyBytes = File.ReadAllBytes(settings);
+        Check(keyBytes.SequenceEqual(System.Text.Encoding.UTF8.GetBytes(fallback.Replace("  menu_key = Home ; my note", "  ; my note\r\n  menu_key = End")))
+            && TrainerMenuKey.Effective(root) == "End", "saving a key preserves BOM, CRLF, sections, other assignments and the original note");
+        File.AppendAllText(settings, "menu_key=0x22 # manual\r\nMENU_KEY=Home\r\naddons_enabled=0 # disabled\r\n");
+        Check(TrainerMenuKey.Read(root) == new TrainerMenuKey.Menu("Page Down", false),
+            "hex key prefixes, case-sensitive names and global addon disable match the game");
+        File.AppendAllText(settings, "addons_enabled=0x1\r\naddon_disabled=other, gtavi.oneclick.quicktools\r\n");
+        Check(!TrainerMenuKey.Read(root).QuickToolsEnabled, "a disabled individual addon is visible to the launcher");
+        File.AppendAllText(settings, "addon_disabled=other\r\n");
+        Check(TrainerMenuKey.Read(root).QuickToolsEnabled, "other disabled addons do not obscure quick tools");
         File.WriteAllText(settings, "# keep my settings\nlanguage=en-US\nmenu_key=auto\nclean_key=F5\nghost_key=Home\n");
         Check(TrainerMenuKey.Effective(root) == "F4", "a claimed automatic menu key uses Kerosene's first spare");
         try { TrainerMenuKey.Set(root, "Home"); throw new Exception("a conflicting hotkey was accepted"); } catch (IOException) { }
@@ -264,17 +296,46 @@ internal static class RuntimeChecks
         try { Install(archive); throw new Exception("repair overwrote an unregistered addon"); } catch (IOException) { }
         Check(File.ReadAllText(addon) == "user addon" && !File.Exists(Path.Combine(dir, "repair.pending")),
             "normal launch and repair preserve a conflicting addon and a healthy installation");
+        File.WriteAllText(receipt, LocalFiles.Hash(addon));
+        Check(StoryTrainer.Read(root).QuickTools == TrainerQuickTools.Status.Conflict, "an unknown matching digest does not confer ownership");
+        try { Install([]); throw new Exception("an unknown addon was adopted"); } catch (IOException) { }
         File.Delete(addon); Prepare();
         File.WriteAllText(addon, "damaged managed addon");
+        string firstDamage = LocalFiles.Hash(addon);
+        Check(StoryTrainer.Read(root) is { Healthy: false, HostHealthy: true, QuickTools: TrainerQuickTools.Status.Damaged },
+            "damaged quick tools are reported before pressing Play");
         try { Prepare(); throw new Exception("a damaged addon was launched"); } catch (IOException) { }
+        File.Delete(cache);
+        Install([]);
+        string kept = Path.Combine(dir, "backups", TrainerQuickTools.FileName + "." + firstDamage + ".bak");
+        Check(File.ReadAllText(kept) == "damaged managed addon" && LocalFiles.Hash(addon) == addonHash && !File.Exists(cache),
+            "addon-only repair works without a package or network and saves the replaced bytes outside mods");
+        var customList = Path.Combine(dir, "mods", "Kerosene", "vehicles.txt");
+        var customTheme = Path.Combine(dir, "mods", "Kerosene", "themes", "midnight_gold.ini");
+        var missingList = Path.Combine(dir, "mods", "Kerosene", "scenarios.txt");
+        File.WriteAllText(customList, "my vehicles"); File.WriteAllText(customTheme, "my palette"); File.Delete(missingList);
         File.WriteAllText(plugin, "corrupt");
         try { _ = StartsWithTrainer(); throw new Exception("damaged active mod was launched"); } catch (IOException) { }
         StoryTrainer.SetEnabled(root, false);
         Check(!StartsWithTrainer(), "a damaged trainer can be disabled to launch normally");
         Install(archive);
+        Check(File.ReadAllText(customList) == "my vehicles" && File.ReadAllText(customTheme) == "my palette" &&
+            File.Exists(missingList) && File.ReadAllBytes(cache).SequenceEqual(archive),
+            "full repair restores missing defaults, preserves edited lists and themes and refreshes the verified cache");
+        File.WriteAllText(plugin, "corrupt again"); Install([]);
+        Check(StoryTrainer.Read(root).Healthy, "a full host repair uses the verified local archive without HTTP");
+        var poisoned = (byte[])archive.Clone(); poisoned[^1] ^= 1;
+        File.WriteAllBytes(cache, poisoned); File.WriteAllText(plugin, "untouched");
+        try { Install([]); throw new Exception("a damaged cached package was deployed"); } catch (InvalidDataException) { }
+        Check(File.ReadAllText(plugin) == "untouched", "invalid cached and downloaded packages never enter the private mods directory");
+        Install(archive);
         Check(StoryTrainer.Read(root) is { Healthy: true, Enabled: false } && File.ReadAllText(settings).Contains("menu_key=End")
             && LocalFiles.Hash(addon) == addonHash,
             "repair restores the components while preserving preferences and disabled state");
+        File.WriteAllText(Path.Combine(dir, "package.txt"), "incomplete");
+        Check(StoryTrainer.Read(root) is { HostHealthy: false, Installed: true }, "a broken package receipt is recoverable using the official host and addon receipt");
+        Install([]);
+        Check(StoryTrainer.Read(root).Healthy && !StoryTrainer.Enabled(root), "repair reconstructs the recognized install receipt offline without enabling the trainer");
         var conflicting = Path.Combine(root, "mods", "ViceHook.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(conflicting)!);
         File.WriteAllText(conflicting, "existing host");
