@@ -8,7 +8,7 @@ $pins = @(
     foreach ($vendor in 'nvidia','amd') {
         $asset = "larp-keycaps-v1.3.0-$vendor.exe"
         $digest = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "keycaps-$vendor.sha256")).Trim()
-        [PSCustomObject]@{ Asset=$asset; Sha256=$digest; Bytes=$null; Url="https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.6.3/$asset" }
+        [PSCustomObject]@{ Asset=$asset; Sha256=$digest; Bytes=$null; Url="https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.6.4/$asset" }
     }
 )
 foreach ($item in $pins) {
