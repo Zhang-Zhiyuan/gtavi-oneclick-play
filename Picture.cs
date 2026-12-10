@@ -13,10 +13,11 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
     public static Picture Load(string root)
     {
         var path=Path.Combine(root,LocalFiles.Picture);
-        if(!File.Exists(path)) return Recommended;
+        var options=Path.Combine(root,"options.ini");
+        var fps=FrameRates.Read(root,IniFile.Read(options,""), File.Exists(options) || File.Exists(path) ? "60" : Recommended.Fps);
+        if(!File.Exists(path)) return Recommended with { Fps=fps };
         var values=IniFile.Read(path,"picture");
         string Get(string key) => values.GetValueOrDefault(key,"default");
-        var fps=IniFile.Read(Path.Combine(root,"options.ini"),"").GetValueOrDefault("frame_rate","60");
         return new(Get("resolution"),Get("upscaler"),Get("upscaler_mode"),Get("frame_generation"),
             Get("frame_generator"),Get("upscaler_sharpening"),Get("reflex"),Get("motion_blur"),fps);
     }
@@ -24,7 +25,7 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
     {
         if (FrameGeneration is not ("off" or "default") && Upscaler=="off")
             throw new InvalidOperationException("插帧需要启用 DLSS 或 FSR 超分。");
-        if(Fps is not ("30" or "40" or "60")) throw new InvalidOperationException("请选择有效的帧率上限。");
+        if(!FrameRates.Valid(Fps)) throw new InvalidOperationException("基础帧率可选 30、40、60，或输入 61 到 1000 的整数。");
         if (new[]{Resolution,Upscaler,Quality,FrameGeneration,Generator,Sharpening,Reflex,Blur}.Any(v=>string.IsNullOrWhiteSpace(v)||v.IndexOfAny(['\r','\n',';','#','='])>=0))
             throw new InvalidDataException("画面选项含有无效值。");
     }
@@ -53,11 +54,16 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
             }
         }
         string? nextPicture = IniFile.Render(settings, ("picture", pictureValues), ("untested", experimental));
-        string? nextOptions = IniFile.Render(options, ("", new() { ["frame_rate"] = Fps }));
+        // The official .cmd launchers reject high rates in options.ini.
+        bool high = FrameRates.IsHigh(Fps);
+        var managerRate = FrameRates.OverridePath(root);
+        string? nextOptions = IniFile.Render(options, ("", new() { ["frame_rate"] = high ? "60" : Fps }));
+        string? nextRate = high || File.Exists(managerRate)
+            ? IniFile.Render(managerRate, ("", new() { ["frame_rate"] = high ? Fps : "default" })) : null;
         var written = new Stack<(string Path, byte[]? Previous)>();
         try
         {
-            foreach (var (path, next) in new[] { (options, nextOptions), (settings, nextPicture) })
+            foreach (var (path, next) in new[] { (options, nextOptions), (managerRate, nextRate), (settings, nextPicture) })
             {
                 if (next == null) continue;
                 byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;

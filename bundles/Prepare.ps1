@@ -18,3 +18,15 @@ foreach ($item in (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'stabl
         Move-Item -LiteralPath $part -Destination $target -Force
     } finally { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } }
 }
+
+$engineName = 'larp-high-fps-v1.3.0-nvidia.exe'
+$digest = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'high-fps.sha256') -Raw).Trim()
+$enginePath = Join-Path $Destination $engineName
+if ((Test-Path -LiteralPath $enginePath) -and (Get-FileHash -LiteralPath $enginePath).Hash -eq $digest) { return }
+$part = $enginePath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+try {
+    if ($SourceDirectory) { Copy-Item -LiteralPath (Join-Path $SourceDirectory $engineName) -Destination $part }
+    else { Invoke-WebRequest -Uri ("https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.5.1/" + $engineName) -OutFile $part }
+    if ((Get-FileHash -LiteralPath $part).Hash -ne $digest) { throw "SHA-256 mismatch: $engineName" }
+    Move-Item -LiteralPath $part -Destination $enginePath -Force
+} finally { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } }

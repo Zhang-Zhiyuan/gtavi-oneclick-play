@@ -51,6 +51,26 @@ internal static class RuntimeChecks
         var status=Field<TextBlock>("StatusText").Text;
         Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.3.0-amd" && Picture.Load(root).Upscaler=="fsr" &&
             Field<Button>("PlayButton").IsEnabled,"actual offline button deploys AMD and saves FSR defaults ("+status+")");
+        var fps=Field<ComboBox>("Fps");
+        var console=Field<ComboBox>("ConsoleMode");
+        Check(fps.IsEditable && Has(fps,"144") && Has(fps,"240") && Field<TextBlock>("ConsoleNote").Text.Contains("3977"),
+            "high refresh presets and visible Series S budget");
+        console.SelectedIndex=1;
+        Check(Field<TextBlock>("ConsoleNote").Text.Contains("6236"), "Series X explanation changes immediately");
+        var save=Field<Button>("SaveButton");
+        fps.SelectedItem="144";
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Picture.Load(root).Fps=="144" && Game.Engine(root,game,"series-x","mnk","AMD Radeon").Environment["LARP_FRAME_RATE"]=="144",
+            "selected preset reaches Radeon engine");
+        fps.ApplyTemplate();
+        var editor=(TextBox)fps.Template.FindName("PART_EditableTextBox",fps);
+        editor.Text="173";
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Picture.Load(root).Fps=="173" && Field<TextBlock>("FrameRateNote").Text.Contains("173"),
+            "typed non-preset cap saves and updates the visible explanation");
+        editor.Text="1001";
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Picture.Load(root).Fps=="173" && Field<TextBlock>("StatusText").Text.Contains("1000"), "out-of-range edit retains saved cap");
         win.Close();app.Shutdown();
     }
     internal static void Run(string home)
@@ -91,6 +111,31 @@ internal static class RuntimeChecks
         Check(installer.RollbackVersion()==amd.BuildTag && LocalFiles.VersionAt(root)==nv.BuildTag &&
             !File.Exists(Path.Combine(root,"cache","before.txt")) && LocalFiles.Hash(engine)=="486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c","switch to original NVIDIA runtime with separate shader cache");
         Check(Game.Engine(root,game,"series-s","mnk","NVIDIA GeForce RTX 2080 Ti").Environment["LARP_DLSS_PRESET"]=="K","existing RTX 20 settings retained");
+        var picture=Picture.Load(root);
+        foreach(var invalid in new[]{"0","-1","59","60.5","061","1001","uncap","100\n120"})
+            Check(!FrameRates.Valid(invalid),"reject unsupported frame rate "+invalid.Replace("\n","/"));
+        foreach(var hz in new[]{"61","120","144","173","240","1000"})
+        {
+            (picture with {Fps=hz}).Store(root);
+            var high=Game.Engine(root,game,"series-s","mnk","RTX 2080 Ti");
+            Check(Picture.Load(root).Fps==hz && high.Environment["LARP_FRAME_RATE"]==hz && HighFpsRuntime.IsEngine(root,high.FileName) &&
+                IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="60","high-rate round trip, NVIDIA clock and compatible stock scripts at "+hz);
+        }
+        var highPath=Game.Engine(root,game,"series-s","mnk","RTX 2080 Ti").FileName;
+        HighFpsRuntime.Prepare(root);
+        string shadow=Path.GetDirectoryName(highPath)!;
+        Check(File.Exists(Path.Combine(shadow,"D3D12","D3D12Core.dll")) && Directory.EnumerateFiles(Path.Combine(shadow,"shader-replace")).Any() &&
+            LocalFiles.Hash(highPath)!=LocalFiles.Hash(engine),"high-refresh executable with render dependencies in separate bin");
+        File.WriteAllText(highPath,"incomplete");
+        HighFpsRuntime.Prepare(root);
+        Check(new FileInfo(highPath).Length>1_000_000 && LocalFiles.Hash(engine)=="486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c",
+            "high-refresh engine repaired without changing stock binary");
+        try { (picture with {Fps="40"}).Store(root,saveLanguage:()=>throw new IOException("test")); }
+        catch(IOException) { }
+        Check(Picture.Load(root).Fps=="1000","frame cap rolls back if another settings write fails");
+        (picture with {Fps="40"}).Store(root);
+        Check(Picture.Load(root).Fps=="40" && Game.Engine(root,game,"series-x","mnk","RTX 2080 Ti").FileName==engine &&
+            IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="40","legacy cap restores original NVIDIA engine and original .cmd value");
         installer.Rollback();
         Check(LocalFiles.Hash(engine)==engineHash && File.Exists(Path.Combine(root,"cache","before.txt")) &&
             File.ReadAllText(Path.Combine(root,"data","user-file"))=="user data","rollback restores Radeon runtime/cache and keeps user data");

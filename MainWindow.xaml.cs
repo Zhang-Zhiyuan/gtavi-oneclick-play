@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         Choose(PlatformBox,prefs.Platform is "amd" or "nvidia"?prefs.Platform:"auto");
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
+        UpdateConsoleNote();
         Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
         LoadInstallation();
@@ -66,6 +67,8 @@ public partial class MainWindow : Window
         Resolution.SelectionChanged += (_, _) => UpdateRenderNote();
         Upscaler.SelectionChanged += (_, _) => UpdateRenderNote();
         FrameGen.SelectionChanged += (_, _) => UpdateRenderNote();
+        Fps.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_,_)=>UpdateFrameRateNote()));
+        ConsoleMode.SelectionChanged += (_, _) => UpdateConsoleNote();
         Channel.SelectionChanged += Channel_Changed;
         PlatformBox.SelectionChanged += Channel_Changed;
         Activated += (_,_) => { if(initialized && !busy && Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage(); };
@@ -94,8 +97,8 @@ public partial class MainWindow : Window
         for(int i=1;i<=10;i++){ string v=(i/10m).ToString("0.#",CultureInfo.InvariantCulture);Set(Sharp,(v,v)); }
         Set(Reflex,("on","开启"),("boost","开启 + Boost"),("off","关闭"),("default","游戏默认"));
         Set(Blur,("off","关闭"),("on","开启"),("default","游戏默认"));
-        Set(Fps,("30","30 FPS"),("40","40 FPS"),("60","60 FPS"));
-        Set(ConsoleMode,("series-s","Xbox Series S"),("series-x","Xbox Series X"));
+        Fps.ItemsSource = FrameRates.Presets;
+        Set(ConsoleMode,("series-s","Xbox Series S · 较省显存"),("series-x","Xbox Series X · 更高细节"));
         Set(Input,("mnk","键鼠 · 直接鼠标视角"),("auto","自动识别 / 手柄"));
         Set(MonitorMode, ("hardware","紧凑面板 · 帧率、功耗与显存"), ("detailed","详细帧率（含插帧）+ 硬件"),
             ("mini","仅精简帧率"), ("off","关闭自动显示"));
@@ -206,14 +209,15 @@ public partial class MainWindow : Window
         loadedPicture=p;
         Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
         Choose(FrameGen,p.FrameGeneration is "off" or "default" ? p.FrameGeneration : p.FrameGeneration+"|"+p.Generator);
-        Choose(Fps,p.Fps);Choose(Sharp,p.Sharpening);Choose(Reflex,p.Reflex);Choose(Blur,p.Blur);
+        Fps.Text=p.Fps;Choose(Sharp,p.Sharpening);Choose(Reflex,p.Reflex);Choose(Blur,p.Blur);
         UpdateRenderNote();
+        UpdateFrameRateNote();
     }
     Picture ReadPicture(bool validate=true)
     {
         var fg=Value(FrameGen).Split('|',2);
         var pic=new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
-            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Value(Fps)).ForPlatform(TargetPlatform);
+            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim()).ForPlatform(TargetPlatform);
         if(validate)pic.Validate();return pic;
     }
     void UpdateRenderNote()
@@ -231,6 +235,24 @@ public partial class MainWindow : Window
         } : "分辨率会在下一次启动游戏时生效。";
         if(Value(FrameGen)=="2x|fsr")message+=" FSR 2× 每两帧之间生成一帧。";
         RenderNote.Text=message;
+    }
+
+    void UpdateConsoleNote()
+    {
+        ConsoleNote.Text=Value(ConsoleMode)=="series-x"
+            ? "Series X 默认输出 4K，纹理和几何流送预算约 6236 MiB，适合显存充裕时保留更多细节。手选分辨率优先。"
+            : "Series S 默认输出 1080p，纹理和几何流送预算约 3977 MiB，适合降低显存压力。手选分辨率优先。";
+    }
+
+    void UpdateFrameRateNote()
+    {
+        string rate=Fps.Text.Trim();
+        bool high=FrameRates.IsHigh(rate);
+        FrameRateNote.Text=high
+            ? $"基础渲染目标为 {rate} FPS。"
+                +(TargetPlatform==GpuPlatform.Nvidia && currentVersion=="v1.3.0" ? "官方 NVIDIA v1.3.0 将使用启动器内置的高帧率时钟。" :
+                  TargetPlatform==GpuPlatform.Amd && currentVersion=="v1.3.0-amd" ? "内置 Radeon 版原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
+            : "可选择常用帧率，或输入 61–1000 FPS。此上限用于插帧前的基础渲染。";
     }
 
     void LoadInstallation(bool readPicture=true)

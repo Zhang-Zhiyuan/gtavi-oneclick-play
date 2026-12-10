@@ -138,23 +138,25 @@
                                     <StackPanel Grid.Column="2"><TextBlock Text="超分辨率" Style="{StaticResource Label}"/><ComboBox x:Name="Upscaler" AutomationProperties.Name="超分辨率"/></StackPanel>
                                     <StackPanel Grid.Column="4"><TextBlock Text="超分画质" Style="{StaticResource Label}"/><ComboBox x:Name="Quality" AutomationProperties.Name="超分画质"/></StackPanel>
                                     <StackPanel Grid.Row="1" Margin="0,10,0,0"><TextBlock Text="插帧" Style="{StaticResource Label}"/><ComboBox x:Name="FrameGen" AutomationProperties.Name="插帧"/></StackPanel>
-                                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,10,0,0"><TextBlock Text="基础帧率上限" Style="{StaticResource Label}"/><ComboBox x:Name="Fps" AutomationProperties.Name="基础帧率上限"/></StackPanel>
+                                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,10,0,0"><TextBlock Text="基础帧率上限（FPS）" Style="{StaticResource Label}"/><ComboBox x:Name="Fps" AutomationProperties.Name="基础帧率上限" IsEditable="True" IsTextSearchEnabled="False" MaxDropDownHeight="260" ToolTip="可选择常用档位，也可输入 61 到 1000 的整数。"/></StackPanel>
                                     <StackPanel Grid.Row="1" Grid.Column="4" Margin="0,10,0,0"><TextBlock Text="锐化强度" Style="{StaticResource Label}"/><ComboBox x:Name="Sharp" AutomationProperties.Name="锐化强度"/></StackPanel>
                                     <StackPanel Grid.Row="2" Margin="0,10,0,0"><TextBlock Text="NVIDIA Reflex" Style="{StaticResource Label}"/><ComboBox x:Name="Reflex" AutomationProperties.Name="NVIDIA Reflex"/></StackPanel>
                                     <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,10,0,0"><TextBlock Text="动态模糊" Style="{StaticResource Label}"/><ComboBox x:Name="Blur" AutomationProperties.Name="动态模糊"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="RenderNote" Style="{StaticResource Help}" Margin="0,13,0,0"/>
+                                <TextBlock x:Name="FrameRateNote" Style="{StaticResource Help}" Margin="0,4,0,0"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
                             <Grid x:Name="LaunchFields">
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <StackPanel><TextBlock Text="启动配置" Style="{StaticResource Label}"/><ComboBox x:Name="ConsoleMode" AutomationProperties.Name="启动配置"/></StackPanel>
                                 <StackPanel Grid.Column="2"><TextBlock Text="操作方式" Style="{StaticResource Label}"/><ComboBox x:Name="Input" AutomationProperties.Name="操作方式"/></StackPanel>
                                 <StackPanel Grid.Column="4"><TextBlock Text="游戏语言（菜单和字幕）" Style="{StaticResource Label}"/><ComboBox x:Name="TextLanguage" AutomationProperties.Name="游戏语言（菜单和字幕）"/></StackPanel>
-                                <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
-                                <Button Grid.Row="1" Grid.Column="4" x:Name="LogsButton" Margin="0,8,0,0" Content="打开运行日志" Click="Logs_Click"/>
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="5" x:Name="ConsoleNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+                                <TextBlock Grid.Row="2" Grid.ColumnSpan="3" x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+                                <Button Grid.Row="2" Grid.Column="4" x:Name="LogsButton" Margin="0,8,0,0" Content="打开运行日志" Click="Logs_Click"/>
                             </Grid>
                         </Border>
                     </StackPanel>

@@ -21,11 +21,11 @@ public static class Game
         var exe = Path.Combine(bin, "larp.exe");
         if (!File.Exists(exe)) throw new IOException("请先部署 LARP。");
         var cfg = IniFile.Read(Path.Combine(root, "options.ini"), "");
-        var fps = cfg.GetValueOrDefault("frame_rate", "60");
+        var fps = FrameRates.Read(root, cfg);
         var budget = cfg.GetValueOrDefault("stream_budget", "default");
-        if (fps is not ("30" or "40" or "60") || !Regex.IsMatch(budget, @"^(default|[1-9][0-9]{0,6})$"))
+        if (!FrameRates.Valid(fps) || !Regex.IsMatch(budget, @"^(default|[1-9][0-9]{0,6})$"))
             throw new InvalidDataException("options.ini 中的帧率或流式加载预算无效。");
-        var start = new ProcessStartInfo(exe)
+        var start = new ProcessStartInfo(HighFpsRuntime.EnginePath(root, exe, fps))
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
@@ -112,6 +112,7 @@ public static class Game
                 var platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
                 var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
                 var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], gpu, monitorMode);
+                if (HighFpsRuntime.IsEngine(root, start.FileName)) HighFpsRuntime.Prepare(root);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(root, folder);
@@ -126,6 +127,7 @@ public static class Game
             using (engine)
             {
                 writer.WriteLine($"{DateTime.Now:O}  {LocalFiles.VersionAt(root)}  {args[3]}  {args[4]}  PID {engine.Id}");
+                writer.WriteLine($"基础帧率目标 {engine.StartInfo.Environment["LARP_FRAME_RATE"]} FPS · {engine.StartInfo.FileName}");
                 var gate = new object();
                 void WriteLine(string line) { lock (gate) writer.WriteLine(line); }
                 WriteLine($"性能监控 {monitorMode} · LARP_PERF_OVERLAY={PerformanceMode.NativePanel(monitorMode)}");

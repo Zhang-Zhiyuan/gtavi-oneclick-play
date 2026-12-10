@@ -109,7 +109,8 @@ public static class LocalFiles
             // A short-lived process can exit after enumeration and before MainModule opens it.
             catch (System.ComponentModel.Win32Exception) when (process.HasExited) { continue; }
             catch (System.ComponentModel.Win32Exception ex) { throw new IOException("检测到正在运行的 LARP，请先退出游戏。", ex); }
-            if (string.Equals(name, expected, StringComparison.OrdinalIgnoreCase)) throw new IOException("游戏正在运行。请先正常退出，再进行此操作。");
+            if (string.Equals(name, expected, StringComparison.OrdinalIgnoreCase) || HighFpsRuntime.IsEngine(root,name))
+                throw new IOException("游戏正在运行。请先正常退出，再进行此操作。");
         }
     }
     public static void ValidateInstallRoot(string root)

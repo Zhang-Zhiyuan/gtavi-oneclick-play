@@ -21,6 +21,15 @@
 
 Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会在保存时转换成 FSR。要更换已安装的显卡版，到「安装与恢复」选好平台后点「切换显卡版」。原版的运行文件和着色器缓存会进入还原点，游戏进度保存在原目录。
 
+**基础帧率上限**控制插帧前的渲染目标。可选 30、40、60 FPS 或常见高刷档，如 90、120、144、165、240 和 360 FPS，也可直接输入 61–1000 的整数。点击「保存并启动游戏」后生效。实际帧率取决于场景与硬件。Radeon v1.3.0 的帧时钟原生支持高目标。对官方 NVIDIA v1.3.0，启动器在高于 60 FPS 时使用基于同一版源码编译的配套运行程序，保留游戏请求的较慢过场节奏。调回 30/40/60 后会启动原版。其他运行版使用自身的帧时钟。高帧率保存在每个安装目录的 `.larp-manager/frame-rate.ini`，原版 `.cmd` 仍可用 60 FPS 启动。[NVIDIA 版上游帧时钟问题](https://github.com/larpcity/larp/issues/2447) · [Radeon 帧时钟](https://github.com/larpcity/larp/blob/5abf5e339654a07935ed4b27d3a696c1d3f61f0c/crates/larp-gpu/src/frame.rs)
+
+**启动配置**决定游戏使用哪台 Xbox 的图形和内存预设。手动指定的输出分辨率优先于预设，两种配置都可以单独设置帧率。[上游画面说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/faq.md) · [上游配置指南](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
+
+| 启动配置 | 默认输出 | 默认纹理和几何流送预算 | 如何选择 |
+| --- | --- | ---: | --- |
+| Xbox Series S | 1920 × 1080 | 3977 MiB | 显存压力较低，6–12 GB 显卡可优先选 S。 |
+| Xbox Series X | 3840 × 2160 | 6236 MiB | 可驻留更多场景细节，16 GB 及以上显卡可优先试 X。 |
+
 ## 光追与监控
 
 在「光追与监控」中，可以分别调节太阳和局部光源的光追阴影质量，开关动态物体和远处灯光的光追阴影。另有光追加速结构、全局光照、反射、体积效果和纹理细节。点击「保存并启动游戏」后生效。LARP 将其中的光追、光照、反射和体积选项列为实验项，具体画面变化取决于场景。[上游画面设置](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-game/src/settings.rs)
@@ -42,7 +51,7 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 ## 从源码构建
 
-在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 准备两份官方 ZIP 并构建。已有本地 ZIP 或启动器的 `packages` 缓存时，可给脚本传入 `-SourceDirectory` 指定目录，离线完成这一步。
+在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 准备两份官方 ZIP、NVIDIA 高帧率组件并构建。可给脚本传入 `-SourceDirectory` 指定含这三个文件的本地目录，离线完成这一步。
 
 ```powershell
 .\bundles\Prepare.ps1
@@ -52,8 +61,10 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 生成的单文件程序位于 `artifacts\publish\GTAVI 一键玩.exe`。
 
 运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
-准备好两份完整包后，追加 `-- --runtimes` 可测试离线部署、平台选择、画面配置和还原。
+准备好两份完整包和高帧率组件后，追加 `-- --runtimes` 可测试离线部署、平台选择、帧率设置、启动配置和还原。
 
 ## 许可证
 
 启动器源码采用 MIT 许可证。内置的 LarpCity 完整 ZIP 保留上游文件和许可，LARP 源码采用 GPL-3.0-or-later。发布附件包含两个构建对应的源码归档、许可和 .NET 第三方声明。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [NVIDIA 构建源码](https://github.com/larpcity/larp/tree/f2d29fea48a920b608c2e750d25ebfe06e0288c2) · [AMD 构建源码](https://github.com/larpcity/larp/tree/5abf5e339654a07935ed4b27d3a696c1d3f61f0c)
+
+附带的 NVIDIA 高帧率程序基于 v1.3.0 的 NVIDIA 源码，采用 GPL-3.0-or-later。构建流程固定了上游提交、工具链和测试。源码归档加上补丁即可重建。[帧时钟补丁](bundles/high-fps.patch) · [Windows 构建步骤](.github/workflows/high-fps.yml)
