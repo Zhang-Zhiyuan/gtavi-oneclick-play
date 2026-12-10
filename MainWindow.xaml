@@ -199,12 +199,13 @@
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
                             <StackPanel>
                                 <TextBlock Text="游戏内性能监控" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                                <TextBlock Text="启动游戏时显示" Style="{StaticResource Label}"/>
-                                <DockPanel LastChildFill="True">
-                                    <Button x:Name="SensorButton" DockPanel.Dock="Right" Margin="12,0,0,0" Content="读取当前硬件数据" Click="Sensors_Click"/>
-                                    <ComboBox x:Name="MonitorMode" AutomationProperties.Name="启动游戏时显示"/>
-                                </DockPanel>
-                                <TextBlock Margin="0,9,0,0" Style="{StaticResource Help}" Text="紧凑面板在游戏右上角显示帧率、显卡功耗、温度、利用率与显存。MSI Afterburner 提供 CPU 功耗时也会显示。F9 可切换 LARP 的详细统计。"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Text="启动游戏时显示" Style="{StaticResource Label}"/><ComboBox x:Name="MonitorMode" AutomationProperties.Name="启动游戏时显示"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="硬件面板位置" Style="{StaticResource Label}"/><ComboBox x:Name="MonitorSide" AutomationProperties.Name="硬件面板位置"/></StackPanel>
+                                    <Button Grid.Column="4" VerticalAlignment="Bottom" x:Name="SensorButton" Content="读取当前硬件数据" Click="Sensors_Click"/>
+                                </Grid>
+                                <TextBlock Margin="0,9,0,0" Style="{StaticResource Help}" Text="硬件面板显示游戏帧率、显卡功耗、温度、利用率与显存。MSI Afterburner 提供 CPU 功耗时也会显示。F9 可切换 LARP 的详细统计。"/>
                                 <TextBlock x:Name="SensorPreview" Visibility="Collapsed" Margin="0,9,0,0" FontSize="13" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>

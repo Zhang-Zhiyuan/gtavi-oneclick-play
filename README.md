@@ -60,7 +60,7 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 ## 启动与监控
 
-默认的紧凑面板显示在游戏右上角。游戏帧率和帧时间取自 LARP 游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存，Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
+紧凑硬件面板默认贴在游戏画面右侧中段，为顶部导航、通缉星和现金留出空间。在「启动与监控」的「硬件面板位置」可以切换到左侧中段，下次启动游戏时生效。游戏帧率和帧时间取自 LARP 游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存，Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
 
 要同时看基础帧率和插帧后的帧率，请选择「详细帧率（含插帧）+ 硬件」。F9 可在游戏内切换 LARP 的统计面板。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/overlay/perf.rs)
 

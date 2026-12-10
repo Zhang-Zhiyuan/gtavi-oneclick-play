@@ -74,13 +74,13 @@ public static class Game
     static string ReadyEvent(string id) => @"Local\LarpManagerStart-" + id;
     static string FailurePath(string id) => Path.Combine(Path.GetTempPath(), "LarpManagerStart-" + id + ".txt");
 
-    public static async Task Start(string root, string game, string console, string input, string monitorMode = "hardware")
+    public static async Task Start(string root, string game, string console, string input, string monitorMode = "hardware", bool hudOnLeft = false)
     {
         var id = Guid.NewGuid().ToString("N");
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, ReadyEvent(id));
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root };
-        foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode) }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode), hudOnLeft ? "left" : "right" }) start.ArgumentList.Add(arg);
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
         await Task.Run(() =>
         {
@@ -98,8 +98,9 @@ public static class Game
 
     public static int RunWorker(string[] args)
     {
-        if (args.Length is not (6 or 7) || !Guid.TryParseExact(args[5], "N", out _)) return 2;
-        string monitorMode = args.Length == 7 ? PerformanceMode.Normalize(args[6]) : "off";
+        if (args.Length is < 6 or > 8 || !Guid.TryParseExact(args[5], "N", out _)) return 2;
+        string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
+        bool hudOnLeft = args.Length == 8 && args[7] == "left";
         try
         {
             string root = LocalFiles.BasePath(args[1]);
@@ -143,7 +144,7 @@ public static class Game
                 var finished = Task.WhenAll(output, errors, engine.WaitForExitAsync());
                 if (PerformanceMode.ShowsHardware(monitorMode))
                 {
-                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, GraphicsAdapters.Installed(root)); }
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, GraphicsAdapters.Installed(root), hudOnLeft); }
                     catch (Exception ex) { WriteLine("无法启动硬件监控。"+ex.Message); }
                 }
                 finished.GetAwaiter().GetResult();

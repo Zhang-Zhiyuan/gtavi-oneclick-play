@@ -54,7 +54,9 @@ public partial class MainWindow : Window
         UpdateConsoleNote();
         Input.SelectionChanged += (_, _) => KeyboardNote.Visibility = Value(Input) == "mnk" ? Visibility.Visible : Visibility.Collapsed;
         Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
+        MonitorMode.SelectionChanged += (_, _) => MonitorSide.IsEnabled = PerformanceMode.ShowsHardware(Value(MonitorMode));
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
+        Choose(MonitorSide, prefs.HudOnLeft ? "left" : "right");
         LoadInstallation();
         LoadOffer(); Refresh();
         if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
@@ -104,6 +106,7 @@ public partial class MainWindow : Window
         Set(Input,("mnk","键鼠 · 直接鼠标视角"),("auto","自动识别 / 手柄"));
         Set(MonitorMode, ("hardware","紧凑面板 · 帧率、功耗与显存"), ("detailed","详细帧率（含插帧）+ 硬件"),
             ("mini","仅精简帧率"), ("off","关闭自动显示"));
+        Set(MonitorSide, ("right","右侧中段"), ("left","左侧中段"));
         foreach (var option in GraphicsDetail.Options)
         {
             var group = new StackPanel { Margin = new Thickness(0, 0, 12, 11) };
@@ -352,7 +355,8 @@ public partial class MainWindow : Window
             InstallRoot=RootBox.Text, GameDir=GameBox.Text, Channel=ChannelValue, Platform=Value(PlatformBox),
             Console=saveLaunch ? Value(ConsoleMode) : prefs.Console,
             Input=saveLaunch ? Value(Input) : prefs.Input,
-            PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud
+            PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud,
+            HudOnLeft=saveLaunch ? Value(MonitorSide) == "left" : prefs.HudOnLeft
         };
         next.Store(preferencesFolder);
         prefs=next;
@@ -455,7 +459,7 @@ public partial class MainWindow : Window
         try
         {
             SaveSettings();Status("正在启动游戏…");
-            await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode));
+            await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode),prefs.HudOnLeft);
             Status("游戏进程已启动。运行日志保存在 LARP 目录的 logs 文件夹。");
         }
         catch(Exception ex){Status(ex.Message,true);}

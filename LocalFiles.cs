@@ -145,6 +145,7 @@ public sealed class Preferences
     public string Console {get;set;}="series-s";
     public string Input {get;set;}="mnk";
     public string PerformanceHud {get;set;}="hardware";
+    public bool HudOnLeft {get;set;}
     public static Preferences Load()
     {
         var path=Path.Combine(LocalFiles.UserFolder,"preferences.json");

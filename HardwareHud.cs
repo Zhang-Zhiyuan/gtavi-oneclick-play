@@ -28,7 +28,6 @@ sealed class HardwareHud : Window
     static readonly Regex FrameTitle = new(@"\b(\d+(?:[.,]\d+)?)\s+fps\s+(\d+(?:[.,]\d+)?)\s+ms/frame\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     long nextSample;
-    int lastX = int.MinValue, lastY = int.MinValue;
 
     HardwareHud()
     {
@@ -57,7 +56,7 @@ sealed class HardwareHud : Window
         SetWindowLongPtrW(handle, extendedStyle, (nint)(style | transparent | toolWindow | noActivate));
     }
 
-    public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform=null)
+    public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform, bool onLeft)
     {
         if (gameFinished.IsCompleted) return;
         using var sensors = new HardwareSensors(platform);
@@ -67,24 +66,30 @@ sealed class HardwareHud : Window
         timer.Tick += (_, _) =>
         {
             if (gameFinished.IsCompleted) { frame.Continue = false; return; }
-            try { hud.Update(gamePid, sensors); }
+            try { hud.Update(GetForegroundWindow(), gamePid, sensors, onLeft); }
             catch (Exception ex) { log("硬件面板已结束。"+ex.Message); frame.Continue = false; }
         };
         try { timer.Start(); Dispatcher.PushFrame(frame); }
         finally { timer.Stop(); hud.Close(); }
     }
 
-    void Update(int gamePid, HardwareSensors sensors)
+    internal static (int X, int Y) SideOffset(int clientWidth, int clientHeight, int hudWidth, int hudHeight, int margin, bool onLeft)
     {
-        nint game = GetForegroundWindow();
+        int space = Math.Max(0, clientWidth - hudWidth);
+        int inset = Math.Min(margin, space / 2);
+        return (onLeft ? inset : space - inset, Math.Max(0, (clientHeight - hudHeight) / 2));
+    }
+
+    void Update(nint game, int gamePid, HardwareSensors sensors, bool onLeft)
+    {
         GetWindowThreadProcessId(game, out uint pid);
         if (pid != gamePid || !GetClientRect(game, out var rect) || rect.Right < 300 || rect.Bottom < 120)
         {
             if (IsVisible) Hide();
             return;
         }
-        var corner = new ScreenPoint { X = rect.Right };
-        if (!ClientToScreen(game, ref corner)) return;
+        var origin = new ScreenPoint();
+        if (!ClientToScreen(game, ref origin)) return;
         long now = Environment.TickCount64;
         if (!IsVisible || now >= nextSample)
         {
@@ -95,19 +100,19 @@ sealed class HardwareHud : Window
             output.Text = fps + Environment.NewLine + sensors.Read();
             nextSample = now + 1000;
         }
-        bool showing = !IsVisible;
-        if (showing) { Opacity = 0; Show(); }
+        if (!IsVisible) { Opacity = 0; Show(); }
+        if (!GetWindowRect(handle, out var bounds)) return;
         uint dpi = GetDpiForWindow(handle);
-        double scale = dpi == 0 ? 1 : dpi / 96.0;
-        int width = GetWindowRect(handle, out var bounds) ? bounds.Right - bounds.Left : (int)Math.Ceiling(Width * scale);
-        int margin = (int)Math.Round(12 * scale);
-        int x = corner.X - width - margin, y = corner.Y + margin;
-        if (showing || x != lastX || y != lastY)
+        int margin = (int)Math.Round(12 * (dpi == 0 ? 1 : dpi / 96.0));
+        int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+        var (dx, dy) = SideOffset(rect.Right, rect.Bottom, width, height, margin, onLeft);
+        int x = origin.X + dx, y = origin.Y + dy;
+        if (bounds.Left != x || bounds.Top != y)
         {
             const uint noSize = 1, noActivate = 0x10;
-            if (SetWindowPos(handle, (nint)(-1), x, y, 0, 0, noSize | noActivate)) { lastX = x; lastY = y; }
+            if (!SetWindowPos(handle, (nint)(-1), x, y, 0, 0, noSize | noActivate)) return;
         }
-        if (showing) Opacity = 1;
+        Opacity = width <= rect.Right && height <= rect.Bottom ? 1 : 0;
     }
 
     [StructLayout(LayoutKind.Sequential)] struct ScreenPoint { public int X, Y; }

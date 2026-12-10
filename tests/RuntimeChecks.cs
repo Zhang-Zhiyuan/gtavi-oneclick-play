@@ -46,6 +46,16 @@ internal static class RuntimeChecks
         input.SelectedIndex=1;
         Check(hint.Visibility==Visibility.Collapsed,"controller mode hides the keyboard-only hint");
         input.SelectedIndex=0;
+        var mode = Field<ComboBox>("MonitorMode");
+        var side = Field<ComboBox>("MonitorSide");
+        Check(side.IsEnabled && side.Text == "右侧中段", "an existing configuration defaults to the right middle");
+        side.SelectedIndex = 1;
+        foreach (int i in new[] { 2, 3, 1, 0 })
+        {
+            mode.SelectedIndex = i;
+            Check(side.IsEnabled == (i < 2) && side.Text == "左侧中段",
+                "hardware position follows the monitor mode and retains the chosen side: " + mode.Text);
+        }
         var scale=Field<ComboBox>("Upscaler");var framegen=Field<ComboBox>("FrameGen");var choice=Field<ComboBox>("PlatformBox");
         var offline=Field<Button>("OfflineButton");
         var presets=Field<ComboBox>("PresetBox");
@@ -98,7 +108,10 @@ internal static class RuntimeChecks
         var prefPath=Path.Combine(home,"preferences.json");
         var applied=GraphicsPreset.All.Single(p=>p.Tier==GraphicsTier.Quality);
         presets.SelectedItem=presets.Items.Cast<object>().Single(o=>o.ToString()==applied.Label);
+        side.SelectedIndex = 0;
         Field<ComboBox>("Channel").SelectedIndex=1;
+        Check(LocalFiles.Read<Preferences>(prefPath).HudOnLeft, "changing the release channel preserves the saved HUD side");
+        side.SelectedIndex = 1;
         Check(prior.SequenceEqual(File.ReadAllBytes(file)) && Picture.Load(root).Fps=="173" &&
             LocalFiles.Read<Preferences>(prefPath).Console=="series-x" && Field<ComboBox>("Fps").Text=="173",
             "preview and an unrelated channel preference leave saved graphics and console intact");
@@ -113,6 +126,7 @@ internal static class RuntimeChecks
             LocalFiles.Read<Preferences>(prefPath).Console=="series-s","saved preset includes picture, native RT, texture, budget, cap and console");
         win.Close();
         var reopened=new MainWindow(LocalFiles.Read<Preferences>(prefPath),service,false,home,cards);
+        Check(((ComboBox)reopened.FindName("MonitorSide")).Text == "左侧中段", "the saved HUD side is restored on reopen");
         Check(((ComboBox)reopened.FindName("PresetBox")).SelectedItem?.ToString()==applied.Label,
             "saved preset identified on reopening the installation");
         Check(Inside((DependencyObject)reopened.FindName("DetailGrid"),(DependencyObject)reopened.FindName("GraphicsTab")) &&
@@ -157,6 +171,19 @@ internal static class RuntimeChecks
     }
     internal static void Run(string home)
     {
+        foreach (var (w, h, hudW, hudH, margin) in new[] {
+            (1280, 720, 246, 90, 12), (1920, 1080, 308, 112, 15), (951, 607, 369, 135, 18),
+            (3440, 1440, 246, 90, 12), (3840, 2160, 369, 162, 18), (3840, 2160, 492, 216, 24) })
+        {
+            var left = HardwareHud.SideOffset(w, h, hudW, hudH, margin, true);
+            var right = HardwareHud.SideOffset(w, h, hudW, hudH, margin, false);
+            Check(left.X == margin && right.X + hudW == w - margin &&
+                left.Y == right.Y && Math.Abs(left.Y - (h - right.Y - hudH)) <= 1 &&
+                right.Y > h / 4 && right.Y + hudH < h * 3 / 4,
+                $"HUD stays on either edge in the middle of the {w}x{h} client ({hudW}x{hudH} panel)");
+        }
+        Check(HardwareHud.SideOffset(300, 140, 295, 110, 18, false) == (3, 15),
+            "a narrow window keeps the HUD inside its client");
         Presets();
         var service=new Releases(Path.Combine(home,"cache"));
         var amd=Releases.BuiltIn(GpuPlatform.Amd);var nv=Releases.BuiltIn(GpuPlatform.Nvidia);
