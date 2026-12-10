@@ -139,7 +139,7 @@
          aliases: &["moveup"],
          label: "Move forward / Gas",
 -        about: "Move forward on foot. Gas in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise LMB.",
-+        about: "Move forward on foot. Gas in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise use the Right Trigger binding.",
++        about: "Move forward on foot. With keyboard driving on, this gives gas. Otherwise use the right trigger to accelerate.",
          default_text: "W",
      },
      ControlMeta {
@@ -147,7 +147,7 @@
          aliases: &["movedown"],
          label: "Move backward / Brake",
 -        about: "Move backward on foot. Brake/reverse in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise RMB.",
-+        about: "Move backward on foot. Brake/reverse in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise use the Left Trigger binding.",
++        about: "Move backward on foot. With keyboard driving on, this brakes or reverses. Otherwise use the left trigger to brake.",
          default_text: "S",
      },
      ControlMeta {
@@ -221,7 +221,7 @@
 -        label: "Radio / vehicle menu (in vehicle)",
 -        about: "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle. Unbound by default.",
 +        label: "Radio / vehicle menu",
-+        about: "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle.",
++        about: "With keyboard driving on, this sends D-pad Left for the vehicle menu, radio or indicator. It takes over the key while driving.",
          default_text: "none",
      },
      ControlMeta {
@@ -240,7 +240,7 @@
 -        label: "Puzzle drag: right stick (R icon)",
 -        about: "When a puzzle shows the R stick icon, hold R or Mouse5 and move the mouse. Releasing it centers the stick. The binding can be changed here.",
 +        label: "Puzzle drag: right stick (hold)",
-+        about: "Hold the assigned button and move the mouse to position the right stick. Release to center it. With the mouse stick centered, I/J/K/L give up/left/down/right.",
++        about: "Hold and move the mouse to drag. Release to center. With the mouse still, I/J/K/L move the right stick up/left/down/right.",
          default_text: "none",
      },
      ControlMeta {
@@ -790,7 +790,7 @@
      } else {
          "Applies immediately and updates controls.ini. Hotkeys while captured: [ / ] adjust sensitivity."
              .to_owned()
-@@ -1399,6 +1406,19 @@
+@@ -1399,6 +1406,21 @@
      use super::*;
  
      #[test]
@@ -798,6 +798,8 @@
 +        for meta in mouse::CONTROLS {
 +            assert!(larp_core::i18n::display_width(meta.label) < usize::from(VALUE_AT - LABEL_AT),
 +                "{} overlaps its binding", meta.label);
++            assert!(wrap(meta.about, usize::from(COLUMNS - 2)).len() <= ABOUT_ROWS,
++                "{} has cut-off help", meta.key);
 +        }
 +        for (control, expected) in [("sprint", "Space"), ("reload", "Ctrl"),
 +            ("headlights", "H"), ("left_stick_drag", "Mouse4"), ("right_stick_drag", "R, Mouse5")] {
