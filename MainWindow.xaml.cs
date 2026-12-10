@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
         UpdateConsoleNote();
+        Input.SelectionChanged += (_, _) => KeyboardNote.Visibility = Value(Input) == "mnk" ? Visibility.Visible : Visibility.Collapsed;
         Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
         LoadInstallation();

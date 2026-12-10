@@ -26,7 +26,7 @@ public static class Game
         var budget = cfg.GetValueOrDefault("stream_budget", "default");
         if (!FrameRates.Valid(fps) || !Picture.ValidStreamBudget(budget))
             throw new InvalidDataException("options.ini 中的帧率或流式加载预算无效。");
-        var start = new ProcessStartInfo(HighFpsRuntime.EnginePath(root, exe, fps))
+        var start = new ProcessStartInfo(ManagedRuntime.EnginePath(root, exe, fps))
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
@@ -113,7 +113,7 @@ public static class Game
                 var platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
                 var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
                 var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], gpu, monitorMode);
-                if (HighFpsRuntime.IsEngine(root, start.FileName)) HighFpsRuntime.Prepare(root);
+                if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(root, folder);

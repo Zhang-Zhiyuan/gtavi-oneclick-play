@@ -39,6 +39,13 @@ internal static class RuntimeChecks
         T Field<T>(string name) where T:class => (T)win.FindName(name);
         bool Has(ComboBox box,string term)=>box.Items.Cast<object>().Any(o=>o.ToString()!.Contains(term));
         win.Show();
+        var hint=Field<TextBlock>("KeyboardNote");
+        var input=Field<ComboBox>("Input");
+        Check(hint.Visibility==Visibility.Visible && hint.Text.Contains("D + J") && hint.Text.Contains("I、J、K、L"),
+            "keyboard help shows the inward-stick chord and all four directions");
+        input.SelectedIndex=1;
+        Check(hint.Visibility==Visibility.Collapsed,"controller mode hides the keyboard-only hint");
+        input.SelectedIndex=0;
         var scale=Field<ComboBox>("Upscaler");var framegen=Field<ComboBox>("FrameGen");var choice=Field<ComboBox>("PlatformBox");
         var offline=Field<Button>("OfflineButton");
         var presets=Field<ComboBox>("PresetBox");
@@ -180,7 +187,11 @@ internal static class RuntimeChecks
         var settings=Path.Combine(root,"options.ini");File.AppendAllText(settings,"\nfsr_fg_version = 3.1\n");
         var launch=Game.Engine(root,game,"series-s","mnk","AMD Radeon");
         Check(launch.Environment["LARP_FSR_FG_VERSION"]=="3.1" && !launch.Environment.ContainsKey("LARP_DLSS_PRESET") &&
-            launch.Environment["LARP_MOUSE_CAMERA"]=="direct","native AMD launch arguments and FSR version");
+            launch.Environment["LARP_MOUSE_CAMERA"]=="direct" && launch.Environment["LARP_PROMPTS"]=="keys" &&
+            ManagedRuntime.IsEngine(root,launch.FileName),"AMD keyboard prompts, native launch arguments and FSR version");
+        ManagedRuntime.Prepare(root);
+        string amdComponent=LocalFiles.Hash(launch.FileName);
+        Check(amdComponent!=engineHash && LocalFiles.Hash(engine)==engineHash,"AMD key-cap component alongside the original engine");
         LocalFiles.Text(Path.Combine(root,"cache","before.txt"),"AMD cache");
         LocalFiles.Text(Path.Combine(root,"data","user-file"),"user data");
         installer.Install(n,nv,game,Progress,Token).GetAwaiter().GetResult();
@@ -194,27 +205,35 @@ internal static class RuntimeChecks
         {
             (picture with {Fps=hz}).Store(root);
             var high=Game.Engine(root,game,"series-s","mnk","RTX 2080 Ti");
-            Check(Picture.Load(root).Fps==hz && high.Environment["LARP_FRAME_RATE"]==hz && HighFpsRuntime.IsEngine(root,high.FileName) &&
+            Check(Picture.Load(root).Fps==hz && high.Environment["LARP_FRAME_RATE"]==hz && ManagedRuntime.IsEngine(root,high.FileName) &&
                 IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="60","high-rate round trip, NVIDIA clock and compatible stock scripts at "+hz);
         }
         var highPath=Game.Engine(root,game,"series-s","mnk","RTX 2080 Ti").FileName;
-        HighFpsRuntime.Prepare(root);
+        ManagedRuntime.Prepare(root);
         string shadow=Path.GetDirectoryName(highPath)!;
         Check(File.Exists(Path.Combine(shadow,"D3D12","D3D12Core.dll")) && Directory.EnumerateFiles(Path.Combine(shadow,"shader-replace")).Any() &&
-            LocalFiles.Hash(highPath)!=LocalFiles.Hash(engine),"high-refresh executable with render dependencies in separate bin");
+            LocalFiles.Hash(highPath)!=LocalFiles.Hash(engine) && LocalFiles.Hash(highPath)!=amdComponent,"NVIDIA high-refresh and key-cap component replaces the staged Radeon runtime");
         File.WriteAllText(highPath,"incomplete");
-        HighFpsRuntime.Prepare(root);
+        ManagedRuntime.Prepare(root);
         Check(new FileInfo(highPath).Length>1_000_000 && LocalFiles.Hash(engine)=="486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c",
             "high-refresh engine repaired without changing stock binary");
         try { (picture with {Fps="40"}).Store(root,saveLanguage:()=>throw new IOException("test")); }
         catch(IOException) { }
         Check(Picture.Load(root).Fps=="1000","frame cap rolls back if another settings write fails");
         (picture with {Fps="40"}).Store(root);
-        Check(Picture.Load(root).Fps=="40" && Game.Engine(root,game,"series-x","mnk","RTX 2080 Ti").FileName==engine &&
-            IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="40","legacy cap restores original NVIDIA engine and original .cmd value");
+        var low=Game.Engine(root,game,"series-x","mnk","RTX 2080 Ti");
+        var auto=Game.Engine(root,game,"series-x","auto","RTX 2080 Ti");
+        Check(Picture.Load(root).Fps=="40" && low.FileName==highPath && low.Environment["LARP_FRAME_RATE"]=="40" &&
+            IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="40","keyboard prompts also reach the low-rate engine, with the stock .cmd cap");
+        Check(auto.FileName==highPath && auto.Environment["LARP_PROMPTS"]=="auto" && !auto.Environment.ContainsKey("LARP_CONTROLS"),
+            "automatic controller detection retains its native prompt style");
         installer.Rollback();
+        ManagedRuntime.Prepare(root);
+        Check(LocalFiles.Hash(highPath)==amdComponent,"rollback reselects the Radeon component");
         Check(LocalFiles.Hash(engine)==engineHash && File.Exists(Path.Combine(root,"cache","before.txt")) &&
             File.ReadAllText(Path.Combine(root,"data","user-file"))=="user data","rollback restores Radeon runtime/cache and keeps user data");
+        File.AppendAllText(engine,"fixture");
+        Check(ManagedRuntime.EnginePath(root,engine,"120")==engine,"custom engine retains its own controls and clock");
         var cards=GraphicsAdapters.Detect();
         Console.WriteLine("Host DXGI: "+string.Join(", ",cards.Select(c=>c.Name)));
         using(var sensors=new HardwareSensors(GpuPlatform.Amd))Check(sensors.Read().Length>0,"Radeon monitoring degrades gracefully when a driver or metric is missing");

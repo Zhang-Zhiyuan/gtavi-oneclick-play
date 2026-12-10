@@ -4,21 +4,37 @@ namespace LarpManager;
 
 // Keep the executable name used by NVIDIA driver profiles and the same parent
 // installation directory for controls, mods and runtime-relative asset lookups.
-internal static class HighFpsRuntime
+internal static class ManagedRuntime
 {
-    const string OfficialEngineHash = "486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c";
+    const string NvidiaOriginal = "486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c";
+    const string AmdOriginal = "31dc46a7a7c46732b7b8bca0a7e2efe91008fc9c763eca566b15e85564d41e4b";
+    // Reuse the companion folder created by v1.5.1 and its running-game guard.
     const string Folder = ".larp-manager-high-fps";
     const string Manifest = "manager-files.json";
     static string Engine(string root) => Path.Combine(root, Folder, "larp.exe");
     internal static bool IsEngine(string root, string? path) =>
         string.Equals(Engine(root), path, StringComparison.OrdinalIgnoreCase);
 
+    static string Resource(GpuPlatform platform) => platform == GpuPlatform.Amd ? "LarpManager.keycaps-amd" : "LarpManager.keycaps-nvidia";
+
     internal static string EnginePath(string root, string original, string fps)
     {
-        if (!FrameRates.IsHigh(fps) || LocalFiles.BuildVersion(root) != "v1.3.0" ||
-            GraphicsAdapters.Installed(root) != GpuPlatform.Nvidia) return original;
-        // Leave separately built runtimes in charge of their own frame clock.
-        return LocalFiles.Hash(original) == OfficialEngineHash ? Engine(root) : original;
+        if (GraphicsAdapters.Installed(root) is not {} platform) return original;
+        var official = (LocalFiles.BuildVersion(root), platform) switch
+        {
+            ("v1.3.0", GpuPlatform.Nvidia) => NvidiaOriginal,
+            ("v1.3.0-amd", GpuPlatform.Amd) => AmdOriginal,
+            _ => null
+        };
+        if (official == null || LocalFiles.Hash(original) != official) return original;
+        // A source-only development build can still launch an existing stock installation.
+        if (typeof(ManagedRuntime).Assembly.GetManifestResourceInfo(Resource(platform) + ".exe") == null)
+        {
+            if (platform == GpuPlatform.Nvidia && FrameRates.IsHigh(fps))
+                throw new IOException("此构建缺少 NVIDIA 高帧率组件，请使用完整的 Windows 发布版。");
+            return original;
+        }
+        return Engine(root);
     }
 
     // Called under the installation lock with both engine processes stopped.
@@ -30,12 +46,14 @@ internal static class HighFpsRuntime
         LocalFiles.NoLinks(source);
         LocalFiles.NoLinks(manifest);
         if (!File.Exists(manifest) && Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
-            throw new IOException($"高帧率组件目录已被占用：{target}");
+            throw new IOException($"启动器运行组件目录已被占用：{target}");
 
         var assembly = Assembly.GetExecutingAssembly();
-        using var binary = assembly.GetManifestResourceStream("LarpManager.high-fps.exe")
-            ?? throw new IOException("此启动器缺少 NVIDIA 高帧率组件，请使用完整的 Windows 发布版。");
-        using var checksum = new StreamReader(assembly.GetManifestResourceStream("LarpManager.high-fps.sha256")!);
+        var platform = GraphicsAdapters.Installed(root) ?? throw new IOException("无法识别已安装的 LARP 显卡版本。");
+        string resource = Resource(platform);
+        using var binary = assembly.GetManifestResourceStream(resource + ".exe")
+            ?? throw new IOException($"缺少 {platform.Label()} 键鼠运行组件，请使用完整的 Windows 发布版。");
+        using var checksum = new StreamReader(assembly.GetManifestResourceStream(resource + ".sha256")!);
         var expected = checksum.ReadToEnd().Trim();
 
         var comparer = StringComparer.OrdinalIgnoreCase;
@@ -68,7 +86,7 @@ internal static class HighFpsRuntime
         if (!File.Exists(engine) || LocalFiles.Hash(engine) != expected)
         {
             LocalFiles.AtomicWrite(engine, f => binary.CopyTo(f));
-            if (LocalFiles.Hash(engine) != expected) throw new IOException("NVIDIA 高帧率组件校验失败。");
+            if (LocalFiles.Hash(engine) != expected) throw new IOException("键鼠运行组件校验失败。");
         }
         if (changed) LocalFiles.Save(manifest,current.ToArray());
     }

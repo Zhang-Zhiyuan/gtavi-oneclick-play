@@ -1,0 +1,56 @@
+name: Package tagged Windows launcher
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_run:
+        description: Actions run containing both tested keyboard runtimes
+        type: string
+        required: true
+
+jobs:
+  package:
+    if: github.ref_type == 'tag'
+    runs-on: windows-2022
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.428
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.runtime_run }}
+          github-token: ${{ github.token }}
+          pattern: larp-keycaps-*
+          merge-multiple: true
+          path: artifacts/bundles
+      - name: Verify the tag and runtime pins, then publish the single file
+        shell: pwsh
+        run: |
+          $project = [xml](Get-Content -Raw LarpManager.csproj)
+          if ("v$($project.Project.PropertyGroup.Version)" -ne $env:GITHUB_REF_NAME) { throw 'Tag and launcher version differ' }
+          dotnet new globaljson --sdk-version 8.0.428 --roll-forward disable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./bundles/Prepare.ps1
+          $revision = git rev-parse HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish LarpManager.csproj -c Release -r win-x64 --self-contained true "-p:SourceRevisionId=$revision" -o $env:RUNNER_TEMP/launcher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/launcher/GTAVI 一键玩.exe" -Destination "$env:RUNNER_TEMP/GTAVI-OneClick-Play-win-x64.exe"
+          Get-FileHash -LiteralPath "$env:RUNNER_TEMP/GTAVI-OneClick-Play-win-x64.exe" | Format-List
+      - name: Attach verified binaries to the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $draft = gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -or $draft -ne 'true') { throw 'Expected a draft release for this tag' }
+          gh release upload $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --clobber `
+            "$env:RUNNER_TEMP/GTAVI-OneClick-Play-win-x64.exe#GTAVI 一键玩.exe（Windows x64 离线版）" `
+            'artifacts/bundles/larp-keycaps-v1.3.0-nvidia.exe#NVIDIA 键鼠及高帧率组件（已内置）' `
+            'artifacts/bundles/larp-keycaps-v1.3.0-amd.exe#AMD 键鼠组件（已内置）'

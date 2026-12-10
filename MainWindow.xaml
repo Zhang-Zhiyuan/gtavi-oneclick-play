@@ -191,6 +191,8 @@
                                     <StackPanel Grid.Column="2"><TextBlock Text="游戏语言（菜单和字幕）" Style="{StaticResource Label}"/><ComboBox x:Name="TextLanguage" AutomationProperties.Name="游戏语言（菜单和字幕）"/></StackPanel>
                                     <Button Grid.Column="4" VerticalAlignment="Bottom" x:Name="LogsButton" Content="打开运行日志" Click="Logs_Click"/>
                                 </Grid>
+                                <TextBlock x:Name="KeyboardNote" Style="{StaticResource Help}" Margin="0,8,0,0"
+                                    Text="启动车辆时，若提示两个摇杆向内，默认同时按住 D + J。右摇杆的上、左、下、右分别用 I、J、K、L。"/>
                                 <TextBlock x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>

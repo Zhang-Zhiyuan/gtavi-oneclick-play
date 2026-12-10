@@ -10,7 +10,7 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LARP 部署与设置</Description>
-    <Version>1.6.0</Version>
+    <Version>1.6.1</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildProjectDirectory)/artifacts/bundles</BundleDirectory>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -26,22 +26,25 @@
     <Compile Remove="tests/**/*.cs;bundles/**/*.cs" />
     <ProjectReference Include="bundles/LarpRuntimeBundles.csproj" />
     <EmbeddedResource Include="bundles/stable.json" LogicalName="LarpManager.stable.json" />
-    <EmbeddedResource Include="$(BundleDirectory)/larp-high-fps-v1.3.0-nvidia.exe" Condition="Exists('$(BundleDirectory)/larp-high-fps-v1.3.0-nvidia.exe')" LogicalName="LarpManager.high-fps.exe" />
-    <EmbeddedResource Include="bundles/high-fps.sha256" Condition="Exists('$(BundleDirectory)/larp-high-fps-v1.3.0-nvidia.exe')" LogicalName="LarpManager.high-fps.sha256" />
+    <EmbeddedResource Include="$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe" Condition="Exists('$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe')" LogicalName="LarpManager.keycaps-nvidia.exe" />
+    <EmbeddedResource Include="$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe" Condition="Exists('$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe')" LogicalName="LarpManager.keycaps-amd.exe" />
+    <EmbeddedResource Include="bundles/keycaps-*.sha256" LogicalName="LarpManager.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="SaveChecks" />
     <EmbeddedResource Include="keyboard-default.ini" LogicalName="LarpManager.keyboard.ini" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
   </ItemGroup>
   <Target Name="ValidateOfflineBundles" BeforeTargets="PrepareForPublish">
-    <ReadLinesFromFile File="bundles/high-fps.sha256"><Output TaskParameter="Lines" PropertyName="HighFpsHash"/></ReadLinesFromFile>
+    <ReadLinesFromFile File="bundles/keycaps-nvidia.sha256"><Output TaskParameter="Lines" PropertyName="NvidiaKeysHash"/></ReadLinesFromFile>
+    <ReadLinesFromFile File="bundles/keycaps-amd.sha256"><Output TaskParameter="Lines" PropertyName="AmdKeysHash"/></ReadLinesFromFile>
     <ItemGroup>
-      <_Pin Include="$(BundleDirectory)/larp-high-fps-v1.3.0-nvidia.exe" Expected="$(HighFpsHash)" />
+      <_Pin Include="$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe" Expected="$(NvidiaKeysHash)" />
+      <_Pin Include="$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe" Expected="$(AmdKeysHash)" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.0-windows-FULL.zip" Expected="4B8E5AA91FEB90FF199679624EFEF402DC9864D11773533FC7D075D734873BE7" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip" Expected="E767D83F171E1FBBE5526382F6FC766B973D24FCB01E4C45D59FA1BDEA256F73" />
     </ItemGroup>
     <Error Condition="!Exists('%(_Pin.Identity)')" Text="Missing runtime file. Run bundles/Prepare.ps1 before publishing." />
     <GetFileHash Files="@(_Pin)" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_VerifiedPin" /></GetFileHash>
-    <Error Condition="'%(_VerifiedPin.FileHash)' != '%(_VerifiedPin.Expected)'" Text="Offline ZIP digest mismatch: %(_VerifiedPin.Identity)" />
+    <Error Condition="'%(_VerifiedPin.FileHash)' != '%(_VerifiedPin.Expected)'" Text="Offline component digest mismatch: %(_VerifiedPin.Identity)" />
   </Target>
 </Project>
