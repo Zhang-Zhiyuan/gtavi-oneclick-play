@@ -237,10 +237,17 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--cache-preview", var installRoot])
+        {
+            var result = new Installer(installRoot).ScanArchivedCache(Token);
+            Console.WriteLine($"Read-only preview: {result.Count} files, {result.Bytes} bytes ({result.Size})");
+            return;
+        }
         string home = Directory.CreateTempSubdirectory("gtavi-save-checks-").FullName;
         try
         {
             if(args is ["--runtimes"]){RuntimeChecks.Run(home);return;}
+            if(args is ["--cache"]){CacheChecks.Run(home);return;}
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);
             Recovery(target);

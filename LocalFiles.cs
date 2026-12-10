@@ -123,7 +123,8 @@ public static class LocalFiles
             !File.Exists(Path.Combine(root,PrivateFolder,"manager.json")))
             throw new IOException("当前目录包含其他文件。首次部署请选择空目录或已有的 Larp 安装目录。");
     }
-    public static FileStream Lock(string root)
+    public static FileStream Lock(string root) => Lock(root, recoverSaves: true);
+    internal static FileStream Lock(string root, bool recoverSaves)
     {
         root=BasePath(root); ValidateInstallRoot(root);
         var home=Path.Combine(root,PrivateFolder); NoLinks(home); Directory.CreateDirectory(home);
@@ -131,7 +132,7 @@ public static class LocalFiles
         FileStream guard;
         try { guard = new FileStream(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
         catch(IOException e) { throw new IOException("另一个管理器正在操作此安装，请稍后重试。",e); }
-        try { SaveManager.RecoverLocked(root); return guard; }
+        try { if (recoverSaves) SaveManager.RecoverLocked(root); return guard; }
         catch { guard.Dispose(); throw; }
     }
 }

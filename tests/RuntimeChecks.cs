@@ -83,6 +83,16 @@ internal static class RuntimeChecks
             Field<Button>("PlayButton").IsEnabled,"actual offline button deploys AMD and saves FSR defaults ("+status+")");
         Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
             "the AMD install exposes the optional story trainer through the launch tab");
+        var autoClean=Field<CheckBox>("AutoCleanCache");
+        var reviewCache=Field<Button>("ReviewCacheButton");
+        Check(autoClean.IsChecked==true && reviewCache.IsEnabled &&
+            Inside(reviewCache,Field<TabItem>("InstallationTab")),"automatic cache maintenance is enabled in the installation tab");
+        autoClean.IsChecked=false;
+        autoClean.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!new Installer(root).AutoCleanCache,"cache opt-out persists from the checkbox");
+        reviewCache.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitUntil(()=>reviewCache.IsEnabled);
+        Check(Field<TextBlock>("StatusText").Text.Contains("未发现可安全清理"),"a read-only inspection with no old cache completes without a deletion dialog");
         var args=Game.Engine(root,game,"series-s","mnk",cards[0].Name).ArgumentList;
         int budgetArg=args.IndexOf("--stream-budget");
         Check(budgetArg>=0 && args[budgetArg+1]=="2500","balanced preset sends its streaming budget to the engine");

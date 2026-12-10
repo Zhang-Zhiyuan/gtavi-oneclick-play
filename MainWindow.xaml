@@ -308,6 +308,14 @@
                                 <StackPanel><TextBlock Text="版本还原" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="RollbackNote" Style="{StaticResource Help}" Margin="0,3,0,0"/></StackPanel>
                             </DockPanel>
                         </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,5,0,4">
+                            <StackPanel x:Name="CacheFields">
+                                <TextBlock Text="旧版缓存" FontSize="16" FontWeight="SemiBold"/>
+                                <CheckBox x:Name="AutoCleanCache" Content="更新、修复或还原 LARP 后自动清理" Click="AutoCleanCache_Click" Margin="0,8,0,3"/>
+                                <TextBlock Style="{StaticResource Help}" Text="保留当前缓存和最近一份回退缓存。更早版本的着色器、图形管线和 DirectStorage 缓存可重新生成。"/>
+                                <Button x:Name="ReviewCacheButton" Content="检查可清理空间…" Click="ReviewCache_Click" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

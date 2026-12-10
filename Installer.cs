@@ -14,11 +14,12 @@ public sealed class Snapshot
     public string AfterVersion {get;set;}="";
     public string? PriorSnapshot {get;set;}
     public bool SaveCache {get;set;}
+    public string? RetiredCacheId {get;set;}
     public List<ChangeFile> Files {get;set;}=[];
     public Dictionary<string,string> BeforeOwned {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string,string> AfterOwned {get;set;}=new(StringComparer.OrdinalIgnoreCase);
 }
-public sealed class Installer
+public sealed partial class Installer
 {
     sealed record InstallState(int Format,string? Version);
     public string Root {get;}
@@ -37,7 +38,9 @@ public sealed class Installer
     string? LastId()=>File.Exists(Last)?File.ReadAllText(Last).Trim():null;
     Snapshot Load(string id)
     {
-        var info=LocalFiles.Read<Snapshot>(Path.Combine(SnapshotDir(id),"snapshot.json"));
+        var path=Path.Combine(SnapshotDir(id),"snapshot.json");
+        LocalFiles.NoLinks(path);
+        var info=LocalFiles.Read<Snapshot>(path);
         if(info.Id!=id)throw new InvalidDataException("还原点内容与目录不一致。");
         return info;
     }
@@ -205,7 +208,12 @@ public sealed class Installer
                 if(!LocalFiles.Hash(backup).Equals(op.Before,StringComparison.OrdinalIgnoreCase))throw new IOException("备份期间文件发生变化，请重试。");
             }
             if(snapshot.Files.Count==0 && prior==release.BuildTag)
-            { LocalFiles.Save(Owned,snapshot.AfterOwned);RecordVersion(release.BuildTag);progress.Report(new("已核对完整包，运行文件一致",100));return; }
+            {
+                LocalFiles.Save(Owned,snapshot.AfterOwned);RecordVersion(release.BuildTag);
+                progress.Report(new("已核对完整包，运行文件一致",100));
+                CleanAfterUpdate(progress,ct);
+                return;
+            }
             ct.ThrowIfCancellationRequested();LocalFiles.RequireStopped(Root);
             LocalFiles.Save(Path.Combine(dir,"snapshot.json"),snapshot);
             LocalFiles.Text(Pending,snapshot.Id);
@@ -238,6 +246,7 @@ public sealed class Installer
                 File.Delete(Pending);
             }
             catch { Restore(snapshot);throw; }
+            CleanAfterUpdate(progress,ct);
             progress.Report(new("安装完成",100));
         }
         finally
@@ -256,6 +265,7 @@ public sealed class Installer
         var info=PreviousRelease()??throw new IOException("尚无可还原的上一版。");
         if(LocalFiles.VersionAt(Root)!=info.AfterVersion)throw new IOException("组件版本已被其他程序更改，请重新检查安装。");
         VerifyBackup(info);LocalFiles.Text(Pending,info.Id);Restore(info);
+        CleanAfterUpdate(null,CancellationToken.None);
     }
     void VerifyBackup(Snapshot s)
     {
@@ -289,7 +299,13 @@ public sealed class Installer
         {
             var live=Path.Combine(Root,"cache");LocalFiles.NoLinks(previousCache);LocalFiles.NoLinks(live);
             if(Directory.Exists(live))
-            {var newer=Path.Combine(dir,"later-cache-"+Guid.NewGuid().ToString("N"));LocalFiles.NoLinks(newer);Directory.Move(live,newer);}
+            {
+                s.RetiredCacheId=Guid.NewGuid().ToString("N");
+                var newer=Path.Combine(dir,"later-cache-"+s.RetiredCacheId);
+                LocalFiles.NoLinks(newer);
+                LocalFiles.Save(Path.Combine(dir,"snapshot.json"),s);
+                Directory.Move(live,newer);
+            }
             Directory.Move(previousCache,live);
         }
         LocalFiles.Save(Owned,s.BeforeOwned);

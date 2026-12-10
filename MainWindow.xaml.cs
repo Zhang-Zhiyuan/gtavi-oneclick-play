@@ -274,6 +274,7 @@ public partial class MainWindow : Window
             if(needsRepair)currentVersion=installer.KnownVersion();
             recovery=installer.NeedsRecovery;
             previousVersion=installer.RollbackVersion();
+            AutoCleanCache.IsChecked=installer.AutoCleanCache;
             ShowRecommendation();
             if(readPicture)
             {
@@ -340,6 +341,7 @@ public partial class MainWindow : Window
         OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged;
         ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery;
         RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
+        CacheFields.IsEnabled=!busy && currentVersion!=null && !needsRepair && !recovery;
         PathFields.IsEnabled=!busy;
         ReleaseFields.IsEnabled=!busy;
         GraphicsFields.IsEnabled=!busy;
@@ -543,6 +545,8 @@ public partial class MainWindow : Window
         Picture? initial=null;
         try{ LocalFiles.ValidateInstallRoot(installer.Root);LocalFiles.RequireStopped(installer.Root); if(fresh)initial=ReadPicture();StorePreferences(); }
         catch(Exception ex){Status(ex.Message,true);return;}
+        string success = fresh ? "已部署 "+target.BuildTag+(LocalFiles.GameExists(game)?"，可以启动游戏。":"。请选择游戏本体目录。") :
+            "已完成 "+target.BuildTag+" 的安装与校验。";
         await Work(async(progress,ct)=>
         {
             var zip=await releases.Package(target,progress,ct,local);
@@ -555,7 +559,7 @@ public partial class MainWindow : Window
                 ShowDetails(installer.Root);
                 ShowPicture(initial);
             }
-        },fresh?"已部署 "+target.BuildTag+(LocalFiles.GameExists(game)?"，可以启动游戏。":"。请选择游戏本体目录。"):"已完成 "+target.BuildTag+" 的安装与校验。",true);
+        },success,true,()=>success+installer.CleanupMessage);
     }
     async void Install_Click(object sender,RoutedEventArgs e)=>await Deploy(null);
     async void Offline_Click(object sender,RoutedEventArgs e)
@@ -578,7 +582,35 @@ public partial class MainWindow : Window
         string version=previousVersion;
         if(MessageBox.Show(this,"将还原运行文件至 "+version+"，并恢复该版本的着色器缓存（如有）。继续吗？","还原 LARP",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         var installer=new Installer(RootBox.Text);
-        await Work(async(progress,_)=>{progress.Report(new("正在校验还原点并恢复上一版"));await Task.Run(installer.Rollback);LoadInstallation();},"已还原至 "+version+"。",false);
+        var success="已还原至 "+version+"。";
+        await Work(async(progress,_)=>{progress.Report(new("正在校验还原点并恢复上一版"));await Task.Run(installer.Rollback);LoadInstallation();},success,false,()=>success+installer.CleanupMessage);
+    }
+    void AutoCleanCache_Click(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            bool enabled=AutoCleanCache.IsChecked==true;
+            new Installer(RootBox.Text).SetAutoCleanCache(enabled);
+            Status(enabled?"已开启旧缓存自动清理。":"已关闭旧缓存自动清理。");
+        }
+        catch(Exception ex){LoadInstallation(false);Status(ex.Message,true);}
+    }
+    async void ReviewCache_Click(object sender,RoutedEventArgs e)
+    {
+        var installer=new Installer(RootBox.Text);
+        string message="";
+        await Work(async(progress,ct)=>
+        {
+            progress.Report(new("正在核对旧缓存的归属、格式和大小…"));
+            var preview=await Task.Run(()=>installer.ScanArchivedCache(ct),ct);
+            ct.ThrowIfCancellationRequested();
+            if(preview.Count==0){message="未发现可安全清理的旧缓存。";return;}
+            message=$"可清理 {preview.Count:N0} 个旧缓存文件，共 {preview.Size}。";
+            if(MessageBox.Show(this,message+"\n\n保留当前和最近一份回退缓存。清理后，如还原到更早的版本，LARP 会按需重建缓存。现在清理吗？",
+                "清理旧版缓存",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            progress.Report(new("正在清理刚才核对过的旧缓存…"));
+            message=(await Task.Run(()=>installer.CleanScannedCache(preview,ct),ct)).CleanedText;
+        },"",true,()=>message);
     }
     void Cancel_Click(object sender,RoutedEventArgs e)
     {
