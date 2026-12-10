@@ -16,6 +16,10 @@ public partial class MainWindow : Window
 
     Preferences prefs;
     readonly Releases releases;
+    readonly LauncherUpdate launcherUpdates;
+    LauncherOffer? launcherOffer;
+    string? launcherError;
+    CancellationTokenSource? launcherChecking;
     readonly IReadOnlyList<GraphicsCard> cards;
     GpuPlatform? installedPlatform;
     bool bundledOffer;
@@ -43,6 +47,8 @@ public partial class MainWindow : Window
         Title += " " + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
         prefs = preferences;
         releases = service;
+        launcherUpdates = new(service);
+        launcherOffer = launcherUpdates.Cached();
         networkOnLoad = checkOnOpen;
         this.preferencesFolder = preferencesFolder;
         cards = detectedCards ?? GraphicsAdapters.Detect();
@@ -86,7 +92,7 @@ public partial class MainWindow : Window
             LoadTrainerState(keepChoice: true);
             RefreshTrainer();
         };
-        Loaded += async (_, _) => { if (networkOnLoad) await CheckOnline(); };
+        Loaded += async (_, _) => { if (networkOnLoad) await CheckUpdates(automatic: true); };
         Closing += OnClosing;
     }
 
@@ -147,7 +153,7 @@ public partial class MainWindow : Window
         if(TargetPlatform is not {} platform)return;
         release=releases.Cached(ChannelValue,platform);
         var pin=Releases.BuiltIn(platform);
-        if(ChannelValue=="stable" && (release==null || ReleaseInfo.CompareVersions(release.BuildTag,pin.BuildTag)<=0))
+        if(ChannelValue=="stable" && (release==null || ReleaseInfo.CompareVersions(release.BuildTag,pin.BuildTag)<0))
         { release=pin;bundledOffer=true; }
         else cachedOnly=release!=null;
     }
@@ -356,8 +362,10 @@ public partial class MainWindow : Window
         else if(bundledOffer && release!=null) NetworkNote.Text=(Releases.Packaged?"内置完整包，可离线部署":"已知官方完整包")+" · Windows "+release.Platform.Label();
         else if(release!=null) NetworkNote.Text=(cachedOnly?"上次成功检查":"已检查官方发布")+" · "+release.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+" · Windows "+release.Platform.Label();
         else NetworkNote.Text="尚未取得官方完整包的版本和校验值。";
-        CheckButton.IsEnabled=!busy && checking==null && TargetPlatform!=null;
-        InstallButton.IsEnabled=!busy && (canDeploy||recovery);
+        if(ChannelValue=="preview" && checking==null && checkError==null) NetworkNote.Text+=" 候选通道显示对应显卡的最新完整包。";
+        RefreshLauncher();
+        CheckButton.IsEnabled=!busy && checking==null && launcherChecking==null;
+        InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null);
         var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
         bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
         OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged;
@@ -440,10 +448,11 @@ public partial class MainWindow : Window
         next.Store(preferencesFolder);
         prefs=next;
     }
-    async Task CheckOnline()
+    async Task CheckOnline(bool automatic = false)
     {
         checking?.Cancel();
         if(TargetPlatform is not {} platform){checking=null;Refresh();return;}
+        if(automatic && release!=null && cachedOnly && LauncherUpdate.Recent(release.Checked)){checking=null;Refresh();return;}
         using var operation=new CancellationTokenSource();
         checking=operation;
         string channel=ChannelValue;
@@ -451,7 +460,11 @@ public partial class MainWindow : Window
         try
         {
             var fresh=await releases.Check(channel,operation.Token,platform);
-            if(checking==operation && !closing){ release=fresh;cachedOnly=false;bundledOffer=false;checkError=null; }
+            if(checking==operation && !closing)
+            {
+                release=fresh;cachedOnly=false;bundledOffer=false;checkError=null;
+                if(!busy) Status("已检查 LARP 官方发布。");
+            }
         }
         catch(OperationCanceledException) when(operation.IsCancellationRequested){}
         catch(Exception ex)
@@ -465,7 +478,52 @@ public partial class MainWindow : Window
         }
         finally{if(checking==operation){checking=null;if(!closing)Refresh();}}
     }
-    async void Check_Click(object sender,RoutedEventArgs e)=>await CheckOnline();
+    Task CheckUpdates(bool automatic = false) => Task.WhenAll(CheckOnline(automatic),CheckLauncher(automatic));
+    async void Check_Click(object sender,RoutedEventArgs e)=>await CheckUpdates();
+    void RefreshLauncher()
+    {
+        string local="启动器 v"+LauncherUpdate.Current.ToString(3);
+        string state=launcherChecking!=null?"正在检查…":launcherError!=null?"检查失败 · "+launcherError:
+            launcherOffer==null?"尚未检查":launcherOffer.IsNewer?"可更新至 "+launcherOffer.Tag:
+            LauncherUpdate.VersionOf(launcherOffer.Tag)==LauncherUpdate.Current?"已是最新正式版":"本机版本高于正式版 "+launcherOffer.Tag;
+        LauncherStatus.Text=local+"  ·  "+state;
+        if(launcherOffer!=null && launcherChecking==null && launcherError==null)
+            LauncherStatus.ToolTip="上次核对 "+launcherOffer.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        else LauncherStatus.ToolTip=null;
+        UpdateLauncherButton.Visibility=launcherOffer?.IsNewer==true && launcherError==null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLauncherButton.IsEnabled=!busy && launcherChecking==null;
+    }
+    async Task CheckLauncher(bool automatic)
+    {
+        if(launcherChecking!=null || automatic && launcherOffer!=null && LauncherUpdate.Recent(launcherOffer.Checked)) return;
+        using var operation=new CancellationTokenSource();
+        launcherChecking=operation;
+        launcherError=null;
+        Refresh();
+        try { launcherOffer=await launcherUpdates.Check(operation.Token); }
+        catch(OperationCanceledException) when(operation.IsCancellationRequested) { }
+        catch(Exception ex) { launcherError=ex.Message; }
+        finally { launcherChecking=null; if(!closing) Refresh(); }
+    }
+    async void UpdateLauncher_Click(object sender,RoutedEventArgs e)
+    {
+        if(busy || launcherOffer?.IsNewer!=true) return;
+        bool handoff=false;
+        string result="";
+        await Work(async (progress,ct)=>
+        {
+            progress.Report(new("正在核对启动器的最新正式 Release…"));
+            var offer=await launcherUpdates.Check(ct);
+            launcherOffer=offer;
+            if(!offer.IsNewer) { result="本机启动器已是最新版。";return; }
+            var cached=await launcherUpdates.Download(offer,progress,ct);
+            progress.Report(new("正在准备替换启动器并重启…"));
+            await Task.Run(()=>LauncherUpdate.HandOff(cached,offer,ct),ct);
+            handoff=true;
+            result="已校验新版启动器，即将重启。";
+        },"",true,()=>result);
+        if(handoff && !closing) Close();
+    }
     async void Channel_Changed(object sender,SelectionChangedEventArgs e)
     {
         if(!initialized)return;
@@ -478,7 +536,7 @@ public partial class MainWindow : Window
         }
         LoadOffer();Refresh();
         try{StorePreferences();}catch(Exception ex){Status(ex.Message,true);}
-        if(networkOnLoad)await CheckOnline();
+        if(networkOnLoad)await CheckOnline(automatic:true);
     }
     void SelectPath(bool component)
     {
@@ -618,9 +676,12 @@ public partial class MainWindow : Window
         var dialog=new OpenFileDialog{Title="选择所选通道对应的官方 FULL.zip",Filter="官方完整包 (*.zip)|*.zip",CheckFileExists=true};
         if(dialog.ShowDialog(this)==true && TargetPlatform is {} platform)
         {
-            var pin=Releases.BuiltIn(platform);
-            var chosen=new FileInfo(dialog.FileName).Length==pin.Bytes?pin:release;
-            await Deploy(dialog.FileName,chosen);
+            try
+            {
+                var chosen=await Releases.IdentifyZip(dialog.FileName,release,Releases.BuiltIn(platform),CancellationToken.None);
+                if(!closing && TargetPlatform==platform) await Deploy(dialog.FileName,chosen);
+            }
+            catch(Exception ex){Status(ex.Message,true);}
         }
     }
     async void Rollback_Click(object sender,RoutedEventArgs e)
@@ -674,6 +735,7 @@ public partial class MainWindow : Window
         catch(Exception ex){Status(ex.Message,true);}
     }
     void Page_Click(object sender,RoutedEventArgs e)=>OpenWebsite(release?.Page??"https://github.com/larpcity/larp/releases");
+    void LauncherPage_Click(object sender,RoutedEventArgs e)=>OpenWebsite(LauncherUpdate.Page);
     void Share_RequestNavigate(object sender,RequestNavigateEventArgs e)
     {
         e.Handled=true;
@@ -682,6 +744,6 @@ public partial class MainWindow : Window
     void OnClosing(object? sender,CancelEventArgs e)
     {
         if(busy){e.Cancel=true;quitAfterWork=true;activeWork?.Cancel();Status("正在结束当前操作，完成后管理器会自动关闭。");return;}
-        closing=true;checking?.Cancel();
+        closing=true;checking?.Cancel();launcherChecking?.Cancel();
     }
 }

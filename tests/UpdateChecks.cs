@@ -1,0 +1,207 @@
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using LarpManager;
+
+internal static class UpdateChecks
+{
+    sealed class Stub(Func<HttpRequestMessage,HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<Uri> Requests { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Requests.Add(request.RequestUri!);
+            return Task.FromResult(respond(request));
+        }
+    }
+    sealed class BlockApi : DelegatingHandler
+    {
+        public BlockApi() : base(new HttpClientHandler { AllowAutoRedirect=false, AutomaticDecompression=DecompressionMethods.All }) { }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct) =>
+            request.RequestUri!.Host=="api.github.com" ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)) : base.SendAsync(request,ct);
+    }
+    sealed class Quiet : IProgress<WorkProgress> { public void Report(WorkProgress update) { } }
+    static readonly Quiet Progress = new();
+    static readonly string Hash = new('a',64);
+    static void Check(bool condition,string message)
+    {
+        if (!condition) throw new Exception("FAIL " + message);
+        Console.WriteLine("PASS " + message);
+    }
+    static HttpResponseMessage Body(string text) => new(HttpStatusCode.OK) { Content=new StringContent(text) };
+    static object Asset(string name,long size,string digest,string state="uploaded") => new { name, size, id=22, digest, state };
+    static object Row(string tag,bool preview,string date,params object[] files) =>
+        new { tag_name=tag, prerelease=preview, draft=false, published_at=date, body="", assets=files };
+    static string LauncherRow(string tag) => JsonSerializer.Serialize(Row(tag,false,"2026-01-01T00:00:00Z",
+        Asset("different.exe",55,"sha256:"+Hash),Asset(LauncherUpdate.Asset,123,"sha256:"+Hash)));
+    static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
+    static async Task Feeds(string home)
+    {
+        bool bad=false;
+        var handler=new Stub(r=>{
+            if(r.RequestUri!.Host!="api.github.com" || bad) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            return Body(LauncherRow("v9.12.1"));
+        });
+        using var http=new HttpClient(handler);
+        var updates=new LauncherUpdate(new Releases(home,http));
+        var offer=await updates.Check(default);
+        Check(offer.Tag=="v9.12.1" && offer.IsNewer && offer.Bytes==123 && updates.Cached()==offer,"launcher selects and caches the exact stable x64 asset");
+        Check(LauncherUpdate.VersionOf("v1.9.0")==new Version(1,9,0,0) && LauncherUpdate.VersionOf("v1.9.0-rc.1")==null &&
+            LauncherUpdate.VersionOf("../v9.0.0")==null && LauncherUpdate.VersionOf("v01.09.0")==null,"launcher version and unsafe tag handling");
+        Check(LauncherUpdate.Recent(offer.Checked) && !LauncherUpdate.Recent(offer.Checked.AddMinutes(-16)) &&
+            !LauncherUpdate.Recent(offer.Checked.AddHours(1)),"only recent successful checks qualify for automatic reuse");
+        bad=true;
+        try { await updates.Check(default); throw new Exception("offline unexpectedly succeeded"); } catch(HttpRequestException) { }
+        Check(updates.Cached()==offer,"offline check preserves prior good metadata");
+
+        object Entry(string t,string time)=>Row(t,true,time,Asset(RuntimeName(t),101,"sha256:"+Hash));
+        var pages=new Stub(r=>{
+            string path=r.RequestUri!.Query;
+            if(path.Contains("page=2")) return Body(JsonSerializer.Serialize(new[]{Entry("v1.4.0-rc.10","2024-01-01T00:00:00Z")}));
+            var response=Body(JsonSerializer.Serialize(new object[]{new {draft=false},Entry("v1.4.0-rc.2","2025-01-01T00:00:00Z"),
+                Row("v1.4.0-rc.11",true,"2026-05-01T00:00:00Z",Asset(RuntimeName("v1.4.0-rc.11"),102,"sha256:"+Hash,"starter")),
+                Row("v1.4.0-rc.12",true,"2026-06-01T00:00:00Z",Asset("larp-v1.4.0-rc.12-windows-UPDATE.zip",102,"sha256:"+Hash))}));
+            response.Headers.Add("Link","<https://api.github.com/repos/larpcity/larp/releases?per_page=100&page=2>; rel=\"next\"");
+            return response;
+        });
+        using var paging=new HttpClient(pages);
+        var latest=await new Releases(home,paging).Check("preview",default);
+        Check(latest.Tag=="v1.4.0-rc.10" && pages.Requests.Count==2,"all API pages, numeric RC order, incomplete and incremental assets");
+        Check(ReleaseInfo.CompareVersions("v1.4.0-rc.3-test10","v1.4.0-rc.10")<0 &&
+            ReleaseInfo.CompareVersions("v1.4.0-rc.3-test10","v1.4.0-rc.3-test2")>0,"numbered test builds compare naturally");
+
+        string prefix="/"+GitHubReleases.Launcher+"/releases/";
+        bool wrongSite=false;
+        var web=new Stub(r=>{
+            var u=r.RequestUri!;
+            if(u.Host=="api.github.com") return new(HttpStatusCode.TooManyRequests);
+            if(u.AbsolutePath.EndsWith("/latest"))
+            {
+                var redirect=new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location=new Uri(wrongSite?"https://invalid.example/a":"https://github.com"+prefix+"tag/v2.0.0");
+                return redirect;
+            }
+            if(u.AbsolutePath.Contains("expanded_assets"))
+                return Body($"<li><a href=\"{prefix}download/v2.0.0/other.exe\">x</a><span>sha256:{new string('b',64)}</span></li>"+
+                    $"<li><a href=\"{prefix}download/v2.0.0/{LauncherUpdate.Asset}\">x</a><span>sha256:{Hash}</span></li>");
+            if(r.Method==HttpMethod.Head){var res=Body("");res.Content.Headers.ContentLength=951;return res;}
+            return Body("");
+        });
+        using var site=new HttpClient(web);
+        var fallback=new LauncherUpdate(new Releases(home,site));
+        var fromWebsite=await fallback.Check(default);
+        Check(fromWebsite.Tag=="v2.0.0" && fromWebsite.Bytes==951 && fromWebsite.AssetId==0 && fromWebsite.Sha256==Hash,"429 falls back to matching website attachment digest and exact HEAD size");
+        wrongSite=true;
+        try {await fallback.Check(default);throw new Exception("bad redirect accepted");} catch(InvalidDataException) {}
+        Check(web.Requests.All(uri=>uri.Host!="invalid.example") && fallback.Cached()==fromWebsite,"foreign redirect rejected before the request");
+    }
+    static async Task Files(string home)
+    {
+        var contents=Encoding.UTF8.GetBytes("test release content");
+        var asset=new GitHubAsset("v1.4.0",false,default,RuntimeName("v1.4.0"),1,contents.Length,Convert.ToHexString(SHA256.HashData(contents)),"");
+        int phase=0, tries=0;
+        var cts=new CancellationTokenSource();
+        using var http=new HttpClient(new Stub(r=>{
+            tries++;
+            if(phase==1 && tries==1) return new(HttpStatusCode.ServiceUnavailable);
+            if(phase==2) cts.Cancel();
+            return new(HttpStatusCode.OK){ Content=new ByteArrayContent(phase==0?new byte[contents.Length]:contents) };
+        }));
+        var feed=new GitHubReleases(http);
+        string dest=Path.Combine(home,"files","package.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        File.WriteAllText(dest,"existing");
+        try {await feed.Download(GitHubReleases.Larp,asset,dest,Progress,default);throw new Exception("bad digest accepted");} catch(IOException) {}
+        Check(File.ReadAllText(dest)=="existing" && Directory.GetFiles(Path.GetDirectoryName(dest)!).Length==1,"bad digest keeps prior file and removes partial downloads");
+        phase=1;tries=0;
+        await feed.Download(GitHubReleases.Larp,asset,dest,Progress,default);
+        Check(File.ReadAllBytes(dest).SequenceEqual(contents) && tries==2,"successful retry commits verified contents");
+        var pin=Releases.BuiltIn(GpuPlatform.Nvidia) with { Bytes=contents.Length };
+        var selected=pin with { Tag=asset.Tag,Asset=asset.Name,Sha256=asset.Sha256 };
+        Check(await Releases.IdentifyZip(dest,selected,pin,default)==selected,"same-sized local packages select the release by SHA-256");
+        phase=2;
+        try {await feed.Download(GitHubReleases.Larp,asset,dest,Progress,cts.Token);throw new Exception("cancelled download committed");} catch(OperationCanceledException) {}
+        Check(File.ReadAllBytes(dest).SequenceEqual(contents) && Directory.GetFiles(Path.GetDirectoryName(dest)!).Length==1,"download cancellation preserves the existing file");
+        string staged=dest+".new", backup=dest+".previous";
+        string original=LocalFiles.Hash(dest);
+        File.WriteAllText(staged,"new executable image");
+        string updated=LocalFiles.Hash(staged);
+        File.Replace(staged,dest,backup,true);
+        Check(LauncherUpdate.RestoreOriginal(dest,original,backup,updated) && LocalFiles.Hash(dest)==original && !File.Exists(backup),
+            "verified backup atomically restores a failed launcher update");
+        File.WriteAllText(backup,"original but changed");
+        File.WriteAllText(dest,"changed by another process");
+        Check(!LauncherUpdate.RestoreOriginal(dest,original,backup,updated) && File.ReadAllText(dest)=="changed by another process" && File.Exists(backup),
+            "rollback preserves files changed by another process");
+    }
+    static void Ui(string home)
+    {
+        string tag="v9.0.0";
+        using var http=new HttpClient(new Stub(r=>Body(LauncherRow(tag))));
+        var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        var root=Directory.CreateDirectory(Path.Combine(home,"ui")).FullName;
+        var win=new MainWindow(new Preferences{InstallRoot=root},new Releases(Path.Combine(home,"ui-cache"),http),false,home,[])
+            {ShowInTaskbar=false,ShowActivated=false,WindowState=WindowState.Minimized};
+        win.Show();
+        var check=(Button)win.FindName("CheckButton");
+        var apply=(Button)win.FindName("UpdateLauncherButton");
+        var message=(TextBlock)win.FindName("LauncherStatus");
+        void ClickAndWait()
+        {
+            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var stop=DateTime.UtcNow.AddSeconds(10);
+            while(!check.IsEnabled && DateTime.UtcNow<stop)
+                app.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+            if(!check.IsEnabled) throw new TimeoutException("Update UI did not finish");
+        }
+        Check(check.IsEnabled,"launcher checks available without a detected GPU");
+        ClickAndWait();
+        Check(apply.Visibility==Visibility.Visible && message.Text.Contains(tag),"manual check offers install and restart for a newer launcher");
+        tag="v"+LauncherUpdate.Current.ToString(3);ClickAndWait();
+        Check(apply.Visibility==Visibility.Collapsed && message.Text.Contains("最新正式版"),"manual refresh discovers the current version and clears stale update action");
+        win.Close();app.Shutdown();
+    }
+    internal static void Run(string home)
+    {
+        Feeds(home).GetAwaiter().GetResult();
+        Files(home).GetAwaiter().GetResult();
+        Ui(home);
+    }
+    internal static async Task Live(string home)
+    {
+        var api=new Releases(Path.Combine(home,"api"));
+        using var limited=new HttpClient(new BlockApi());
+        var site=new Releases(Path.Combine(home,"website"),limited);
+        var launcher=await new LauncherUpdate(api).Check(default);
+        var fallback=await new LauncherUpdate(site).Check(default);
+        Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
+            "live launcher API and rate-limited website agree: "+launcher.Tag);
+        foreach(var gpu in new[]{GpuPlatform.Nvidia,GpuPlatform.Amd})
+        foreach(var channel in new[]{"stable","preview"})
+        {
+            var pair=await Task.WhenAll(api.Check(channel,default,gpu),site.Check(channel,default,gpu));
+            Check(pair[0].Platform==gpu && pair[0].BuildTag==pair[1].BuildTag && pair[0].Bytes==pair[1].Bytes && pair[0].Sha256==pair[1].Sha256,
+                $"live API and fallback {gpu} {channel}: {pair[0].BuildTag} ({pair[0].Bytes} bytes)");
+        }
+        var root=Path.Combine(home,"runtime");
+        var installer=new Installer(root);
+        var stable=Releases.BuiltIn(GpuPlatform.Nvidia);
+        var preview=api.Cached("preview",GpuPlatform.Nvidia)!;
+        await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
+        string controls=Path.Combine(root,"controls.ini");
+        File.AppendAllText(controls,"\n; Update audit\n");
+        string before=LocalFiles.Hash(controls);
+        await installer.Install(await api.Package(preview,Progress,default),preview,null,Progress,default);
+        Check(LocalFiles.VersionAt(root)==preview.BuildTag && LocalFiles.Hash(controls)==before,
+            "downloaded official NVIDIA preview installs over built-in stable and preserves controls: "+preview.BuildTag);
+        installer.Rollback();
+        Check(LocalFiles.VersionAt(root)==stable.BuildTag && LocalFiles.Hash(controls)==before,"real release upgrade can roll back to stable");
+    }
+}

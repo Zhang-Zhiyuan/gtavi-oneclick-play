@@ -109,16 +109,21 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
                     <WrapPanel>
-                        <TextBlock Text="本机" Style="{StaticResource Label}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="本机 LARP" Style="{StaticResource Label}" Margin="0,0,7,0" VerticalAlignment="Center"/>
                         <TextBlock x:Name="LocalVersion" FontSize="18" FontWeight="SemiBold"/>
                         <TextBlock x:Name="ChannelCaption" Text="官方稳定版" Style="{StaticResource Label}" Margin="23,0,7,0" VerticalAlignment="Center"/>
                         <TextBlock x:Name="OnlineVersion" FontSize="18" FontWeight="SemiBold" Foreground="#19694D"/>
                     </WrapPanel>
                     <TextBlock x:Name="ReleaseNote" Margin="0,5,8,0" Style="{StaticResource Help}"/>
+                    <TextBlock x:Name="LauncherStatus" Margin="0,6,8,0" Style="{StaticResource Help}" TextWrapping="Wrap"/>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="CheckButton" Content="检查更新" Click="Check_Click" Margin="0,0,7,0"/>
-                    <Button x:Name="InstallButton" Style="{StaticResource Primary}" Content="一键部署" Click="Install_Click"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="CheckButton" Content="检查更新" ToolTip="检查启动器和所选显卡的 LARP 版本" Click="Check_Click" Margin="0,0,7,0"/>
+                        <Button x:Name="InstallButton" Style="{StaticResource Primary}" Content="一键部署" Click="Install_Click"/>
+                    </StackPanel>
+                    <Button x:Name="UpdateLauncherButton" Content="更新并重启启动器" ToolTip="下载并校验后重新打开启动器，请先保存需要保留的设置。"
+                            Visibility="Collapsed" HorizontalAlignment="Right" Margin="0,5,0,0" Click="UpdateLauncher_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -307,7 +312,8 @@
                                 <WrapPanel Margin="0,8,0,0">
                                     <Button x:Name="OfflineButton" Content="部署内置 v1.3.0" Click="Offline_Click" Margin="0,3,7,0"/>
                                     <Button x:Name="ZipButton" Content="使用本地完整包…" Click="Zip_Click" Margin="0,3,7,0"/>
-                                    <Button Content="官方发布页" Click="Page_Click" Margin="0,3,0,0"/>
+                                    <Button Content="LARP 发布页" Click="Page_Click" Margin="0,3,7,0"/>
+                                    <Button Content="启动器发布页" Click="LauncherPage_Click" Margin="0,3,0,0"/>
                                 </WrapPanel>
                                 <TextBlock x:Name="NetworkNote" Style="{StaticResource Help}" Margin="0,10,0,0"/>
                             </StackPanel>

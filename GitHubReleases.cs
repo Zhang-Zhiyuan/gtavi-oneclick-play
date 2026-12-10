@@ -1,0 +1,286 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace LarpManager;
+
+internal sealed record GitHubAsset(string Tag, bool Preview, DateTimeOffset Published, string Name,
+    long Id, long Bytes, string Sha256, string CacheNote);
+
+internal sealed class GitHubReleases
+{
+    internal const string Larp = "larpcity/larp";
+    internal const string Launcher = "Zhang-Zhiyuan/gtavi-oneclick-play";
+    internal const long MaxAsset = 2L * 1024 * 1024 * 1024;
+    static readonly HttpClient Shared = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+    readonly HttpClient client;
+    internal GitHubReleases(HttpClient? client = null) => this.client = client ?? Shared;
+    internal static string DownloadUrl(string repo, string tag, string name) =>
+        $"https://github.com/{repo}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
+
+    internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false)
+    {
+        var uri = new Uri(url);
+        for (int i = 0; i < 8; i++)
+        {
+            if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+                !(uri.Host is "github.com" or "api.github.com" || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("发布文件跳转到了非 GitHub 地址。");
+            using var req = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, uri);
+            req.Headers.UserAgent.ParseAdd("GTAVI-OneClick-Play/" + LauncherUpdate.Current.ToString(3));
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+            var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            response.RequestMessage ??= req;
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is {} location)
+            {
+                response.Dispose();
+                uri = new Uri(uri, location);
+                continue;
+            }
+            if (response.IsSuccessStatusCode) return response;
+            var status = response.StatusCode;
+            response.Dispose();
+            string error = status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests
+                ? $"GitHub 请求受限（HTTP {(int)status}）。" : $"GitHub 返回 HTTP {(int)status}。";
+            throw new HttpRequestException(error, null, status);
+        }
+        throw new HttpRequestException("GitHub 发布文件跳转次数过多。");
+    }
+
+    static async Task<string> Text(HttpResponseMessage response, CancellationToken ct)
+    {
+        const int limit = 12 * 1024 * 1024;
+        using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var output = new MemoryStream();
+        byte[] buffer = new byte[32768];
+        int n;
+        while ((n = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            if (output.Length + n > limit) throw new InvalidDataException("发布清单过大。");
+            output.Write(buffer, 0, n);
+        }
+        return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
+    }
+
+    internal static bool ValidHash(string? hash) => hash is { Length: 64 } && hash.All(char.IsAsciiHexDigit);
+    static GitHubAsset? Newer(GitHubAsset? a, GitHubAsset? b)
+    {
+        if (a == null) return b;
+        if (b == null) return a;
+        int order = ReleaseInfo.CompareVersions(a.Tag, b.Tag);
+        return order > 0 || order == 0 && a.Published >= b.Published ? a : b;
+    }
+    static string Field(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+    static long Number(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long n) ? n : 0;
+    internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches)
+    {
+        GitHubAsset? best = null;
+        foreach (var row in root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToArray() : [root])
+        {
+            if (row.ValueKind != JsonValueKind.Object ||
+                !row.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False ||
+                !row.TryGetProperty("prerelease", out var pre) || pre.ValueKind != (preview ? JsonValueKind.True : JsonValueKind.False) ||
+                !row.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) continue;
+            string tag = Field(row, "tag_name");
+            if (!DateTimeOffset.TryParse(Field(row, "published_at"), out var published)) continue;
+            string[] lines = Field(row, "body").Split('\n');
+            foreach (var file in assets.EnumerateArray())
+            {
+                if (file.ValueKind != JsonValueKind.Object) continue;
+                string name = Field(file, "name");
+                if (!matches(tag, name) || file.TryGetProperty("state", out _) && Field(file, "state") != "uploaded") continue;
+                long length = Number(file, "size"), id = Number(file, "id");
+                if (id <= 0 || length is <= 0 or > MaxAsset) continue;
+                string digest = Field(file, "digest");
+                string hash = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..] : "";
+                if (digest.Length == 0)
+                {
+                    string exact = @"(?<![\w.-])" + Regex.Escape(name) + @"(?![\w.-])";
+                    var hashes = lines.Where(s => Regex.IsMatch(s, exact, RegexOptions.IgnoreCase))
+                        .SelectMany(s => Regex.Matches(s, @"\b[0-9a-fA-F]{64}\b").Select(m => m.Value.ToLowerInvariant())).Distinct().ToArray();
+                    if (hashes.Length == 1) hash = hashes[0];
+                }
+                if (!ValidHash(hash)) continue;
+                string note = lines.FirstOrDefault(s => s.Contains("shader cache impact", StringComparison.OrdinalIgnoreCase))?.Trim() ?? "";
+                best = Newer(best, new(tag, preview, published, name, id, length, hash.ToLowerInvariant(), note));
+            }
+        }
+        return best;
+    }
+
+    async Task<GitHubAsset?> FromApi(string repo, bool preview, Func<string,string,bool> matches, CancellationToken ct)
+    {
+        string api = $"https://api.github.com/repos/{repo}/releases";
+        if (!preview)
+        {
+            try
+            {
+                using var latest = await Request(api + "/latest", "application/vnd.github+json", ct).ConfigureAwait(false);
+                using var json = JsonDocument.Parse(await Text(latest, ct).ConfigureAwait(false));
+                var result = SelectApi(json.RootElement, false, matches);
+                if (result != null || repo == Launcher) return result;
+            }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound && repo == Larp) { }
+        }
+        GitHubAsset? best = null;
+        for (int page = 1; ; page++)
+        {
+            using var response = await Request($"{api}?per_page=100&page={page}", "application/vnd.github+json", ct).ConfigureAwait(false);
+            using var json = JsonDocument.Parse(await Text(response, ct).ConfigureAwait(false));
+            best = Newer(best, SelectApi(json.RootElement, preview, matches));
+            if (!response.Headers.TryGetValues("Link", out var links) || !links.Any(v => v.Contains("rel=\"next\"", StringComparison.Ordinal))) return best;
+        }
+    }
+
+    async Task<GitHubAsset?> WebAsset(string repo, string tag, bool preview, DateTimeOffset published,
+        Func<string,string,bool> matches, CancellationToken ct)
+    {
+        using var response = await Request($"https://github.com/{repo}/releases/expanded_assets/{Uri.EscapeDataString(tag)}", "text/html", ct).ConfigureAwait(false);
+        string html = await Text(response, ct).ConfigureAwait(false);
+        string prefix = $"/{repo}/releases/download/{tag}/";
+        foreach (Match row in Regex.Matches(html, @"<li\b[^>]*>.*?</li>", RegexOptions.Singleline))
+        {
+            var link = Regex.Match(row.Value, "href=\"" + Regex.Escape(prefix) + "([^\"/]+)\"", RegexOptions.IgnoreCase);
+            if (!link.Success) continue;
+            string name = Uri.UnescapeDataString(link.Groups[1].Value);
+            if (!matches(tag, name)) continue;
+            var digest = Regex.Match(row.Value, @">sha256:([0-9a-fA-F]{64})<");
+            if (!digest.Success) continue;
+            using var file = await Request(DownloadUrl(repo, tag, name), "application/octet-stream", ct, head: true).ConfigureAwait(false);
+            if (file.Content.Headers.ContentLength is not (> 0 and <= MaxAsset) || file.Content.Headers.ContentType?.MediaType == "text/html") continue;
+            return new(tag, preview, published, name, 0, file.Content.Headers.ContentLength.Value, digest.Groups[1].Value.ToLowerInvariant(), "");
+        }
+        return null;
+    }
+    async Task<GitHubAsset?> FromWeb(string repo, bool preview, Func<string,bool> supportsTag, Func<string,string,bool> matches, CancellationToken ct)
+    {
+        string releases = $"https://github.com/{repo}/releases";
+        if (!preview)
+        {
+            using var latest = await Request(releases + "/latest", "text/html", ct).ConfigureAwait(false);
+            var final = latest.RequestMessage!.RequestUri!;
+            string prefix = $"/{repo}/releases/tag/";
+            if (final.Host == "github.com" && final.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                string tag = Uri.UnescapeDataString(final.AbsolutePath[prefix.Length..]);
+                if (supportsTag(tag))
+                {
+                    var match = await WebAsset(repo, tag, false, DateTimeOffset.MinValue, matches, ct).ConfigureAwait(false);
+                    if (match != null) return match;
+                }
+            }
+            if (repo == Launcher) return null;
+        }
+        // The public release list includes the channel for each tag, including preview tags without an RC suffix.
+        var candidates = new List<(string Tag, DateTimeOffset Published)>();
+        for (int page = 1; ; page++)
+        {
+            using var response = await Request($"{releases}?page={page}", "text/html", ct).ConfigureAwait(false);
+            string html = await Text(response, ct).ConfigureAwait(false);
+            var rows = Regex.Matches(html, """<section\b[^>]*\bid="release-([^"]+)"[^>]*>(.*?)</section>""", RegexOptions.Singleline)
+                .Where(m => supportsTag(m.Groups[1].Value) && Regex.IsMatch(m.Groups[2].Value, """<span\b[^>]*class="[^"]*\bLabel\b[^"]*"[^>]*>\s*Pre-release\s*</span>""") == preview);
+            foreach (var row in rows)
+            {
+                var stamp = Regex.Match(row.Groups[2].Value, "<relative-time\\b[^>]*datetime=\"([^\"]+)\"");
+                DateTimeOffset.TryParse(stamp.Groups[1].Value, out var published);
+                candidates.Add((row.Groups[1].Value, published));
+            }
+            if (!html.Contains($"href=\"/{repo}/releases?page={page + 1}\"", StringComparison.OrdinalIgnoreCase)) break;
+        }
+        foreach (var version in candidates.DistinctBy(v=>v.Tag).OrderByDescending(v=>v.Tag,Comparer<string>.Create(ReleaseInfo.CompareVersions)).ThenByDescending(v=>v.Published))
+        {
+            var match = await WebAsset(repo, version.Tag, preview, version.Published, matches, ct).ConfigureAwait(false);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
+    internal async Task<GitHubAsset> Find(string repo, bool preview, Func<string,bool> supportsTag,
+        Func<string,string,bool> matches, CancellationToken ct)
+    {
+        GitHubAsset? found = null;
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            deadline.CancelAfter(TimeSpan.FromSeconds(15));
+            try { found = await FromApi(repo, preview, matches, deadline.Token).ConfigureAwait(false); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException) { }
+        }
+        if (found != null) return found;
+        ct.ThrowIfCancellationRequested();
+        using var web = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        web.CancelAfter(TimeSpan.FromSeconds(40));
+        try { found = await FromWeb(repo, preview, supportsTag, matches, web.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("连接 GitHub 发布页超时，请稍后重试。"); }
+        return found ?? throw new InvalidDataException(repo == Launcher ? "最新正式 Release 缺少可校验的 Windows x64 启动器。" : "所选通道没有可校验的对应显卡 Windows 完整包。");
+    }
+
+    internal async Task<string> Download(string repo, GitHubAsset asset, string destination,
+        IProgress<WorkProgress> progress, CancellationToken ct)
+    {
+        LocalFiles.NoLinks(destination);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        Exception? last = null;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            string part = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
+            try
+            {
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                idle.CancelAfter(TimeSpan.FromSeconds(45));
+                string url = attempt == 1 && asset.Id > 0
+                    ? $"https://api.github.com/repos/{repo}/releases/assets/{asset.Id}?download={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
+                    : DownloadUrl(repo, asset.Tag, asset.Name);
+                using var response = await Request(url, "application/octet-stream", idle.Token).ConfigureAwait(false);
+                if (response.Content.Headers.ContentLength is long size && size != asset.Bytes)
+                    throw new InvalidDataException("下载响应大小与发布清单不一致。");
+                using var input = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                long count = 0;
+                using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+                {
+                    byte[] buf = new byte[131072];
+                    int n, previous = -1;
+                    while ((n = await input.ReadAsync(buf, idle.Token).ConfigureAwait(false)) > 0)
+                    {
+                        idle.CancelAfter(TimeSpan.FromSeconds(45));
+                        count += n;
+                        if (count > asset.Bytes) throw new InvalidDataException("下载内容超过发布文件大小。");
+                        hash.AppendData(buf, 0, n);
+                        await output.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                        int percent = (int)(count * 100 / asset.Bytes);
+                        if (percent != previous)
+                        {
+                            progress.Report(new($"下载 {asset.Tag} · {count / 1048576:N0} / {asset.Bytes / 1048576:N0} MiB", percent));
+                            previous = percent;
+                        }
+                    }
+                    await output.FlushAsync(ct).ConfigureAwait(false);
+                }
+                if (count != asset.Bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("下载文件的大小或 SHA-256 与发布清单不一致。");
+                ct.ThrowIfCancellationRequested();
+                File.Move(part, destination, true);
+                return destination;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
+            {
+                last = ex;
+                if (attempt < 2)
+                {
+                    progress.Report(new("下载未完成，正在重试 GitHub 官方来源…"));
+                    await Task.Delay(400 * (attempt + 1), ct).ConfigureAwait(false);
+                }
+            }
+            finally { if (File.Exists(part)) File.Delete(part); }
+        }
+        throw new IOException("未取得通过校验的发布文件。" + last?.Message, last);
+    }
+}
