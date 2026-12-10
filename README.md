@@ -36,7 +36,7 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 **基础帧率上限**控制插帧前的渲染目标。可选 30、40、60 FPS 或常见高刷档，如 90、120、144、165、240 和 360 FPS，也可直接输入 61–1000 的整数。点击「保存并启动游戏」后生效。实际帧率取决于场景与硬件。Radeon v1.3.0 的帧时钟原生支持高目标。对官方 NVIDIA v1.3.0，启动器在高于 60 FPS 时使用基于同一版源码编译的配套运行程序，保留游戏请求的较慢过场节奏。调回 30/40/60 后会启动原版。其他运行版使用自身的帧时钟。高帧率保存在每个安装目录的 `.larp-manager/frame-rate.ini`，原版 `.cmd` 仍可用 60 FPS 启动。[NVIDIA 版上游帧时钟问题](https://github.com/larpcity/larp/issues/2447) · [Radeon 帧时钟](https://github.com/larpcity/larp/blob/5abf5e339654a07935ed4b27d3a696c1d3f61f0c/crates/larp-gpu/src/frame.rs)
 
-**主机画面配置**决定游戏使用哪台 Xbox 的图形和内存预设。手动指定的输出分辨率和流送预算优先于主机默认值，两种配置都可以单独设置帧率。[上游画面说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/faq.md) · [上游配置指南](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
+**主机画面配置**决定游戏使用哪台 Xbox 的图形和内存预设。手选输出分辨率优先，两种配置都可以单独设置帧率。手动流送预算作为上限使用，游戏会取它与主机预算中较低的值。[上游画面说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/faq.md) · [上游配置指南](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
 
 | 主机画面配置 | 默认输出 | 默认纹理和几何流送预算 | 如何选择 |
 | --- | --- | ---: | --- |
