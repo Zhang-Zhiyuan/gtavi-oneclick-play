@@ -158,10 +158,15 @@ public sealed class Installer
             progress.Report(new("正在验证完整包并展开到临时目录"));Extract(zip,release,stage,ct);
             if(game!=null && LocalFiles.GameExists(game) && !File.Exists(Path.Combine(stage,"game-dir.txt")))
                 File.WriteAllText(Path.Combine(stage,"game-dir.txt"),game+Environment.NewLine);
-            if(!File.Exists(Path.Combine(Root,"controls.ini")) && !File.Exists(Path.Combine(stage,"controls.ini")))
+            var defaults = new List<string>();
+            if (release.Sha256.Equals(Releases.BuiltIn(release.Platform).Sha256, StringComparison.OrdinalIgnoreCase))
+                defaults.Add(Path.Combine(stage, "controls.example.ini"));
+            if (!File.Exists(Path.Combine(Root, "controls.ini")) && !File.Exists(Path.Combine(stage, "controls.ini")))
+                defaults.Add(Path.Combine(stage, "controls.ini"));
+            foreach (string path in defaults)
             {
                 using var template=Assembly.GetExecutingAssembly().GetManifestResourceStream("LarpManager.keyboard.ini")!;
-                using var outf=File.Create(Path.Combine(stage,"controls.ini"));template.CopyTo(outf);
+                using var outf=File.Create(path);template.CopyTo(outf);
             }
             var incoming=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var staged=Directory.GetFiles(stage,"*",SearchOption.AllDirectories);

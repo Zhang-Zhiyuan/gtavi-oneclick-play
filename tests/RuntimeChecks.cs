@@ -181,6 +181,11 @@ internal static class RuntimeChecks
         File.WriteAllText(Path.Combine(game,LocalFiles.GameExe),"fixture");
         var installer=new Installer(root);
         installer.Install(a,amd,game,Progress,Token).GetAwaiter().GetResult();
+        string controls = Path.Combine(root, "controls.ini"), example = Path.Combine(root, "controls.example.ini");
+        Check(File.ReadAllBytes(controls).SequenceEqual(File.ReadAllBytes(example)) &&
+            File.ReadAllText(example).Contains("手柄 X"), "published example documents the actual launcher layout and headlight button");
+        string customControls = File.ReadAllText(controls).Replace("move_right = D", "move_right = NUM6, P");
+        File.WriteAllText(controls, customControls);
         string engine=Path.Combine(root,"bin","larp.exe");
         var engineHash=LocalFiles.Hash(engine);
         Check(LocalFiles.VersionAt(root)==amd.BuildTag && engineHash=="31dc46a7a7c46732b7b8bca0a7e2efe91008fc9c763eca566b15e85564d41e4b","deployed AMD runtime matches official build");
@@ -195,6 +200,8 @@ internal static class RuntimeChecks
         LocalFiles.Text(Path.Combine(root,"cache","before.txt"),"AMD cache");
         LocalFiles.Text(Path.Combine(root,"data","user-file"),"user data");
         installer.Install(n,nv,game,Progress,Token).GetAwaiter().GetResult();
+        Check(File.ReadAllText(controls) == customControls && File.ReadAllText(example).Contains("move_right = D"),
+            "switching GPU updates the example and preserves customized inputs");
         Check(installer.RollbackVersion()==amd.BuildTag && LocalFiles.VersionAt(root)==nv.BuildTag &&
             !File.Exists(Path.Combine(root,"cache","before.txt")) && LocalFiles.Hash(engine)=="486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c","switch to original NVIDIA runtime with separate shader cache");
         Check(Game.Engine(root,game,"series-s","mnk","NVIDIA GeForce RTX 2080 Ti").Environment["LARP_DLSS_PRESET"]=="K","existing RTX 20 settings retained");
