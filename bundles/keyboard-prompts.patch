@@ -1,3 +1,18 @@
+diff --git a/apps/larp/src/mods.rs b/apps/larp/src/mods.rs
+index 5aba2ea..fdc275e 100644
+--- a/apps/larp/src/mods.rs
++++ b/apps/larp/src/mods.rs
+@@ -373,6 +373,10 @@ pub fn load_mods() {
+         if let Some(bin_dir) = exe.parent() {
+             if let Some(root) = bin_dir.parent() {
+                 dirs.push(root.join("mods"));
++                // The launcher keeps its optional story trainer separate from user mods.
++                if std::env::var("LARP_ONECLICK_KEROSENE").as_deref() == Ok("1") {
++                    dirs.push(root.join(".larp-manager").join("kerosene").join("mods"));
++                }
+             }
+             dirs.push(bin_dir.join("mods"));
+         }
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
 index 4f9c459..04bae76 100644
 --- a/apps/larp/src/run.rs
