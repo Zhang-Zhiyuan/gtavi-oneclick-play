@@ -16,7 +16,10 @@ public partial class MainWindow : Window
 
     readonly Preferences prefs;
     readonly Releases releases;
-    readonly string gpu;
+    readonly IReadOnlyList<GraphicsCard> cards;
+    GpuPlatform? installedPlatform;
+    bool bundledOffer;
+    string? checkError;
     readonly bool networkOnLoad;
     readonly string? preferencesFolder;
     ReleaseInfo? release;
@@ -29,7 +32,8 @@ public partial class MainWindow : Window
     CancellationTokenSource? activeWork, checking;
 
     public MainWindow() : this(Preferences.Load(), new Releases(), true) { }
-    public MainWindow(Preferences preferences, Releases service, bool checkOnOpen, string? preferencesFolder = null)
+    public MainWindow(Preferences preferences, Releases service, bool checkOnOpen, string? preferencesFolder = null,
+        IReadOnlyList<GraphicsCard>? detectedCards=null)
     {
         InitializeComponent();
         Title += " " + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
@@ -37,21 +41,21 @@ public partial class MainWindow : Window
         releases = service;
         networkOnLoad = checkOnOpen;
         this.preferencesFolder = preferencesFolder;
-        gpu = Hardware.NvidiaName();
-        GpuLabel.Text = gpu;
+        cards = detectedCards ?? GraphicsAdapters.Detect();
+        GpuLabel.Text = cards.FirstOrDefault()?.Name ?? "未识别显卡";
         var work = SystemParameters.WorkArea;
         Width = Math.Min(Width, work.Width);
         Height = Math.Min(Height, work.Height);
         RootBox.Text = prefs.InstallRoot;
         GameBox.Text = prefs.GameDir;
         SetupChoices();
+        Choose(PlatformBox,prefs.Platform is "amd" or "nvidia"?prefs.Platform:"auto");
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
         Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
-        release = releases.Cached(ChannelValue);
-        cachedOnly = release != null;
         LoadInstallation();
+        LoadOffer(); Refresh();
         if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
         initialized = true;
         Tabs.SelectionChanged += async (_, e) =>
@@ -63,6 +67,7 @@ public partial class MainWindow : Window
         Upscaler.SelectionChanged += (_, _) => UpdateRenderNote();
         FrameGen.SelectionChanged += (_, _) => UpdateRenderNote();
         Channel.SelectionChanged += Channel_Changed;
+        PlatformBox.SelectionChanged += Channel_Changed;
         Activated += (_,_) => { if(initialized && !busy && Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage(); };
         Loaded += async (_, _) => { if (networkOnLoad) await CheckOnline(); };
         Closing += OnClosing;
@@ -84,10 +89,7 @@ public partial class MainWindow : Window
         Set(Resolution, ("default","游戏默认"));
         foreach (var res in new[]{"1280x720","1664x936","1920x1080","2560x1440","3440x1440","3840x2160","5120x1440"})
             Set(Resolution,(res,res.Replace("x"," × ")));
-        Set(Upscaler,("dlss","NVIDIA DLSS"),("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
         Set(Quality,("native","原生抗锯齿"),("ultra quality","超高质量"),("quality","质量"),("balanced","平衡"),("performance","性能"),("ultra performance","极致性能"),("default","游戏默认"));
-        Set(FrameGen,("off","关闭"),("2x|fsr","FSR 2×"),("default","游戏默认"));
-        if (Hardware.SupportsDlssFg(gpu)) Set(FrameGen,("2x|dlss","NVIDIA DLSS 2×"));
         Set(Sharp,("default","游戏默认"),("off","关闭"));
         for(int i=1;i<=10;i++){ string v=(i/10m).ToString("0.#",CultureInfo.InvariantCulture);Set(Sharp,(v,v)); }
         Set(Reflex,("on","开启"),("boost","开启 + Boost"),("off","关闭"),("default","游戏默认"));
@@ -112,8 +114,24 @@ public partial class MainWindow : Window
         Set(TextLanguage,("keep","保留游戏内选择"));
         foreach(var language in GameTextLanguage.Choices) Set(TextLanguage,(language.Tag,language.Label));
         Set(Channel,("stable","稳定版"),("preview","候选版 / 预发布"));
+        Set(PlatformBox,("auto","自动识别"),("amd","AMD Radeon"),("nvidia","NVIDIA"));
     }
     string ChannelValue => Value(Channel);
+    GpuPlatform? TargetPlatform => Value(PlatformBox) switch
+    {
+        "amd"=>GpuPlatform.Amd, "nvidia"=>GpuPlatform.Nvidia, _=> cards.FirstOrDefault()?.Platform ?? installedPlatform
+    };
+    bool Switching => installedPlatform.HasValue && TargetPlatform.HasValue && installedPlatform!=TargetPlatform;
+    void LoadOffer()
+    {
+        release=null;cachedOnly=false;bundledOffer=false;checkError=null;
+        if(TargetPlatform is not {} platform)return;
+        release=releases.Cached(ChannelValue,platform);
+        var pin=Releases.BuiltIn(platform);
+        if(ChannelValue=="stable" && (release==null || ReleaseInfo.CompareVersions(release.BuildTag,pin.BuildTag)<=0))
+        { release=pin;bundledOffer=true; }
+        else cachedOnly=release!=null;
+    }
     void ShowDetails(string root)
     {
         string file = Path.Combine(root, LocalFiles.Picture);
@@ -137,9 +155,10 @@ public partial class MainWindow : Window
         SensorButton.IsEnabled = false;
         try
         {
+            var platform=TargetPlatform;
             SensorPreview.Text = await Task.Run(() =>
             {
-                using var sensors = new HardwareSensors();
+                using var sensors = new HardwareSensors(platform);
                 return sensors.Read(explainMissingCpu: true);
             });
         }
@@ -176,18 +195,26 @@ public partial class MainWindow : Window
     }
     void ShowPicture(Picture p)
     {
+        p=p.ForPlatform(TargetPlatform);
+        Upscaler.Items.Clear();FrameGen.Items.Clear();
+        if(TargetPlatform==GpuPlatform.Nvidia) Set(Upscaler,("dlss","NVIDIA DLSS"));
+        Set(Upscaler,("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
+        Set(FrameGen,("off","关闭"),("2x|fsr","FSR 2×"),("default","游戏默认"));
+        if(TargetPlatform==GpuPlatform.Nvidia && cards.Any(c=>c.Platform==GpuPlatform.Nvidia && Hardware.SupportsDlssFg(c.Name)))
+            Set(FrameGen,("2x|dlss","NVIDIA DLSS 2×"));
+        Reflex.IsEnabled=TargetPlatform==GpuPlatform.Nvidia;
         loadedPicture=p;
         Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
         Choose(FrameGen,p.FrameGeneration is "off" or "default" ? p.FrameGeneration : p.FrameGeneration+"|"+p.Generator);
         Choose(Fps,p.Fps);Choose(Sharp,p.Sharpening);Choose(Reflex,p.Reflex);Choose(Blur,p.Blur);
         UpdateRenderNote();
     }
-    Picture ReadPicture()
+    Picture ReadPicture(bool validate=true)
     {
         var fg=Value(FrameGen).Split('|',2);
         var pic=new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
-            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Value(Fps));
-        pic.Validate();return pic;
+            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Value(Fps)).ForPlatform(TargetPlatform);
+        if(validate)pic.Validate();return pic;
     }
     void UpdateRenderNote()
     {
@@ -211,6 +238,7 @@ public partial class MainWindow : Window
         try
         {
             var installer=new Installer(RootBox.Text);
+            installedPlatform=GraphicsAdapters.Installed(installer.Root);
             currentVersion=LocalFiles.VersionAt(installer.Root);
             needsRepair=currentVersion==null && LocalFiles.HasInstallation(installer.Root);
             if(needsRepair)currentVersion=installer.KnownVersion();
@@ -230,41 +258,48 @@ public partial class MainWindow : Window
             else if(!LocalFiles.GameExists(GameBox.Text)) Status("请在「安装与恢复」选择游戏本体目录。");
             else Status("已读取本机设置，保存后将在下次启动时生效。");
         }
-        catch(Exception ex){currentVersion=null; previousVersion=null; recovery=false;needsRepair=false;Status(ex.Message,true);}
+        catch(Exception ex){currentVersion=null; previousVersion=null; installedPlatform=null;recovery=false;needsRepair=false;Status(ex.Message,true);}
         Refresh();
     }
     void Refresh()
     {
         LocalVersion.Text=currentVersion??(needsRepair?"待修复":"未安装");
-        ChannelCaption.Text=ChannelValue=="preview"?"官方候选版":"官方稳定版";
-        OnlineVersion.Text=release?.Tag??(checking!=null?"检查中…":"待检查");
-        int compare=release!=null && currentVersion!=null ? ReleaseInfo.CompareVersions(release.Tag,currentVersion) : 1;
+        ChannelCaption.Text=bundledOffer?(Releases.Packaged?"内置稳定版":"已知稳定版"):ChannelValue=="preview"?"官方候选版":"官方稳定版";
+        OnlineVersion.Text=release?.BuildTag??(checking!=null?"检查中…":"待检查");
+        int compare=release!=null && currentVersion!=null ? ReleaseInfo.CompareVersions(release.BuildTag,currentVersion) : 1;
         bool canDeploy=release!=null && compare>=0;
-        string action=recovery?"恢复安装":compare<0?"本机版本较新":needsRepair?"校验并修复":currentVersion==null?"一键部署":compare==0 && release!=null?"校验并修复":"一键更新";
+        string action=recovery?"恢复安装":compare<0?"本机版本较新":Switching?"切换显卡版":needsRepair?"校验并修复":currentVersion==null?"一键部署":compare==0 && release!=null?"校验并修复":"一键更新";
         InstallButton.Content=action;
         bool cacheChange=release?.SeparateCache(currentVersion)??false;
         ReleaseNote.Text=recovery?"检测到未完成的安装操作。":
-            release==null?"首次检查会从 LarpCity 的 GitHub 发布页读取完整包信息。":
+            TargetPlatform==null?"请在「安装与恢复」选择显卡版本。":
+            Switching?"此目录已安装 "+installedPlatform!.Value.Label()+" 版，当前选择 "+TargetPlatform.Value.Label()+" 版。":
+            release==null?"可以检查官方发布，或在「安装与恢复」使用内置稳定版。":
             needsRepair?"检测到已有安装缺少关键文件，修复时会保留存档、键位和画面设置。":
             cacheChange && compare>0?"升级后首次启动会重建着色器，旧缓存随还原点保留。":
-            currentVersion==null?"部署 Windows NVIDIA 组件，首次启动会编译着色器。":
+            currentVersion==null?"部署 Windows "+TargetPlatform.Value.Label()+" 组件，首次启动会编译着色器。":
             compare==0?"当前版本一致，可以校验和修复运行文件。":
             compare<0?"当前通道发布的版本早于本机版本。":"更新会保留现有设置、键位和存档。";
         if(cachedOnly && release!=null) ReleaseNote.Text+=" 版本信息来自上次检查。";
         RollbackNote.Text=previousVersion==null?"首次升级后，这里会显示可还原的版本。":"可还原至 "+previousVersion+"，保留个人存档与设置。";
-        if(checking!=null) NetworkNote.Text="正在连接 LarpCity 的 GitHub 发布页…";
-        else if(release!=null) NetworkNote.Text=(cachedOnly?"上次成功检查":"已检查官方发布")+" · "+release.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+" · Windows NVIDIA 完整包";
+        if(checking!=null) NetworkNote.Text="正在检查 LarpCity 官方发布…";
+        else if(checkError!=null) NetworkNote.Text=checkError;
+        else if(bundledOffer && release!=null) NetworkNote.Text=(Releases.Packaged?"内置完整包，可离线部署":"已知官方完整包")+" · Windows "+release.Platform.Label();
+        else if(release!=null) NetworkNote.Text=(cachedOnly?"上次成功检查":"已检查官方发布")+" · "+release.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+" · Windows "+release.Platform.Label();
         else NetworkNote.Text="尚未取得官方完整包的版本和校验值。";
-        CheckButton.IsEnabled=!busy && checking==null;
+        CheckButton.IsEnabled=!busy && checking==null && TargetPlatform!=null;
         InstallButton.IsEnabled=!busy && (canDeploy||recovery);
-        ZipButton.IsEnabled=!busy && canDeploy && !recovery;
+        var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
+        bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
+        OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged;
+        ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery;
         RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
         PathFields.IsEnabled=!busy;
         ReleaseFields.IsEnabled=!busy;
         GraphicsFields.IsEnabled=!busy;
         DetailFields.IsEnabled=!busy;
         LaunchFields.IsEnabled=!busy;
-        SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null;
+        SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
         LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
         UpdateSaveButtons();
@@ -279,27 +314,30 @@ public partial class MainWindow : Window
         prefs.InstallRoot=RootBox.Text; prefs.GameDir=GameBox.Text;
         prefs.Console=Value(ConsoleMode);prefs.Input=Value(Input);prefs.Channel=ChannelValue;
         prefs.PerformanceHud=Value(MonitorMode);
+        prefs.Platform=Value(PlatformBox);
         prefs.Store(preferencesFolder);
     }
     async Task CheckOnline()
     {
         checking?.Cancel();
+        if(TargetPlatform is not {} platform){checking=null;Refresh();return;}
         using var operation=new CancellationTokenSource();
         checking=operation;
         string channel=ChannelValue;
         Refresh();
         try
         {
-            var fresh=await releases.Check(channel,operation.Token);
-            if(checking==operation && !closing){ release=fresh;cachedOnly=false; }
+            var fresh=await releases.Check(channel,operation.Token,platform);
+            if(checking==operation && !closing){ release=fresh;cachedOnly=false;bundledOffer=false;checkError=null; }
         }
         catch(OperationCanceledException) when(operation.IsCancellationRequested){}
         catch(Exception ex)
         {
             if(checking==operation && !closing)
             {
-                release=releases.Cached(channel);cachedOnly=release!=null;
-                if(!busy) Status(release!=null?"联网检查失败，已载入上次确认的版本。":"检查失败："+ex.Message,true);
+                LoadOffer();
+                checkError=ex.Message+(bundledOffer && Releases.Packaged?" 当前可离线部署内置 "+release!.BuildTag+"。":cachedOnly?" 已载入上次核验的发布。":"");
+                if(!busy) Status(checkError,true);
             }
         }
         finally{if(checking==operation){checking=null;if(!closing)Refresh();}}
@@ -308,9 +346,13 @@ public partial class MainWindow : Window
     async void Channel_Changed(object sender,SelectionChangedEventArgs e)
     {
         if(!initialized)return;
-        release=releases.Cached(ChannelValue);cachedOnly=release!=null;
+        if(sender==PlatformBox)
+        {
+            ShowPicture(ReadPicture(false));
+        }
+        LoadOffer();Refresh();
         try{StorePreferences();}catch(Exception ex){Status(ex.Message,true);}
-        await CheckOnline();
+        if(networkOnLoad)await CheckOnline();
     }
     void SelectPath(bool component)
     {
@@ -325,7 +367,7 @@ public partial class MainWindow : Window
             {
                 LocalFiles.ValidateInstallRoot(path);RootBox.Text=path;
                 GameBox.Text=LocalFiles.GameAt(path)??GameBox.Text;
-                LoadInstallation();
+                LoadInstallation();LoadOffer();Refresh();if(networkOnLoad)_=CheckOnline();
             }
             else
             {
@@ -347,6 +389,7 @@ public partial class MainWindow : Window
         using var guard=LocalFiles.Lock(root);
         LocalFiles.RequireStopped(root);
         if(LocalFiles.VersionAt(root)==null)throw new IOException("请先部署 LARP。");
+        if(GraphicsAdapters.Installed(root) is {} edition && edition!=TargetPlatform)throw new IOException("请先切换安装版本或选回当前显卡版本。");
         pic.Store(root, DetailEdits(), () => SaveGameLanguage(root));
         ShowDetails(root);
         if(LocalFiles.GameExists(GameBox.Text))
@@ -404,7 +447,7 @@ public partial class MainWindow : Window
             if(quitAfterWork)Close();
         }
     }
-    async Task Deploy(string? local)
+    async Task Deploy(string? local,ReleaseInfo? specific=null)
     {
         Installer installer;
         try{installer=new Installer(RootBox.Text);}catch(Exception ex){Status(ex.Message,true);return;}
@@ -413,8 +456,11 @@ public partial class MainWindow : Window
             await Work(async (_,_)=>{await Task.Run(installer.Recover);LoadInstallation();},"已恢复上次操作前的版本。",false);
             return;
         }
-        if(release==null){Status("请先检查官方版本。",true);return;}
-        var target=release;
+        var target=specific??release;
+        if(target==null){Status("请选择显卡版本或检查官方发布。",true);return;}
+        if(target.Platform!=TargetPlatform){Status("完整包与所选显卡版本不匹配。",true);return;}
+        if(Switching && MessageBox.Show(this,"将此目录切换到 "+target.Platform.Label()+" 版，并备份原有运行文件和着色器缓存。继续吗？",
+            "切换显卡版本",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         bool fresh=currentVersion==null && !needsRepair;
         var game=GameBox.Text;
         Picture? initial=null;
@@ -432,13 +478,22 @@ public partial class MainWindow : Window
                 ShowDetails(installer.Root);
                 ShowPicture(initial);
             }
-        },fresh?"已部署 "+target.Tag+(LocalFiles.GameExists(game)?"，可以启动游戏。":"。请选择游戏本体目录。"):"已完成 "+target.Tag+" 的安装与校验。",true);
+        },fresh?"已部署 "+target.BuildTag+(LocalFiles.GameExists(game)?"，可以启动游戏。":"。请选择游戏本体目录。"):"已完成 "+target.BuildTag+" 的安装与校验。",true);
     }
     async void Install_Click(object sender,RoutedEventArgs e)=>await Deploy(null);
+    async void Offline_Click(object sender,RoutedEventArgs e)
+    {
+        if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform));
+    }
     async void Zip_Click(object sender,RoutedEventArgs e)
     {
         var dialog=new OpenFileDialog{Title="选择所选通道对应的官方 FULL.zip",Filter="官方完整包 (*.zip)|*.zip",CheckFileExists=true};
-        if(dialog.ShowDialog(this)==true)await Deploy(dialog.FileName);
+        if(dialog.ShowDialog(this)==true && TargetPlatform is {} platform)
+        {
+            var pin=Releases.BuiltIn(platform);
+            var chosen=new FileInfo(dialog.FileName).Length==pin.Bytes?pin:release;
+            await Deploy(dialog.FileName,chosen);
+        }
     }
     async void Rollback_Click(object sender,RoutedEventArgs e)
     {

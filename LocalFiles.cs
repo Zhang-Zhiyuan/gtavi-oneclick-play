@@ -80,7 +80,8 @@ public static class LocalFiles
         // Unmanaged official packages have these three independent layout markers.
         return File.Exists(Path.Combine(root,"options.ini")) &&
             Directory.Exists(Path.Combine(root,"bin","shader-replace")) &&
-            File.Exists(Path.Combine(root,"bin","dlss","nvngx_dlss.dll")) &&
+            (File.Exists(Path.Combine(root,"bin","dlss","nvngx_dlss.dll")) ||
+             File.Exists(Path.Combine(root,"bin","fsr","amd_fidelityfx_loader_dx12.dll"))) &&
             (engine || BuildVersion(root)!=null);
     }
 
@@ -139,6 +140,7 @@ public sealed class Preferences
     public string InstallRoot {get;set;}="";
     public string GameDir {get;set;}="";
     public string Channel {get;set;}="stable";
+    public string Platform {get;set;}="auto";
     public string Console {get;set;}="series-s";
     public string Input {get;set;}="mnk";
     public string PerformanceHud {get;set;}="hardware";

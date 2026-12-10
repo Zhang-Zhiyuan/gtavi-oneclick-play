@@ -6,9 +6,9 @@
 
 ## 开始游玩
 
-1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时，当前对接 LARP 的 Windows NVIDIA 完整包。
+1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时及 LarpCity v1.3.0 的 NVIDIA、AMD Radeon 两份官方完整包。游戏本体需单独准备。
 2. 在「安装与恢复」选择游戏本体目录，里面应有 `game_scarlett_master.exe`。首次部署时，再为 LARP 组件选一个空目录。已有 LARP 的玩家可直接选择现有组件目录。
-3. 首次使用点击「一键部署」。启动器会从 LarpCity 获取对应版本的完整包并核验 SHA-256。已有安装可以检查更新或修复运行文件，升级后还可以还原上一版。[LARP 上游发布页](https://github.com/larpcity/larp/releases)
+3. 首次使用点击「一键部署」。若要完全离线，在「安装与恢复」点「部署内置 v1.3.0」。启动器按 Windows 的高性能显卡顺序识别 AMD 和 NVIDIA，也可手动指定。两份内置包各自核验 SHA-256；联网时可以检查同平台的新版本。发布列表为空或连接失败时仍可部署内置版。[上游 v1.3.0 的包与校验值](https://github.com/larpcity/larp/releases/tag/v1.3.0)
 4. 打开「画面与启动」，选好画面、操作方式和游戏语言后点击「保存并启动游戏」。首次启动游戏时，LARP 可能需要编译着色器。
 
 ## 画面、操作与语言
@@ -19,11 +19,13 @@
 | 操作 | 键鼠模式启用直接鼠标视角与键盘按键提示，也可切换到手柄。 |
 | 游戏语言 | 简体中文、繁體中文和 English。更改会在下次启动时应用到游戏菜单和剧情字幕。已有游戏语言配置会在切换前备份到 LARP 目录下的 `backups`。 |
 
+Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会在保存时转换成 FSR。要更换已安装的显卡版，到「安装与恢复」选好平台后点「切换显卡版」。原版的运行文件和着色器缓存会进入还原点，游戏进度保存在原目录。
+
 ## 光追与监控
 
 在「光追与监控」中，可以分别调节太阳和局部光源的光追阴影质量，开关动态物体和远处灯光的光追阴影。另有光追加速结构、全局光照、反射、体积效果和纹理细节。点击「保存并启动游戏」后生效。LARP 将其中的光追、光照、反射和体积选项列为实验项，具体画面变化取决于场景。[上游画面设置](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-game/src/settings.rs)
 
-默认的紧凑面板显示在游戏右上角。游戏帧率和帧时间取自 LARP 游戏窗口，显卡功耗、温度、利用率和整卡显存占用来自 NVIDIA 驱动。若 MSI Afterburner 正在提供 CPU 功耗，面板还会显示该传感器的瓦数。可在启动器点击「读取当前硬件数据」预览本机读数。
+默认的紧凑面板显示在游戏右上角。游戏帧率和帧时间取自 LARP 游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存；Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
 
 要同时看基础帧率和插帧后的帧率，请选择「详细帧率（含插帧）+ 硬件」。F9 可在游戏内切换 LARP 的统计面板。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/overlay/perf.rs)
 
@@ -40,16 +42,18 @@
 
 ## 从源码构建
 
-在 Windows 上安装 .NET 8 SDK 后，可以在仓库根目录用 PowerShell 构建。
+在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 准备两份官方 ZIP 并构建。已有本地 ZIP 或启动器的 `packages` 缓存时，可给脚本传入 `-SourceDirectory` 指定目录，离线完成这一步。
 
 ```powershell
+.\bundles\Prepare.ps1
 dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true -o .\artifacts\publish
 ```
 
 生成的单文件程序位于 `artifacts\publish\GTAVI 一键玩.exe`。
 
 运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
+准备好两份完整包后，追加 `-- --runtimes` 可测试离线部署、平台选择、画面配置和还原。
 
 ## 许可证
 
-启动器源码采用 MIT 许可证，Windows 版所用 .NET 组件的许可和声明随版本提供。[MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt)
+启动器源码采用 MIT 许可证。内置的 LarpCity 完整 ZIP 保留上游文件和许可，LARP 源码采用 GPL-3.0-or-later。发布附件包含两个构建对应的源码归档、许可和 .NET 第三方声明。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [NVIDIA 构建源码](https://github.com/larpcity/larp/tree/f2d29fea48a920b608c2e750d25ebfe06e0288c2) · [AMD 构建源码](https://github.com/larpcity/larp/tree/5abf5e339654a07935ed4b27d3a696c1d3f61f0c)

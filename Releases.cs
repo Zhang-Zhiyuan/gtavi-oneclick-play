@@ -9,17 +9,32 @@ namespace LarpManager;
 public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Published, string Asset, long AssetId, long Bytes,
     string Sha256, string CacheNote, DateTimeOffset Checked)
 {
+    public GpuPlatform Platform => Asset.EndsWith("-windows-amd-FULL.zip",StringComparison.OrdinalIgnoreCase) ? GpuPlatform.Amd : GpuPlatform.Nvidia;
+    public string BuildTag => Platform == GpuPlatform.Amd && !Tag.Contains("-amd",StringComparison.OrdinalIgnoreCase)
+        ? Regex.Replace(Tag, @"^(v[\d.]+)", "$1-amd", RegexOptions.IgnoreCase) : Tag;
+    internal static bool Matches(string tag,string name,GpuPlatform platform)
+    {
+        if (!Regex.IsMatch(tag, @"\Av\d+\.\d+\.\d+(?:\.\d+)?(?:-amd(?:\.\d+)?)?(?:-(?:rc|alpha|beta)(?:[.-][a-z0-9]+)*)?\z", RegexOptions.IgnoreCase)) return false;
+        if (platform == GpuPlatform.Nvidia)
+            return !tag.Contains("-amd",StringComparison.OrdinalIgnoreCase) &&
+                Regex.IsMatch(name,@"\Alarp-"+Regex.Escape(tag)+@"-windows(?:-nvidia)?-FULL\.zip\z",RegexOptions.IgnoreCase);
+        var match = Regex.Match(name,@"\Alarp-(v[0-9a-z.-]+)-windows-amd-FULL\.zip\z",RegexOptions.IgnoreCase);
+        if (!match.Success) return false;
+        string prefix = match.Groups[1].Value;
+        string normal = tag.Replace("-amd","",StringComparison.OrdinalIgnoreCase);
+        return prefix.Equals(tag,StringComparison.OrdinalIgnoreCase) || prefix.Equals(normal,StringComparison.OrdinalIgnoreCase) ||
+            prefix.Equals(Regex.Replace(normal,@"^(v[\d.]+)","$1-amd"),StringComparison.OrdinalIgnoreCase);
+    }
     public string Page => "https://github.com/larpcity/larp/releases/tag/"+Uri.EscapeDataString(Tag);
     public void Validate()
     {
-        if(!Regex.IsMatch(Tag,@"^v\d+\.\d+\.\d+(?:[.-][0-9A-Za-z]+)*$") ||
-           !Regex.IsMatch(Asset,@"^larp-"+Regex.Escape(Tag)+@"-windows(?:-nvidia)?-FULL\.zip$",RegexOptions.IgnoreCase) ||
-           !Regex.IsMatch(Sha256,@"^[0-9a-fA-F]{64}$") || AssetId<1 || Bytes<=0 || Bytes>2L*1024*1024*1024)
+        if(string.IsNullOrEmpty(Tag) || string.IsNullOrEmpty(Asset) || !Matches(Tag,Asset,Platform) ||
+           string.IsNullOrEmpty(Sha256) || !Regex.IsMatch(Sha256,@"\A[0-9a-fA-F]{64}\z") || AssetId<1 || Bytes<=0 || Bytes>2L*1024*1024*1024)
             throw new InvalidDataException("官方发布信息或完整包的 SHA-256 不完整。");
     }
     public bool SeparateCache(string? current)
     {
-        if(current==null || current.Equals(Tag,StringComparison.OrdinalIgnoreCase)) return false;
+        if(current==null || current.Equals(BuildTag,StringComparison.OrdinalIgnoreCase)) return false;
         if(CacheNote.Contains("FULL",StringComparison.OrdinalIgnoreCase) || CacheNote.Contains("PARTIAL",StringComparison.OrdinalIgnoreCase)) return true;
         if(CacheNote.Contains("NONE",StringComparison.OrdinalIgnoreCase))
         {
@@ -32,7 +47,7 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
     {
         static (Version core,string suffix) Parts(string tag)
         {
-            var m=Regex.Match(tag,@"^[vV](\d+\.\d+\.\d+(?:\.\d+)?)(?:-(.*))?$");
+            var m=Regex.Match(tag.Replace("-amd","",StringComparison.OrdinalIgnoreCase),@"^[vV](\d+\.\d+\.\d+(?:\.\d+)?)(?:-(.*))?$");
             return (m.Success?Version.Parse(m.Groups[1].Value):new Version(0,0),m.Groups[2].Value);
         }
         var x=Parts(a);var y=Parts(b);var result=x.core.CompareTo(y.core);if(result!=0)return result;
@@ -54,13 +69,23 @@ public sealed class Releases
     static readonly HttpClient Client=new(new HttpClientHandler{AllowAutoRedirect=false,AutomaticDecompression=DecompressionMethods.All}){Timeout=Timeout.InfiniteTimeSpan};
     readonly string home;
     public Releases(string? home=null){this.home=home??LocalFiles.UserFolder;}
-    string Index(string channel)=>Path.Combine(home,channel=="preview"?"preview.json":"stable.json");
-    public ReleaseInfo? Cached(string channel)
+    static readonly IReadOnlyList<ReleaseInfo> pins = LoadPins();
+    static IReadOnlyList<ReleaseInfo> LoadPins()
+    {
+        using var data=typeof(Releases).Assembly.GetManifestResourceStream("LarpManager.stable.json")!;
+        var rows=JsonSerializer.Deserialize<List<ReleaseInfo>>(data) ?? throw new InvalidDataException("缺少内置版本清单。");
+        foreach(var r in rows) r.Validate();
+        return rows;
+    }
+    public static ReleaseInfo BuiltIn(GpuPlatform platform) => pins.Single(r=>r.Platform==platform);
+    public static bool Packaged => LarpRuntimeBundles.Content.Included;
+    string Index(string channel,GpuPlatform platform)=>Path.Combine(home,(channel=="preview"?"preview":"stable")+(platform==GpuPlatform.Amd?"-amd":"")+".json");
+    public ReleaseInfo? Cached(string channel,GpuPlatform platform=GpuPlatform.Nvidia)
     {
         try
         {
-            var r=LocalFiles.Read<ReleaseInfo>(Index(channel)); r.Validate();
-            return r.Preview==(channel=="preview")?r:null;
+            var r=LocalFiles.Read<ReleaseInfo>(Index(channel,platform)); r.Validate();
+            return r.Platform==platform && r.Preview==(channel=="preview")?r:null;
         }catch(Exception e) when(e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or ArgumentException) {return null;}
     }
     static async Task<HttpResponseMessage> Request(string url,string accept,CancellationToken ct)
@@ -79,24 +104,27 @@ public sealed class Releases
         }
         throw new HttpRequestException("GitHub 下载跳转次数过多。");
     }
-    static async Task<ReleaseInfo?> FindRelease(string endpoint,bool preview,CancellationToken ct)
+    static async Task<ReleaseInfo?> FindRelease(string endpoint,bool preview,GpuPlatform platform,CancellationToken ct)
     {
         using var response=await Request(endpoint,"application/vnd.github+json",ct).ConfigureAwait(false);
         using var stream=await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var doc=await JsonDocument.ParseAsync(stream,cancellationToken:ct).ConfigureAwait(false);
-        var rows=doc.RootElement.ValueKind==JsonValueKind.Array?doc.RootElement.EnumerateArray().ToArray():[doc.RootElement];
+        return SelectRelease(doc.RootElement,preview,platform);
+    }
+    internal static ReleaseInfo? SelectRelease(JsonElement root,bool preview,GpuPlatform platform)
+    {
+        var rows=root.ValueKind==JsonValueKind.Array?root.EnumerateArray().ToArray():[root];
         var found=new List<ReleaseInfo>();
         foreach(var row in rows)
         {
             bool pre=row.GetProperty("prerelease").GetBoolean();
             if(row.GetProperty("draft").GetBoolean()||pre!=preview)continue;
             var tag=row.GetProperty("tag_name").GetString()??"";
-            if(!Regex.IsMatch(tag,@"^v\d+\.\d+\.\d+(?:\.\d+|-(?:rc|beta|alpha)(?:[.-][a-zA-Z0-9]+)*)?$",RegexOptions.IgnoreCase))continue;
             string body=row.GetProperty("body").GetString()??"";
             foreach(var a in row.GetProperty("assets").EnumerateArray())
             {
                 var name=a.GetProperty("name").GetString()??"";
-                if(!Regex.IsMatch(name,@"^larp-"+Regex.Escape(tag)+@"-windows(?:-nvidia)?-FULL\.zip$",RegexOptions.IgnoreCase))continue;
+                if(!ReleaseInfo.Matches(tag,name,platform))continue;
                 var digest=a.TryGetProperty("digest",out var d)?d.GetString()??"":"";
                 string sha=digest.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)?digest[7..]:"";
                 if(sha=="")
@@ -105,15 +133,16 @@ public sealed class Releases
                     if(line!=null)sha=Regex.Match(line,@"\b[0-9a-fA-F]{64}\b").Value;
                 }
                 var note=body.Split('\n').FirstOrDefault(x=>x.Contains("shader cache impact",StringComparison.OrdinalIgnoreCase))??"";
-                found.Add(new ReleaseInfo(tag,pre,row.GetProperty("published_at").GetDateTimeOffset(),name,a.GetProperty("id").GetInt64(),
-                    a.GetProperty("size").GetInt64(),sha.ToLowerInvariant(),note.Trim(),DateTimeOffset.Now));
+                var candidate=new ReleaseInfo(tag,pre,row.GetProperty("published_at").GetDateTimeOffset(),name,a.GetProperty("id").GetInt64(),
+                    a.GetProperty("size").GetInt64(),sha.ToLowerInvariant(),note.Trim(),DateTimeOffset.Now);
+                try { candidate.Validate(); found.Add(candidate); } catch(InvalidDataException) { }
             }
         }
         var selected=found.OrderByDescending(r=>r.Published).FirstOrDefault();
         selected?.Validate();
         return selected;
     }
-    public async Task<ReleaseInfo> Check(string channel,CancellationToken ct)
+    public async Task<ReleaseInfo> Check(string channel,CancellationToken ct,GpuPlatform platform=GpuPlatform.Nvidia)
     {
         bool preview=channel=="preview";
         Exception? last=null;
@@ -122,10 +151,15 @@ public sealed class Releases
             try
             {
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(22));
-                var selected=preview?null:await FindRelease(Api+"/releases/latest",false,deadline.Token).ConfigureAwait(false);
-                selected??=await FindRelease(Api+"/releases?per_page=50",preview,deadline.Token).ConfigureAwait(false);
-                if(selected==null)throw new InvalidDataException("此通道没有可验证的 Windows NVIDIA 完整包。");
-                LocalFiles.Save(Index(channel),selected);
+                ReleaseInfo? selected=null;
+                if(!preview)
+                {
+                    try { selected=await FindRelease(Api+"/releases/latest",false,platform,deadline.Token).ConfigureAwait(false); }
+                    catch(HttpRequestException ex) when(ex.StatusCode==HttpStatusCode.NotFound) { }
+                }
+                selected??=await FindRelease(Api+"/releases?per_page=50",preview,platform,deadline.Token).ConfigureAwait(false);
+                if(selected==null)throw new InvalidDataException("官方列表没有可验证的 Windows "+platform.Label()+" 完整包。");
+                LocalFiles.Save(Index(channel,platform),selected);
                 return selected;
             }
             catch(Exception e) when((e is HttpRequestException or IOException or OperationCanceledException) && !ct.IsCancellationRequested)
@@ -143,6 +177,24 @@ public sealed class Releases
         {
             progress.Report(new("正在校验已下载的安装包"));
             try{await Verify(dest,release,ct);return dest;}catch(InvalidDataException){/* Re-download a damaged cache entry. */}
+        }
+        var pin=BuiltIn(release.Platform);
+        if(Packaged && release.Asset.Equals(pin.Asset,StringComparison.OrdinalIgnoreCase) && release.Sha256.Equals(pin.Sha256,StringComparison.OrdinalIgnoreCase))
+        {
+            progress.Report(new("正在读取并核验内置 "+release.Platform.Label()+" 完整包"));
+            return await Task.Run(async () =>
+            {
+                string part=dest+"."+Guid.NewGuid().ToString("N")+".partial";
+                try
+                {
+                    using var input=LarpRuntimeBundles.Content.Open(pin.Asset) ?? throw new InvalidDataException("启动器缺少内置完整包。");
+                    using(var output=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
+                        await input.CopyToAsync(output,131072,ct).ConfigureAwait(false);
+                    await Verify(part,release,ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested(); File.Move(part,dest,true); return dest;
+                }
+                finally { if(File.Exists(part))File.Delete(part); }
+            },ct).ConfigureAwait(false);
         }
         string tag=Uri.EscapeDataString(release.Tag), name=Uri.EscapeDataString(release.Asset);
         string[] urls=[$"https://github.com/larpcity/larp/releases/download/{tag}/{name}",$"{Api}/releases/assets/{release.AssetId}"];

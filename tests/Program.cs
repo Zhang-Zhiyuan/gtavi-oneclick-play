@@ -240,6 +240,7 @@ internal static class Program
         string home = Directory.CreateTempSubdirectory("gtavi-save-checks-").FullName;
         try
         {
+            if(args is ["--runtimes"]){RuntimeChecks.Run(home);return;}
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);
             Recovery(target);

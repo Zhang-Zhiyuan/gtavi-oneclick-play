@@ -1,0 +1,20 @@
+[
+  {
+    "Tag": "v1.3.0",
+    "Asset": "larp-v1.3.0-windows-FULL.zip",
+    "AssetId": 853095854,
+    "Bytes": 132928911,
+    "Sha256": "4b8e5aa91feb90ff199679624efef402dc9864d11773533fc7d075d734873be7",
+    "Published": "2026-12-09T01:12:27Z",
+    "CacheNote": "FULL from v1.2.x"
+  },
+  {
+    "Tag": "v1.3.0",
+    "Asset": "larp-v1.3.0-amd-windows-amd-FULL.zip",
+    "AssetId": 853095860,
+    "Bytes": 133425194,
+    "Sha256": "e767d83f171e1fbbe5526382f6fc766b973d24fcb01e4c45d59fa1bdea256f73",
+    "Published": "2026-12-09T01:12:27Z",
+    "CacheNote": "FULL from v1.2.x"
+  }
+]

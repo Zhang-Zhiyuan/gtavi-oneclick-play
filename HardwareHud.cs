@@ -57,10 +57,10 @@ sealed class HardwareHud : Window
         SetWindowLongPtrW(handle, extendedStyle, (nint)(style | transparent | toolWindow | noActivate));
     }
 
-    public static void RunWhile(int gamePid, Task gameFinished, Action<string> log)
+    public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform=null)
     {
         if (gameFinished.IsCompleted) return;
-        using var sensors = new HardwareSensors();
+        using var sensors = new HardwareSensors(platform);
         var hud = new HardwareHud();
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };

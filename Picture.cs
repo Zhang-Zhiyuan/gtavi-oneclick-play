@@ -7,6 +7,9 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
     string Generator, string Sharpening, string Reflex, string Blur, string Fps)
 {
     public static Picture Recommended => new("2560x1440","dlss","quality","off","fsr","0.2","on","off","30");
+    public Picture ForPlatform(GpuPlatform? platform) => platform==GpuPlatform.Amd
+        ? this with { Upscaler=Upscaler=="dlss"?"fsr":Upscaler, Generator=Generator=="dlss"?"fsr":Generator, Reflex="off" }
+        : this;
     public static Picture Load(string root)
     {
         var path=Path.Combine(root,LocalFiles.Picture);

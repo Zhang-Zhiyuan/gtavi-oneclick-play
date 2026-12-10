@@ -10,9 +10,13 @@ public sealed class HardwareSensors : IDisposable
 {
     readonly List<(string Name, nint Device)> cards = new();
     bool initialized;
+    readonly RadeonSensors? radeon;
 
-    public HardwareSensors()
+    public HardwareSensors(GpuPlatform? platform=null)
     {
+        platform??=GraphicsAdapters.Detect().FirstOrDefault()?.Platform;
+        if(platform==GpuPlatform.Amd){radeon=new RadeonSensors();return;}
+        if(platform!=GpuPlatform.Nvidia)return;
         try
         {
             if (Nvml.nvmlInit_v2() != 0) return;
@@ -47,7 +51,8 @@ public sealed class HardwareSensors : IDisposable
                 lines.Add($"显存  {mem.Used / 1073741824.0:F1} / {mem.Total / 1073741824.0:F1} GiB");
             else lines.Add("显存  暂无读数");
         }
-        if (cards.Count == 0) lines.Add("GPU  暂无驱动传感器读数");
+        radeon?.Read(lines);
+        if (lines.Count == 0) lines.Add(radeon==null?"GPU  暂无驱动传感器读数":"AMD Radeon  暂无 ADLX 驱动传感器读数");
         if (CpuWatts() is float cpu) lines.Add($"CPU 功耗  {cpu:F0} W");
         else if (explainMissingCpu) lines.Add("CPU 功耗  暂无传感器读数");
         return string.Join(Environment.NewLine, lines);
@@ -83,6 +88,7 @@ public sealed class HardwareSensors : IDisposable
 
     public void Dispose()
     {
+        radeon?.Dispose();
         cards.Clear();
         if (initialized) { Nvml.nvmlShutdown(); initialized = false; }
     }

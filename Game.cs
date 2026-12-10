@@ -1,28 +1,11 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 
 namespace LarpManager;
 
 public static class Hardware
 {
-    public static string NvidiaName()
-    {
-        const string adapters = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-        using var list = Registry.LocalMachine.OpenSubKey(adapters);
-        if (list != null)
-        {
-            foreach (var name in list.GetSubKeyNames().Where(n => n.Length == 4 && n.All(char.IsDigit)))
-            {
-                using var key = list.OpenSubKey(name);
-                if (key?.GetValue("DriverDesc") is string gpu && gpu.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
-                    return gpu;
-            }
-        }
-        return "Windows NVIDIA";
-    }
-
     public static bool SupportsDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:40|50)\d{2}", RegexOptions.IgnoreCase);
     public static bool PrefersPresetK(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:20|30)\d{2}", RegexOptions.IgnoreCase);
 }
@@ -54,7 +37,16 @@ public static class Game
         env["LARP_DATA_DIR"] = Path.Combine(root, "data");
         env["LARP_DLSS_PATH"] = Path.Combine(bin, "dlss");
         env["LARP_FSR_PATH"] = Path.Combine(bin, "fsr");
-        if (Hardware.PrefersPresetK(gpu)) env["LARP_DLSS_PRESET"] = "K";
+        if (GraphicsAdapters.Installed(root) == GpuPlatform.Amd)
+        {
+            var version = cfg.GetValueOrDefault("fsr_fg_version", "default");
+            if (version != "default")
+            {
+                if (!Regex.IsMatch(version, @"\A[0-9]+(?:\.[0-9]+){0,2}\z")) throw new InvalidDataException("FSR 插帧版本无效。");
+                env["LARP_FSR_FG_VERSION"] = version;
+            }
+        }
+        else if (Hardware.PrefersPresetK(gpu)) env["LARP_DLSS_PRESET"] = "K";
         env["LARP_FRAME_RATE"] = fps;
         env["LARP_DISPLAY_MODE"] = "borderless";
         env["LARP_PERF_OVERLAY"] = PerformanceMode.NativePanel(monitorMode);
@@ -116,7 +108,10 @@ public static class Game
             using (var guard = LocalFiles.Lock(root))
             {
                 LocalFiles.RequireStopped(root);
-                var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], Hardware.NvidiaName(), monitorMode);
+                var cards = GraphicsAdapters.Detect();
+                var platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
+                var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
+                var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], gpu, monitorMode);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(root, folder);
@@ -145,7 +140,7 @@ public static class Game
                 var finished = Task.WhenAll(output, errors, engine.WaitForExitAsync());
                 if (PerformanceMode.ShowsHardware(monitorMode))
                 {
-                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine); }
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, GraphicsAdapters.Installed(root)); }
                     catch (Exception ex) { WriteLine("无法启动硬件监控。"+ex.Message); }
                 }
                 finished.GetAwaiter().GetResult();

@@ -127,9 +127,13 @@ public sealed class Installer
             using var src=e.Open();using var dst=new FileStream(to,FileMode.CreateNew,FileAccess.Write,FileShare.None);src.CopyTo(dst);
             if(dst.Length!=e.Length)throw new InvalidDataException("ZIP 文件不完整："+relName);
         }
-        if(!string.Equals(LocalFiles.VersionAt(stage),rel.Tag,StringComparison.OrdinalIgnoreCase) ||
-           !Directory.Exists(Path.Combine(stage,"bin","shader-replace")) || !File.Exists(Path.Combine(stage,"bin","dlss","nvngx_dlss.dll")))
-            throw new InvalidDataException("安装包版本或 NVIDIA 运行文件不完整。");
+        var edition=GraphicsAdapters.Installed(stage);
+        bool runtime=rel.Platform==GpuPlatform.Amd
+            ? File.Exists(Path.Combine(stage,"bin","fsr","amd_fidelityfx_loader_dx12.dll")) && File.Exists(Path.Combine(stage,"bin","fsr","amd_fidelityfx_framegeneration_dx12.dll"))
+            : File.Exists(Path.Combine(stage,"bin","dlss","nvngx_dlss.dll"));
+        if(!string.Equals(LocalFiles.VersionAt(stage),rel.BuildTag,StringComparison.OrdinalIgnoreCase) ||
+           (edition!=null && edition!=rel.Platform) || !Directory.Exists(Path.Combine(stage,"bin","shader-replace")) || !runtime)
+            throw new InvalidDataException("完整包的版本、显卡平台或运行文件不匹配。");
         var hash=Regex.Match(File.ReadAllText(Path.Combine(stage,"BUILD.txt")),@"(?im)larp\.exe\s+SHA-256\s*:\s*([0-9A-F]{64})");
         if(hash.Success&&!LocalFiles.Hash(Path.Combine(stage,"bin","larp.exe")).Equals(hash.Groups[1].Value,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("larp.exe 与发布包中的构建清单不一致。");
@@ -142,10 +146,11 @@ public sealed class Installer
         bool existing=LocalFiles.HasInstallation(Root);
         var completeVersion=LocalFiles.VersionAt(Root);
         var prior=completeVersion??KnownVersion();
-        if(prior!=null && ReleaseInfo.CompareVersions(release.Tag,prior)<0)throw new IOException("所选版本低于本机版本。可通过还原点回到以前的版本。");
+        if(prior!=null && ReleaseInfo.CompareVersions(release.BuildTag,prior)<0)throw new IOException("所选版本低于本机版本。可通过还原点回到以前的版本。");
+        bool switchPlatform=GraphicsAdapters.Installed(Root) is {} installed && installed!=release.Platform;
         RecordVersion(prior);
-        var snapshot=new Snapshot {Id=Guid.NewGuid().ToString("N"),BeforeVersion=prior,AfterVersion=release.Tag,PriorSnapshot=LastId(),
-            SaveCache=Directory.Exists(Path.Combine(Root,"cache")) && (release.SeparateCache(prior) || (existing && prior==null))};
+        var snapshot=new Snapshot {Id=Guid.NewGuid().ToString("N"),BeforeVersion=prior,AfterVersion=release.BuildTag,PriorSnapshot=LastId(),
+            SaveCache=Directory.Exists(Path.Combine(Root,"cache")) && (switchPlatform || release.SeparateCache(prior) || (existing && prior==null))};
         if(File.Exists(Owned))snapshot.BeforeOwned=new(LocalFiles.Read<Dictionary<string,string>>(Owned),StringComparer.OrdinalIgnoreCase);
         var dir=SnapshotDir(snapshot.Id);var stage=Path.Combine(dir,"stage");LocalFiles.NoLinks(dir);Directory.CreateDirectory(stage);
         try
@@ -172,7 +177,8 @@ public sealed class Installer
                 bool factory=DefaultOnly(name);
                 bool script=Path.GetExtension(name).ToLowerInvariant() is ".ps1" or ".cmd" or ".bat";
                 bool managedScript=script&&prev!=null&&snapshot.BeforeOwned.TryGetValue(name,out var owned)&&owned.Equals(prev,StringComparison.OrdinalIgnoreCase);
-                if(!factory || !exists || managedScript)
+                bool platformHelper=switchPlatform && name.ToLowerInvariant() is ("bin/launch.ps1" or "bin/configure.ps1");
+                if(!factory || !exists || managedScript || platformHelper)
                 {
                     if(!factory || script)snapshot.AfterOwned[name]=sha;
                     if(!string.Equals(prev,sha,StringComparison.OrdinalIgnoreCase))snapshot.Files.Add(new(name,prev,sha));
@@ -193,8 +199,8 @@ public sealed class Installer
                 LocalFiles.CopyAtomic(Target(op.Name),backup);
                 if(!LocalFiles.Hash(backup).Equals(op.Before,StringComparison.OrdinalIgnoreCase))throw new IOException("备份期间文件发生变化，请重试。");
             }
-            if(snapshot.Files.Count==0 && prior==release.Tag)
-            { LocalFiles.Save(Owned,snapshot.AfterOwned);RecordVersion(release.Tag);progress.Report(new("已核对完整包，运行文件一致",100));return; }
+            if(snapshot.Files.Count==0 && prior==release.BuildTag)
+            { LocalFiles.Save(Owned,snapshot.AfterOwned);RecordVersion(release.BuildTag);progress.Report(new("已核对完整包，运行文件一致",100));return; }
             ct.ThrowIfCancellationRequested();LocalFiles.RequireStopped(Root);
             LocalFiles.Save(Path.Combine(dir,"snapshot.json"),snapshot);
             LocalFiles.Text(Pending,snapshot.Id);
@@ -216,10 +222,10 @@ public sealed class Installer
                         progress.Report(new("正在安装已验证的运行文件",done*100/Math.Max(1,snapshot.Files.Count)));
                 }
                 ct.ThrowIfCancellationRequested();
-                if(LocalFiles.VersionAt(Root)!=release.Tag)throw new InvalidDataException("安装后的版本检查失败。");
+                if(LocalFiles.VersionAt(Root)!=release.BuildTag)throw new InvalidDataException("安装后的版本检查失败。");
                 LocalFiles.Save(Owned,snapshot.AfterOwned);
-                RecordVersion(release.Tag);
-                if(!string.Equals(prior,release.Tag,StringComparison.OrdinalIgnoreCase))
+                RecordVersion(release.BuildTag);
+                if(!string.Equals(prior,release.BuildTag,StringComparison.OrdinalIgnoreCase))
                 {
                     if(completeVersion!=null)LocalFiles.Text(Last,snapshot.Id);
                     else if(File.Exists(Last))File.Delete(Last);
