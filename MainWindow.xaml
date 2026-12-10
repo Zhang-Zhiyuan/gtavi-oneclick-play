@@ -213,8 +213,18 @@
                             <StackPanel>
                                 <TextBlock Text="故事模式修改器" FontSize="18" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="TrainerNote" Style="{StaticResource Help}" Margin="0,6,0,8"/>
-                                <TextBlock Text="首次安装后，进游戏按 Home 打开中文菜单。用方向键选择、Enter 切换、Backspace 返回。" Style="{StaticResource Help}"/>
-                                <TextBlock Text="玩家 → 无敌模式　　武器 → 弹药 → 无限弹药" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,8"/>
+                                <TextBlock x:Name="TrainerMenuHint" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                <TextBlock Text="方向键选择，Enter 确认，Backspace 返回。Xbox 手柄可按住 RB 再按十字键左。" Style="{StaticResource Help}" Margin="0,3,0,8"/>
+                                <TextBlock Text="扩展 → 一键玩快捷工具" FontWeight="SemiBold"/>
+                                <TextBlock Text="恢复生命和体能、清除通缉、检修清洗或扶正座驾。可选清晨、正午、日落和午夜，也能还原调整前的时间。" Style="{StaticResource Help}" Margin="0,3,0,6"/>
+                                <Expander Header="更多游戏内功能" Margin="0,0,0,8">
+                                    <TextBlock Margin="10,4,0,2" Style="{StaticResource Help}" Text="玩家 → 无敌模式、通缉等级、现金与银行&#10;武器 → 弹药 → 无限弹药、无需换弹&#10;生成载具、载具选项、传送与书签、时间与天气、保镖、衣柜"/>
+                                </Expander>
+                                <WrapPanel x:Name="TrainerKeyControls" Margin="0,0,0,8">
+                                    <TextBlock Text="游戏内呼出键" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="TrainerKeyBox" MinWidth="115" AutomationProperties.Name="游戏内呼出键"/>
+                                    <Button x:Name="TrainerKeyApply" Content="应用呼出键" Margin="8,0,0,0" Click="TrainerKeyApply_Click"/>
+                                </WrapPanel>
                                 <WrapPanel><Button x:Name="TrainerInstall" Content="安装并启用" Click="TrainerInstall_Click"/>
                                     <Button x:Name="TrainerToggle" Margin="8,0,0,0" Click="TrainerToggle_Click"/></WrapPanel>
                             </StackPanel>

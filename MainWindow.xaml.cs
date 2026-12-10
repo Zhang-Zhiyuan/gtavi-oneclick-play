@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     string loadedTextLanguage = "keep";
     string? currentVersion, previousVersion;
     StoryTrainer.State trainer;
+    string trainerMenuKey = TrainerMenuKey.Default;
     string? trainerError;
     bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
     CancellationTokenSource? activeWork, checking;
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
         RootBox.Text = prefs.InstallRoot;
         GameBox.Text = prefs.GameDir;
         SetupChoices();
+        TrainerKeyBox.ItemsSource = TrainerMenuKey.Choices;
         Choose(PlatformBox,prefs.Platform is "amd" or "nvidia"?prefs.Platform:"auto");
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
@@ -304,8 +306,15 @@ public partial class MainWindow : Window
         catch(Exception ex){currentVersion=null; previousVersion=null; installedPlatform=null;recovery=false;needsRepair=false;Status(ex.Message,true);}
         trainer = default;
         trainerError = null;
+        trainerMenuKey = TrainerMenuKey.Default;
         if (currentVersion != null)
-            try { trainer = StoryTrainer.Read(RootBox.Text); } catch (Exception ex) { trainerError = ex.Message; }
+            try
+            {
+                trainer = StoryTrainer.Read(RootBox.Text);
+                if (trainer.Installed) trainerMenuKey = TrainerMenuKey.Effective(RootBox.Text);
+            }
+            catch (Exception ex) { trainerError = ex.Message; }
+        TrainerKeyBox.SelectedItem = trainerMenuKey;
         Refresh();
     }
     void Refresh()
@@ -354,10 +363,13 @@ public partial class MainWindow : Window
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
             !trainer.Healthy ? "修改器文件待修复。" : trainer.Enabled ? "已启用，下次启动游戏时加载。" : "已停用，保留修改器设置。");
         TrainerInstall.Content = trainer.Installed ? "修复文件" : "安装并启用";
-        TrainerInstall.IsEnabled = trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null;
+        TrainerInstall.IsEnabled = !busy && trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null;
+        TrainerMenuHint.Text = $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";
+        TrainerKeyControls.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
+        TrainerKeyControls.IsEnabled = TrainerInstall.IsEnabled;
         TrainerToggle.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
         TrainerToggle.Content = trainer.Enabled ? "停用修改器" : "启用修改器";
-        TrainerToggle.IsEnabled = trainer.Enabled || (TrainerInstall.IsEnabled && trainer.Healthy);
+        TrainerToggle.IsEnabled = !busy && (trainer.Enabled || (TrainerInstall.IsEnabled && trainer.Healthy));
         UpdateSaveButtons();
     }
 
@@ -374,6 +386,13 @@ public partial class MainWindow : Window
         bool enable = !trainer.Enabled;
         await Work((_, _) => Task.Run(() => StoryTrainer.SetEnabled(root, enable)),
             enable ? "修改器已启用，下次启动游戏时加载。" : "修改器已停用，下次启动游戏时生效。", false);
+    }
+    async void TrainerKeyApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (TrainerKeyBox.SelectedItem is not string key) return;
+        string root = RootBox.Text;
+        await Work((_, _) => Task.Run(() => TrainerMenuKey.Set(root, key)),
+            $"游戏菜单呼出键已设为 {key}，下次进入故事模式时生效。", false);
     }
     void Status(string text,bool error=false)
     {

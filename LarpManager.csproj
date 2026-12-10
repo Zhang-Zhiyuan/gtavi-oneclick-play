@@ -10,7 +10,7 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LARP 部署与设置</Description>
-    <Version>1.7.1</Version>
+    <Version>1.8.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildProjectDirectory)/artifacts/bundles</BundleDirectory>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -31,15 +31,20 @@
     <EmbeddedResource Include="bundles/keycaps-*.sha256" LogicalName="LarpManager.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="SaveChecks" />
     <EmbeddedResource Include="keyboard-default.ini" LogicalName="LarpManager.keyboard.ini" />
+    <EmbeddedResource Include="trainer/OneClickQuickTools.asi" LogicalName="LarpManager.quick-tools.asi" />
+    <EmbeddedResource Include="trainer/OneClickQuickTools.sha256" LogicalName="LarpManager.quick-tools.sha256" />
+    <EmbeddedResource Include="trainer/NOTICE.txt" LogicalName="LarpManager.quick-tools-NOTICE.txt" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
   </ItemGroup>
   <Target Name="ValidateOfflineBundles" BeforeTargets="PrepareForPublish">
     <ReadLinesFromFile File="bundles/keycaps-nvidia.sha256"><Output TaskParameter="Lines" PropertyName="NvidiaKeysHash"/></ReadLinesFromFile>
     <ReadLinesFromFile File="bundles/keycaps-amd.sha256"><Output TaskParameter="Lines" PropertyName="AmdKeysHash"/></ReadLinesFromFile>
+    <ReadLinesFromFile File="trainer/OneClickQuickTools.sha256"><Output TaskParameter="Lines" PropertyName="QuickToolsHash"/></ReadLinesFromFile>
     <ItemGroup>
       <_Pin Include="$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe" Expected="$(NvidiaKeysHash)" />
       <_Pin Include="$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe" Expected="$(AmdKeysHash)" />
+      <_Pin Include="$(MSBuildProjectDirectory)/trainer/OneClickQuickTools.asi" Expected="$(QuickToolsHash)" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.0-windows-FULL.zip" Expected="4B8E5AA91FEB90FF199679624EFEF402DC9864D11773533FC7D075D734873BE7" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip" Expected="E767D83F171E1FBBE5526382F6FC766B973D24FCB01E4C45D59FA1BDEA256F73" />
     </ItemGroup>

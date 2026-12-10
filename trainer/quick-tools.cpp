@@ -1,0 +1,157 @@
+#include "kerosene_addon.h"
+#include "natives.h"
+#include <cstdio>
+
+namespace {
+const KeroseneApiV1* host = nullptr;
+constexpr uint32_t supportedBuild = 1794606036; // Xbox Series 1.0.2.1, the SDK's build.
+struct ClockTime { int hour, minute, second; };
+ClockTime previousTime{};
+bool canRestoreTime = false;
+
+void notice(const char* text) { host->notify(host->context, text); }
+Ped currentPlayer() {
+    Ped p = PLAYER::PLAYER_PED_ID();
+    if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p)) return p;
+    notice("请先进入故事模式并取得角色控制权。");
+    return {};
+}
+Vehicle currentVehicle(Ped p) {
+    Vehicle v = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    return v.valid() && ENTITY::DOES_ENTITY_EXIST(v) ? v : Vehicle{};
+}
+void restoreVitals(Ped p) {
+    int maximum = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+    if (maximum > 0) ENTITY::SET_ENTITY_HEALTH(p, maximum, Entity{}, FALSE, FALSE);
+    for (int i = 0; i < 6; ++i) {
+        float value = PED::VI_GET_PED_VITAL_MAX(p, i);
+        if (value > 0) PED::VI_SET_PED_VITAL(p, value, i);
+    }
+}
+void service(Vehicle v) {
+    VEHICLE::SET_VEHICLE_FIXED(v);
+    VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 1000.f);
+    VEHICLE::SET_VEHICLE_BODY_HEALTH(v, 1000.f);
+    VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.f);
+    for (int tyre = 0; tyre < 8; ++tyre) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, tyre);
+    VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
+}
+void tripPrep(void*) {
+    Ped p = currentPlayer();
+    if (!p.valid()) return;
+    restoreVitals(p);
+    Vehicle v = currentVehicle(p);
+    if (v.valid()) service(v);
+    notice(v.valid() ? "角色体能已恢复，座驾已完成检修。" : "角色生命和体能已恢复。");
+}
+void clearWanted(void*) {
+    Ped p = currentPlayer();
+    if (!p.valid()) return;
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    notice("已清除当前通缉。");
+}
+void serviceCar(void*) {
+    Ped p = currentPlayer();
+    if (!p.valid()) return;
+    Vehicle v = currentVehicle(p);
+    if (!v.valid()) return notice("请先坐进需要检修的载具。");
+    service(v);
+    notice("已检修引擎、车身、油箱和轮胎，并清洗车身。");
+}
+void rightCar(void*) {
+    Ped p = currentPlayer();
+    if (!p.valid()) return;
+    Vehicle v = currentVehicle(p);
+    if (!v.valid()) return notice("请先坐进需要扶正的载具。");
+    Vector3 angle = ENTITY::GET_ENTITY_ROTATION(v, 2);
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
+    ENTITY::SET_ENTITY_ROTATION(v, Vector3{0, 0, angle.z, 0}, 2, TRUE);
+    notice("载具已停稳并扶正。");
+}
+void setHour(void* user) {
+    if (!currentPlayer().valid()) return;
+    if (!canRestoreTime) {
+        previousTime = {CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), CLOCK::GET_CLOCK_SECONDS()};
+        canRestoreTime = previousTime.hour >= 0 && previousTime.hour < 24 && previousTime.minute >= 0 &&
+            previousTime.minute < 60 && previousTime.second >= 0 && previousTime.second < 60;
+        if (!canRestoreTime) return notice("未能读取游戏时钟。");
+    }
+    const int hour = *static_cast<const int*>(user);
+    CLOCK::SET_CLOCK_TIME(hour, 0, 0, FALSE);
+    char message[100];
+    std::snprintf(message, sizeof(message), "游戏时间已设为 %02d:00。", hour);
+    notice(message);
+}
+void restoreTime(void*) {
+    if (!canRestoreTime) return notice("本次游玩尚未使用快捷工具调整时间。");
+    if (!currentPlayer().valid()) return;
+    CLOCK::SET_CLOCK_TIME(previousTime.hour, previousTime.minute, previousTime.second, FALSE);
+    canRestoreTime = false;
+    notice("已还原首次使用时间预设前的时刻。");
+}
+bool addTimePresets(const KeroseneApiV1* api, KeroMenu page) {
+    void* c = api->context;
+    static int hours[] = {7, 12, 19, 0};
+    const char* labels[] = {"清晨 07:00", "正午 12:00", "日落 19:00", "午夜 00:00"};
+    auto addRestore = [&] {
+        return api->add_action(c, page, "还原调整前的时间", "恢复本次连续使用预设之前的时、分、秒。", restoreTime, nullptr);
+    };
+    KeroItem buttons[4]{};
+    int count = 0;
+    for (; count < 4; ++count) {
+        buttons[count] = api->add_action(c, page, labels[count], "只调整游戏时钟。本次游玩可还原首次调整前的时刻。", setHour, &hours[count]);
+        if (!buttons[count]) break;
+    }
+    if (count == 4 && addRestore()) return true;
+    // Kerosene lets the player limit a page to eight items. All four presets still fit as a picker.
+    for (int i = 0; i < count; ++i) api->item_remove(c, buttons[i]);
+    static int selected;
+    selected = 0;
+    auto choose = [](void*, int32_t index) { if (index >= 0 && index < 4) selected = index; };
+    auto apply = [](void*) { setHour(&hours[selected]); };
+    return api->add_list(c, page, "时段", "左右选择时段，再选择下方的应用。", labels, 4, selected, choose, nullptr) &&
+        api->add_action(c, page, "应用所选时段", "将游戏时钟设为所选时段。", apply, nullptr) && addRestore();
+}
+void menuEvent(void*, const KeroEventV1* event) {
+    if (event->type == KEROSENE_EVENT_MENU_OPENED) host->log(host->context, 0, "In-game menu opened");
+    if (event->type == KEROSENE_EVENT_MENU_CLOSED) host->log(host->context, 0, "In-game menu closed");
+}
+}
+
+extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* info) {
+    if (!info || info->size < sizeof(*info)) return KEROSENE_BAD_ARG;
+    info->abi_major = KEROSENE_ADDON_ABI_MAJOR;
+    info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
+    std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
+    std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
+    std::snprintf(info->version, sizeof(info->version), "1.0");
+    return KEROSENE_OK;
+}
+
+extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* api) {
+    if (!api || !KEROSENE_API_HAS(api, add_header) || api->abi_major != KEROSENE_ADDON_ABI_MAJOR)
+        return KEROSENE_UNSUPPORTED_ABI;
+    if (api->game_build != supportedBuild) {
+        api->log(api->context, 1, "Quick tools require Xbox Series 1.0.2.1");
+        return KEROSENE_ERROR;
+    }
+    host = api;
+    canRestoreTime = false;
+    void* c = api->context;
+    KeroMenu page = api->menu_create(c, "一键玩快捷工具");
+    if (!page) return KEROSENE_ERROR;
+    struct Action { const char* name; const char* detail; KeroActionFn run; };
+    const Action actions[] = {
+        {"出行整备", "恢复角色的生命和六项体能。坐在载具中时，同时检修、补胎和清洗座驾。", tripPrep},
+        {"清除当前通缉", "清除本次通缉。任务或其他已开启的通缉选项仍可再次设置星级。", clearWanted},
+        {"检修并清洗座驾", "修复当前载具的引擎、车身、油箱和轮胎，并清洗车身。", serviceCar},
+        {"停车并扶正座驾", "将当前载具停下，保留朝向并将车身扶正。", rightCar}
+    };
+    for (const auto& a : actions)
+        if (!api->add_action(c, page, a.name, a.detail, a.run, nullptr)) return KEROSENE_ERROR;
+    if (!api->add_header(c, page, "时间预设") || !addTimePresets(api, page))
+        return KEROSENE_ERROR;
+    api->subscribe(c, KEROSENE_EVENT_MENU_OPENED, menuEvent, nullptr);
+    api->subscribe(c, KEROSENE_EVENT_MENU_CLOSED, menuEvent, nullptr);
+    return KEROSENE_OK;
+}

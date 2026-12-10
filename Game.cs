@@ -116,6 +116,7 @@ public static class Game
                 var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
                 var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], gpu, monitorMode);
                 if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
+                StoryTrainer.PrepareForLaunch(root, start);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(root, folder);

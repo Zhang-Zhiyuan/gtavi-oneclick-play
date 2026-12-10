@@ -46,6 +46,9 @@ internal static class RuntimeChecks
             "keyboard help shows the inward-stick chord, crane driver keys and all four right-stick directions");
         Check(!Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerToggle").Visibility == Visibility.Collapsed,
             "the story trainer awaits a compatible installed runtime");
+        Check(Field<TextBlock>("TrainerMenuHint").Text.Contains("Home") &&
+            Field<WrapPanel>("TrainerKeyControls").Visibility == Visibility.Collapsed,
+            "the launcher shows the in-game shortcut before installation");
         input.SelectedIndex=1;
         Check(hint.Visibility==Visibility.Collapsed,"controller mode hides the keyboard-only hint");
         input.SelectedIndex=0;
@@ -83,6 +86,21 @@ internal static class RuntimeChecks
             Field<Button>("PlayButton").IsEnabled,"actual offline button deploys AMD and saves FSR defaults ("+status+")");
         Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
             "the AMD install exposes the optional story trainer through the launch tab");
+        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string zip)
+        {
+            using var http = new HttpClient(new ArchiveResponse(File.ReadAllBytes(zip)));
+            StoryTrainer.Install(root, Progress, Token, http).GetAwaiter().GetResult();
+            var second = new MainWindow(prefs, service, false, home, cards) { ShowInTaskbar = false, ShowActivated = false };
+            var key = (ComboBox)second.FindName("TrainerKeyBox");
+            var apply = (Button)second.FindName("TrainerKeyApply");
+            var menuHint = (TextBlock)second.FindName("TrainerMenuHint");
+            Check(key.SelectedItem as string == "Home" && apply.IsEnabled, "an installed trainer exposes its current hotkey");
+            key.SelectedItem = "End";
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitUntil(() => menuHint.Text.Contains("End"));
+            Check(TrainerMenuKey.Effective(root) == "End", "applying a shortcut from the launch tab updates the game configuration");
+            second.Close();
+        }
         var autoClean=Field<CheckBox>("AutoCleanCache");
         var reviewCache=Field<Button>("ReviewCacheButton");
         Check(autoClean.IsChecked==true && reviewCache.IsEnabled &&
@@ -211,18 +229,51 @@ internal static class RuntimeChecks
         var dir = Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
         var settings = Path.Combine(dir, "mods", "Kerosene", "settings.ini");
         var plugin = Path.Combine(dir, "mods", "Kerosene.asi");
+        var addon = Path.Combine(dir, "mods", TrainerQuickTools.FileName);
+        var receipt = Path.Combine(dir, TrainerQuickTools.Receipt);
+        void Prepare()
+        {
+            using var guard = LocalFiles.Lock(root);
+            LocalFiles.RequireStopped(root);
+            StoryTrainer.PrepareForLaunch(root, Game.Engine(root, game, "series-s", "mnk", "AMD Radeon"));
+        }
+        string addonHash = File.ReadAllText(receipt).Trim();
+        Check(LocalFiles.Hash(addon) == addonHash && TrainerMenuKey.Effective(root) == "Home",
+            "fresh installs deploy the verified in-game addon and its configured shortcut");
+        File.Delete(addon); File.Delete(receipt);
+        StoryTrainer.SetEnabled(root, false); Prepare();
+        Check(!File.Exists(addon), "disabled legacy installations do not acquire an addon at launch");
+        StoryTrainer.SetEnabled(root, true); Prepare(); Prepare();
+        Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
+            "an enabled legacy install migrates offline on the normal preparation path and can retry");
         Check(StartsWithTrainer() && StoryTrainer.Read(root) is { Healthy: true, Enabled: true } &&
             File.ReadAllText(settings).Contains("language=zh-CN") && File.ReadAllText(settings).Contains("menu_key=Home"),
             "a verified package enables the menu with Chinese and the Home key");
         Check(!File.Exists(Path.Combine(dir, "bin", "xinput1_4.dll")) && !File.Exists(Path.Combine(dir, "install.bat")) &&
             !File.Exists(Path.Combine(root, "bin", "xinput1_4.dll")), "only the author's native mod payload was installed");
-        File.WriteAllText(settings, "language=en-US\nmenu_key=End\n");
+        File.WriteAllText(settings, "# keep my settings\nlanguage=en-US\nmenu_key=auto\nclean_key=F5\nghost_key=Home\n");
+        Check(TrainerMenuKey.Effective(root) == "F4", "a claimed automatic menu key uses Kerosene's first spare");
+        try { TrainerMenuKey.Set(root, "Home"); throw new Exception("a conflicting hotkey was accepted"); } catch (IOException) { }
+        File.WriteAllText(settings, File.ReadAllText(settings).Replace("menu_key=auto", "menu_key=0x23"));
+        Check(TrainerMenuKey.Effective(root) == "End", "a custom numeric key reads as its actual keyboard name");
+        TrainerMenuKey.Set(root, "End");
+        Check(File.ReadAllText(settings) == "# keep my settings\nlanguage=en-US\nmenu_key=End\nclean_key=F5\nghost_key=Home\n",
+            "setting the menu key preserves the rest of the trainer configuration");
+        File.Delete(receipt); File.WriteAllText(addon, "user addon");
+        try { Prepare(); throw new Exception("unregistered foreign addon was overwritten"); } catch (IOException) { }
+        try { Install(archive); throw new Exception("repair overwrote an unregistered addon"); } catch (IOException) { }
+        Check(File.ReadAllText(addon) == "user addon" && !File.Exists(Path.Combine(dir, "repair.pending")),
+            "normal launch and repair preserve a conflicting addon and a healthy installation");
+        File.Delete(addon); Prepare();
+        File.WriteAllText(addon, "damaged managed addon");
+        try { Prepare(); throw new Exception("a damaged addon was launched"); } catch (IOException) { }
         File.WriteAllText(plugin, "corrupt");
         try { _ = StartsWithTrainer(); throw new Exception("damaged active mod was launched"); } catch (IOException) { }
         StoryTrainer.SetEnabled(root, false);
         Check(!StartsWithTrainer(), "a damaged trainer can be disabled to launch normally");
         Install(archive);
-        Check(StoryTrainer.Read(root) is { Healthy: true, Enabled: false } && File.ReadAllText(settings).Contains("menu_key=End"),
+        Check(StoryTrainer.Read(root) is { Healthy: true, Enabled: false } && File.ReadAllText(settings).Contains("menu_key=End")
+            && LocalFiles.Hash(addon) == addonHash,
             "repair restores the components while preserving preferences and disabled state");
         var conflicting = Path.Combine(root, "mods", "ViceHook.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(conflicting)!);

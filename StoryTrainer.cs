@@ -15,7 +15,7 @@ internal static class StoryTrainer
     static readonly HttpClient Downloads = new() { MaxResponseContentBufferSize = PackageBytes, Timeout = TimeSpan.FromSeconds(90) };
 
     internal readonly record struct State(bool Installed, bool Enabled, bool Healthy);
-    static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
+    internal static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
     internal static bool Enabled(string root) => File.Exists(Path.Combine(Folder(root), "enabled"));
 
     static bool FilesMatch(string dir)
@@ -63,7 +63,7 @@ internal static class StoryTrainer
             Path.Combine(Path.GetDirectoryName(engine)!, "mods"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "larp", "mods") };
         foreach (var dir in folders)
-            foreach (var name in new[] { "ViceHook.dll", "Kerosene.asi" })
+            foreach (var name in new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName })
                 if (File.Exists(Path.Combine(dir, name)))
                     throw new IOException("检测到另一份 " + Path.Combine(dir, name) + "。同名组件只能加载一份，可停用启动器里的修改器。");
     }
@@ -90,6 +90,13 @@ internal static class StoryTrainer
             LocalFiles.Text(flag, "1\n");
         }
         else File.Delete(flag);
+    }
+
+    // Called with the install lock held, while no engine is using the private mod directory.
+    internal static void PrepareForLaunch(string root, System.Diagnostics.ProcessStartInfo start)
+    {
+        if (start.Environment.TryGetValue(LaunchVariable, out var on) && on == "1" && ManagedRuntime.IsEngine(root, start.FileName))
+            TrainerQuickTools.Ensure(Folder(root));
     }
 
     static bool PackageMod(string name) => name is "mods/Kerosene.asi" or "mods/ViceHook.dll" ||
@@ -130,6 +137,7 @@ internal static class StoryTrainer
             string receipt = "Kerosene " + Version + "\n";
             if (!before.Installed)
             {
+                TrainerQuickTools.Ensure(stage);
                 LocalFiles.Text(Path.Combine(stage, settings), defaults);
                 LocalFiles.Text(Path.Combine(stage, "package.txt"), receipt);
                 LocalFiles.Text(Path.Combine(stage, "enabled"), "1\n");
@@ -137,6 +145,7 @@ internal static class StoryTrainer
             }
             else
             {
+                TrainerQuickTools.Ensure(target, repair: true);
                 // After an interrupted repair the next launch offers repair or disable.
                 var pending = Path.Combine(target, "repair.pending");
                 LocalFiles.Text(pending, "1\n");
