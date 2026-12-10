@@ -1,0 +1,91 @@
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -1026,6 +1026,26 @@
+     }
+
+     #[test]
++    fn inward_stick_icons_name_both_keyboard_directions() {
++        use PadControl as C;
++        let mut bound = vec![
++            (C::LeftStickRight, vec![b'D']),
++            (C::RightStickLeft, vec![b'J']),
++            (C::RightStickRight, vec![b'L']),
++            (C::RightStick, vec![b'C']),
++        ];
++        let labels = |icon, keys: &[(C, Vec<u8>)]| {
++            super::labels_for(Some(keys), controls(icon).unwrap()).unwrap()
++        };
++        assert_eq!(labels(15, &bound), ["D"]);
++        assert_eq!(labels(23, &bound), ["J"]);
++        assert_eq!(labels(28, &bound), ["J", "L"]);
++        assert_eq!(labels(25, &bound), ["C"]);
++        bound[0].1 = vec![b'P'];
++        assert_eq!(labels(15, &bound), ["P"]);
++    }
++
++    #[test]
+     fn each_character_is_asked_for_once() {
+         let asked = Cell::new(0);
+         let counting = |character| {
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -1917,8 +1917,8 @@
+
+ /// The keys mouse & keyboard binds to each gamepad control (`controls.ini`,
+ /// or the defaults), first choice first: what the key-cap prompts show
+-/// (`larp_game::prompts::use_bound_keys`). The right stick's directions are
+-/// the mouse and are left out, so their prompts keep the stick's picture.
++/// (`larp_game::prompts::use_bound_keys`). Directional right-stick prompts
++/// show the I/J/K/L keys accepted alongside mouse look.
+ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     let cfg = load_config();
+     bound_keys_of(&cfg)
+@@ -1966,6 +1966,7 @@
+             then(first, &[vk])
+         }
+     };
++    let stick_key = |control| (control, vec![larp_core::pad::fallback_key(control)]);
+     vec![
+         (C::Menu, keys(MENU)),
+         (C::View, keys(VIEW)),
+@@ -1988,6 +1989,10 @@
+         (C::LeftStickDown, cfg.move_down.clone()),
+         (C::LeftStickLeft, cfg.move_left.clone()),
+         (C::LeftStickRight, cfg.move_right.clone()),
++        stick_key(C::RightStickUp),
++        stick_key(C::RightStickLeft),
++        stick_key(C::RightStickDown),
++        stick_key(C::RightStickRight),
+     ]
+ }
+
+@@ -3914,7 +3919,8 @@
+     #[test]
+     fn prompts_get_the_keys_that_drive_each_control() {
+         use larp_core::pad::PadControl as C;
+-        let bound = bound_keys_of(&default_bindings());
++        let cfg = default_bindings();
++        let bound = bound_keys_of(&cfg);
+         // Issue #62: the prompts named the stand-in pad's keys (Y, X, C, F, ...)
+         // while mouse & keyboard reads these.
+         assert_eq!(keys_of(&bound, C::Y), vec![b'F']);
+@@ -3927,8 +3933,17 @@
+         assert_eq!(keys_of(&bound, C::RightTrigger), vec![0x01, b'X']);
+         assert_eq!(keys_of(&bound, C::LeftTrigger), vec![0x02, b'Z']);
+         assert_eq!(keys_of(&bound, C::LeftStickUp), vec![b'W']);
+-        // The mouse is the right stick: no keys, so its prompts stay a stick.
+-        assert!(keys_of(&bound, C::RightStickUp).is_empty());
++        assert_eq!(keys_of(&bound, C::LeftStickRight), vec![b'D']);
++        for (control, key, motion) in [
++            (C::RightStickUp, b'I', (0.0, 1.0)),
++            (C::RightStickLeft, b'J', (-1.0, 0.0)),
++            (C::RightStickDown, b'K', (0.0, -1.0)),
++            (C::RightStickRight, b'L', (1.0, 0.0)),
++        ] {
++            let shown = keys_of(&bound, control);
++            assert_eq!(shown, vec![key]);
++            assert_eq!(ijkl_right_stick(&[ks(shown[0])], false, &cfg.flight), motion);
++        }
+     }
+
+     #[test]

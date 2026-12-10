@@ -1,9 +1,11 @@
-name: Build NVIDIA high FPS runtime
+name: Build LARP keyboard prompt runtimes
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - bundles/high-fps.patch
+      - bundles/keyboard-prompts.patch
       - .github/workflows/high-fps.yml
 
 permissions:
@@ -12,31 +14,48 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - vendor: nvidia
+            revision: f2d29fea48a920b608c2e750d25ebfe06e0288c2
+          - vendor: amd
+            revision: 5abf5e339654a07935ed4b27d3a696c1d3f61f0c
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: larpcity/larp
-          ref: f2d29fea48a920b608c2e750d25ebfe06e0288c2
+          ref: ${{ matrix.revision }}
           path: upstream
           persist-credentials: false
-      - name: Build and test the v1.3.0 NVIDIA frame clock
+      - name: Test the keyboard prompts and build the matching runtime
         working-directory: upstream
         shell: pwsh
         env:
-          LARP_BUILD: v1.3.0-manager-highfps
-          LARP_COMMIT: f2d29fea48a9-highfps
+          VENDOR: ${{ matrix.vendor }}
+          LARP_BUILD: v1.3.0-manager-keys-${{ matrix.vendor }}
+          LARP_COMMIT: ${{ matrix.revision }}
         run: |
-          git apply --check ../bundles/high-fps.patch
+          git apply ../bundles/keyboard-prompts.patch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git apply ../bundles/high-fps.patch
+          if ($env:VENDOR -eq 'nvidia') {
+            git apply ../bundles/high-fps.patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            cargo test --locked -p larp-gpu --lib high_refresh_clock_and_slower_sequences
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          cargo test --locked -p larp-hle --lib prompts_get_the_keys_that_drive_each_control
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked -p larp-gpu --lib high_refresh_clock_and_slower_sequences
+          cargo test --locked -p larp-game --lib prompts::
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --locked --release -p larp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath 'target/release/larp.exe' -Destination "larp-keycaps-v1.3.0-$env:VENDOR.exe"
       - uses: actions/upload-artifact@v4
         with:
-          name: larp-high-fps
-          path: upstream/target/release/larp.exe
+          name: larp-keycaps-${{ matrix.vendor }}
+          path: upstream/larp-keycaps-v1.3.0-${{ matrix.vendor }}.exe
           if-no-files-found: error
