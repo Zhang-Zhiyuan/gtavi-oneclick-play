@@ -1,6 +1,39 @@
 --- a/crates/larp-game/src/prompts.rs
 +++ b/crates/larp-game/src/prompts.rs
-@@ -1026,6 +1026,26 @@
+@@ -182,9 +182,15 @@
+         VK_BACK => "\u{232B}",
+         VK_TAB => "Tab",
+         VK_RETURN => "\u{21B5}",
+-        0x10 | 0xA0 | 0xA1 => "Shift",
+-        0x11 | 0xA2 | 0xA3 => "Ctrl",
+-        0x12 | 0xA4 | 0xA5 => "Alt",
++        0x10 => "Shift",
++        0x11 => "Ctrl",
++        0x12 => "Alt",
++        0xA0 => "LShift",
++        0xA1 => "RShift",
++        0xA2 => "LCtrl",
++        0xA3 => "RCtrl",
++        0xA4 => "LAlt",
++        0xA5 => "RAlt",
+         0x14 => "Caps",
+         VK_ESCAPE => "Esc",
+         0x20 => "Space",
+@@ -198,6 +204,13 @@
+         VK_DOWN => "\u{2193}",
+         0x2D => "Ins",
+         0x2E => "Del",
++        0x60..=0x69 => ["Num0", "Num1", "Num2", "Num3", "Num4",
++            "Num5", "Num6", "Num7", "Num8", "Num9"][usize::from(virtual_key - 0x60)],
++        0x6A => "Num*",
++        0x6B => "Num+",
++        0x6D => "Num-",
++        0x6E => "Num.",
++        0x6F => "Num/",
+         0x70 => "F1",
+         0x71 => "F2",
+         0x72 => "F3",
+@@ -1026,6 +1039,41 @@
      }
 
      #[test]
@@ -24,11 +57,54 @@
 +    }
 +
 +    #[test]
++    fn custom_key_caps_distinguish_the_keypad_and_sided_modifiers() {
++        use PadControl as C;
++        let keys = [(C::LeftStickRight, vec![0x66, b'D']), (C::RightStickLeft, vec![b'J'])];
++        assert_eq!(super::labels_for(Some(&keys), controls(15).unwrap()), Some(vec!["Num6"]));
++        assert_eq!(super::labels_for(Some(&keys), controls(23).unwrap()), Some(vec!["J"]));
++        for (vk, label) in [(0x60, "Num0"), (0x69, "Num9"), (0x6A, "Num*"), (0x6B, "Num+"),
++            (0x6D, "Num-"), (0x6E, "Num."), (0x6F, "Num/"), (0xA0, "LShift"), (0xA1, "RShift"),
++            (0xA2, "LCtrl"), (0xA3, "RCtrl"), (0xA4, "LAlt"), (0xA5, "RAlt")] {
++            assert_eq!(key_label(vk), Some(label));
++        }
++        assert_eq!(key_label(b'6'), Some("6"));
++        assert_eq!(key_label(0xFF), None);
++    }
++
++    #[test]
      fn each_character_is_asked_for_once() {
          let asked = Cell::new(0);
          let counting = |character| {
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -323,14 +323,14 @@
+         key: "shoot_key",
+         aliases: &["rt"],
+         label: "Shoot fallback (RT)",
+-        about: "Keyboard fallback for Right Trigger (LMB always fires/accelerates).",
++        about: "A keyboard binding also accepts the left mouse button. A mouse binding uses the selected button.",
+         default_text: "X",
+     },
+     ControlMeta {
+         key: "aim_key",
+         aliases: &["lt"],
+         label: "Aim fallback (LT)",
+-        about: "Keyboard fallback for Left Trigger (RMB always aims/brakes).",
++        about: "A keyboard binding also accepts the right mouse button. A mouse binding uses the selected button.",
+         default_text: "Z",
+     },
+     ControlMeta {
+@@ -385,8 +385,8 @@
+     ControlMeta {
+         key: "right_stick_drag",
+         aliases: &[],
+-        label: "Puzzle drag: right stick (R icon)",
+-        about: "When a puzzle shows the R stick icon, hold R or Mouse5 and move the mouse. Releasing it centers the stick. The binding can be changed here.",
++        label: "Puzzle drag: right stick (hold)",
++        about: "Hold the assigned button and move the mouse to position the right stick. Release to center it. With the mouse stick centered, I/J/K/L give up/left/down/right.",
+         default_text: "none",
+     },
+     ControlMeta {
 @@ -1917,8 +1917,8 @@
 
  /// The keys mouse & keyboard binds to each gamepad control (`controls.ini`,
@@ -40,15 +116,37 @@
  pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      let cfg = load_config();
      bound_keys_of(&cfg)
-@@ -1966,6 +1966,7 @@
+@@ -1955,6 +1955,8 @@
+     let mouse_claimed = |vk: u8| {
+         cfg.buttons.iter().any(|&(k, _)| k == vk)
+             || cfg.focus_vks.contains(&vk)
++            || cfg.left_trigger_vk == vk
++            || cfg.right_trigger_vk == vk
+             || cfg.walk_vks.contains(&vk)
+             || cfg.left_drag_vks.contains(&vk)
+             || cfg.right_drag_vks.contains(&vk)
+@@ -1966,6 +1968,11 @@
              then(first, &[vk])
          }
      };
++    // A mouse binding replaces the hard mouse button, as in trigger_for_seat.
++    let trigger_keys = |assigned: u8, hard_mouse: u8| {
++        if is_mouse_vk(assigned) { vec![assigned] } else { then(vec![hard_mouse], &[assigned]) }
++    };
 +    let stick_key = |control| (control, vec![larp_core::pad::fallback_key(control)]);
      vec![
          (C::Menu, keys(MENU)),
          (C::View, keys(VIEW)),
-@@ -1988,6 +1989,10 @@
+@@ -1981,13 +1988,16 @@
+         (C::RightShoulder, then_mouse(keys(RIGHT_SHOULDER), VK_XBUTTON2)),
+         (C::LeftStick, keys(LEFT_STICK)),
+         (C::RightStick, then_mouse(keys(RIGHT_STICK), VK_MBUTTON)),
+-        // The mouse buttons are the triggers first (`mnk_pad`): aim and shoot.
+-        (C::LeftTrigger, then(vec![VK_RBUTTON], &[cfg.left_trigger_vk])),
+-        (C::RightTrigger, then(vec![VK_LBUTTON], &[cfg.right_trigger_vk])),
++        (C::LeftTrigger, trigger_keys(cfg.left_trigger_vk, VK_RBUTTON)),
++        (C::RightTrigger, trigger_keys(cfg.right_trigger_vk, VK_LBUTTON)),
+         (C::LeftStickUp, cfg.move_up.clone()),
          (C::LeftStickDown, cfg.move_down.clone()),
          (C::LeftStickLeft, cfg.move_left.clone()),
          (C::LeftStickRight, cfg.move_right.clone()),
@@ -59,7 +157,50 @@
      ]
  }
 
-@@ -3914,7 +3919,8 @@
+@@ -3266,8 +3276,10 @@
+
+ /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
+ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+-    let cfg = load_config();
+-
++    mnk_pad_with_bindings(keys, &load_config())
++}
++
++fn mnk_pad_with_bindings(keys: &[KeyState], cfg: &Bindings) -> PadState {
+     let direct_active = crate::mousehook::active();
+     let captured = CAPTURED.load(Ordering::Relaxed);
+     let map_open = crate::mapmouse::is_map_active();
+@@ -3322,9 +3334,9 @@
+
+     let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
+     let mut buttons = if flying {
+-        eval_flight_buttons(&cfg, keys, mb, direct_active)
++        eval_flight_buttons(cfg, keys, mb, direct_active)
+     } else {
+-        eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
++        eval_buttons(cfg, keys, mb, driving, cinematic, direct_active)
+     };
+
+     let wheel = WHEEL_ACCUM.swap(0, Ordering::Relaxed);
+@@ -3346,7 +3358,7 @@
+     let mut left_x = on_any(&cfg.move_right) - on_any(&cfg.move_left);
+     if driving {
+         apply_driving_overrides(
+-            &cfg,
++            cfg,
+             keys,
+             mb,
+             wheel_open,
+@@ -3358,7 +3370,7 @@
+         );
+     } else if flying {
+         apply_flight_overrides(
+-            &cfg,
++            cfg,
+             keys,
+             mb,
+             &mut buttons,
+@@ -3914,7 +3926,8 @@
      #[test]
      fn prompts_get_the_keys_that_drive_each_control() {
          use larp_core::pad::PadControl as C;
@@ -69,7 +210,7 @@
          // Issue #62: the prompts named the stand-in pad's keys (Y, X, C, F, ...)
          // while mouse & keyboard reads these.
          assert_eq!(keys_of(&bound, C::Y), vec![b'F']);
-@@ -3927,8 +3933,17 @@
+@@ -3927,8 +3940,81 @@
          assert_eq!(keys_of(&bound, C::RightTrigger), vec![0x01, b'X']);
          assert_eq!(keys_of(&bound, C::LeftTrigger), vec![0x02, b'Z']);
          assert_eq!(keys_of(&bound, C::LeftStickUp), vec![b'W']);
@@ -85,6 +226,70 @@
 +            let shown = keys_of(&bound, control);
 +            assert_eq!(shown, vec![key]);
 +            assert_eq!(ijkl_right_stick(&[ks(shown[0])], false, &cfg.flight), motion);
++        }
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn keyboard_prompts_inward_chord_reaches_the_gamepad_state() {
++        use larp_core::pad::PadControl as C;
++        let _guard = MOUSE_TEST_LOCK.lock().unwrap_or_else(|err| err.into_inner());
++        let _reset = CaptureStateReset::save_and_reset(false);
++        discard_motion();
++        let axes = |cfg: &Bindings, pressed: &[u8]| {
++            let keys: Vec<_> = pressed.iter().copied().map(ks).collect();
++            let p = mnk_pad_with_bindings(&keys, cfg);
++            (p.left_x, p.left_y, p.right_x, p.right_y)
++        };
++        let cfg = default_bindings();
++        for pressed in [[b'D', b'J'], [b'J', b'D']] {
++            assert_eq!(axes(&cfg, &pressed), (1.0, 0.0, -1.0, 0.0));
++        }
++        assert_eq!(axes(&cfg, b"DR"), (1.0, 0.0, 0.0, 0.0));
++        assert_eq!(axes(&cfg, b"D"), (1.0, 0.0, 0.0, 0.0));
++        assert_eq!(axes(&cfg, b"J"), (0.0, 0.0, -1.0, 0.0));
++        assert_eq!(axes(&cfg, b"ADJL"), (0.0, 0.0, 0.0, 0.0));
++        assert_eq!(axes(&cfg, &[]), (0.0, 0.0, 0.0, 0.0));
++
++        let custom = build_bindings(&parse_ini_text("move_right = Num6, P\n"));
++        let bound = bound_keys_of(&custom);
++        for key in keys_of(&bound, C::LeftStickRight) {
++            assert_eq!(axes(&custom, &[key, b'J']), (1.0, 0.0, -1.0, 0.0));
++        }
++        assert_eq!(axes(&custom, b"DJ"), (0.0, 0.0, -1.0, 0.0));
++        let unbound = build_bindings(&parse_ini_text("move_right = none\n"));
++        assert!(keys_of(&bound_keys_of(&unbound), C::LeftStickRight).is_empty());
++        assert_eq!(axes(&unbound, b"DJ"), (0.0, 0.0, -1.0, 0.0));
++
++        RAW_DX.store(200, Ordering::Relaxed);
++        assert!(axes(&cfg, b"DJ").2 > 0.0);
++        discard_motion();
++        assert_eq!(axes(&cfg, b"DJ"), (1.0, 0.0, -1.0, 0.0));
++    }
++
++    #[test]
++    fn keyboard_prompts_only_name_mouse_buttons_that_drive_each_trigger() {
++        use larp_core::pad::PadControl as C;
++        let mut cfg = default_bindings();
++        for (vk, mask) in [(0x01, MB_LEFT), (0x02, MB_RIGHT), (0x04, MB_MIDDLE),
++            (0x05, MB_X1), (0x06, MB_X2)] {
++            for (control, hard_vk, hard_bit) in [
++                (C::LeftTrigger, 0x02, MB_RIGHT), (C::RightTrigger, 0x01, MB_LEFT),
++            ] {
++                cfg.left_trigger_vk = if control == C::LeftTrigger { vk } else { b'Z' };
++                cfg.right_trigger_vk = if control == C::RightTrigger { vk } else { b'X' };
++                let bound = bound_keys_of(&cfg);
++                assert_eq!(keys_of(&bound, control), [vk]);
++                assert_eq!(trigger_for_seat(&[], mask, vk, hard_bit, hard_vk, false, &cfg.flight), 1.0);
++                if vk != hard_vk {
++                    assert_eq!(trigger_for_seat(&[], hard_bit, vk, hard_bit, hard_vk, false, &cfg.flight), 0.0);
++                }
++                for (fallback, button) in [(0x04, C::RightStick), (0x05, C::LeftShoulder), (0x06, C::RightShoulder)] {
++                    if vk == fallback {
++                        assert!(!keys_of(&bound, button).contains(&vk));
++                    }
++                }
++            }
 +        }
      }
 
