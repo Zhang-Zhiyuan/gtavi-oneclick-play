@@ -33,24 +33,38 @@ internal static class RuntimeChecks
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         var root=Path.Combine(home,"ui-install");
         var prefs=new Preferences{InstallRoot=root,GameDir=game};
-        var win=new MainWindow(prefs,service,false,home,[new("AMD Radeon RX (fixture)",GpuPlatform.Amd),new("NVIDIA RTX 4080 (fixture)",GpuPlatform.Nvidia)])
+        GraphicsCard[] cards=[new("AMD Radeon RX 6600 XT",GpuPlatform.Amd,8UL<<30),new("NVIDIA GeForce RTX 4080",GpuPlatform.Nvidia,16UL<<30)];
+        var win=new MainWindow(prefs,service,false,home,cards)
             {ShowInTaskbar=false,ShowActivated=false};
         T Field<T>(string name) where T:class => (T)win.FindName(name);
         bool Has(ComboBox box,string term)=>box.Items.Cast<object>().Any(o=>o.ToString()!.Contains(term));
         win.Show();
         var scale=Field<ComboBox>("Upscaler");var framegen=Field<ComboBox>("FrameGen");var choice=Field<ComboBox>("PlatformBox");
         var offline=Field<Button>("OfflineButton");
+        var presets=Field<ComboBox>("PresetBox");
+        var recommended=Field<Button>("RecommendButton");
+        Check(presets.SelectedItem?.ToString()=="均衡 · 1080p" && Field<TextBlock>("PresetNote").Text.Contains("均衡") &&
+            Field<ComboBox>("Fps").Text=="60","new 8 GiB Radeon stages its recommended preset");
         Check(offline.IsEnabled && Field<TextBlock>("ChannelCaption").Text=="内置稳定版" &&
             scale.SelectedItem?.ToString()=="AMD FSR" && !Has(scale,"DLSS") && Has(framegen,"FSR") && !Has(framegen,"DLSS") &&
             !Field<ComboBox>("Reflex").IsEnabled,"offline first-run UI and Radeon graphics");
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="NVIDIA");
         Check(Has(scale,"DLSS") && Has(framegen,"DLSS") && Field<ComboBox>("Reflex").IsEnabled,"explicit override on hybrid system");
+        recommended.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(presets.SelectedItem?.ToString()=="高画质 · 4K" && framegen.SelectedItem?.ToString()=="NVIDIA DLSS 2×" &&
+            Field<TextBlock>("GpuLabel").Text.Contains("4080"),"manual target drives recommendation, selected GPU label and DLSS generation");
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="自动识别");
+        Check(framegen.SelectedItem?.ToString()=="FSR 2×" && !Has(framegen,"DLSS"),"staged tier adapts to the newly selected vendor");
+        recommended.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         offline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitUntil(()=>offline.IsEnabled);
         var status=Field<TextBlock>("StatusText").Text;
         Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.3.0-amd" && Picture.Load(root).Upscaler=="fsr" &&
             Field<Button>("PlayButton").IsEnabled,"actual offline button deploys AMD and saves FSR defaults ("+status+")");
+        var args=Game.Engine(root,game,"series-s","mnk",cards[0].Name).ArgumentList;
+        int budgetArg=args.IndexOf("--stream-budget");
+        Check(budgetArg>=0 && args[budgetArg+1]=="2500","balanced preset sends its streaming budget to the engine");
+        Field<TabControl>("Tabs").SelectedItem=Field<TabItem>("GraphicsTab");
         var fps=Field<ComboBox>("Fps");
         var console=Field<ComboBox>("ConsoleMode");
         Check(fps.IsEditable && Has(fps,"144") && Has(fps,"240") && Field<TextBlock>("ConsoleNote").Text.Contains("3977"),
@@ -71,10 +85,72 @@ internal static class RuntimeChecks
         editor.Text="1001";
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(Picture.Load(root).Fps=="173" && Field<TextBlock>("StatusText").Text.Contains("1000"), "out-of-range edit retains saved cap");
-        win.Close();app.Shutdown();
+        editor.Text="173";
+        var file=Path.Combine(root,LocalFiles.Picture);
+        var prior=File.ReadAllBytes(file);
+        var prefPath=Path.Combine(home,"preferences.json");
+        var applied=GraphicsPreset.All.Single(p=>p.Tier==GraphicsTier.Quality);
+        presets.SelectedItem=presets.Items.Cast<object>().Single(o=>o.ToString()==applied.Label);
+        Field<ComboBox>("Channel").SelectedIndex=1;
+        Check(prior.SequenceEqual(File.ReadAllBytes(file)) && Picture.Load(root).Fps=="173" &&
+            LocalFiles.Read<Preferences>(prefPath).Console=="series-x" && Field<ComboBox>("Fps").Text=="173",
+            "preview and an unrelated channel preference leave saved graphics and console intact");
+        var budget=Field<ComboBox>("StreamBudget");
+        budget.SelectedIndex=1;
+        Check(presets.SelectedItem?.ToString()=="自定义","editing an advanced value changes the preset to custom");
+        presets.SelectedItem=presets.Items.Cast<object>().Single(o=>o.ToString()==applied.Label);
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var saved=Picture.Load(root);
+        Check(saved==applied.CreatePicture(cards[0],"173") && applied.Details.All(d=>
+            IniFile.Read(file, GraphicsDetail.Options.Single(o=>o.Key==d.Key).Section)[d.Key]==d.Value) &&
+            LocalFiles.Read<Preferences>(prefPath).Console=="series-s","saved preset includes picture, native RT, texture, budget, cap and console");
+        win.Close();
+        var reopened=new MainWindow(LocalFiles.Read<Preferences>(prefPath),service,false,home,cards);
+        Check(((ComboBox)reopened.FindName("PresetBox")).SelectedItem?.ToString()==applied.Label,
+            "saved preset identified on reopening the installation");
+        Check(Inside((DependencyObject)reopened.FindName("DetailGrid"),(DependencyObject)reopened.FindName("GraphicsTab")) &&
+            Inside((DependencyObject)reopened.FindName("ConsoleMode"),(DependencyObject)reopened.FindName("GraphicsTab")) &&
+            Inside((DependencyObject)reopened.FindName("SensorButton"),(DependencyObject)reopened.FindName("LaunchTab")) &&
+            Inside((DependencyObject)reopened.FindName("TextLanguage"),(DependencyObject)reopened.FindName("LaunchTab")),
+            "graphics, advanced tracing and launch/monitoring controls belong to their intended tabs");
+        reopened.Close();app.Shutdown();
+    }
+    static bool Inside(DependencyObject element, DependencyObject ancestor)
+    {
+        for(DependencyObject? p=element;p!=null;p=LogicalTreeHelper.GetParent(p)) if(p==ancestor) return true;
+        return false;
+    }
+
+    static void Presets()
+    {
+        GraphicsCard Card(string name, GpuPlatform vendor, int gb) => new(name,vendor,(ulong)gb<<30);
+        var nv=GpuPlatform.Nvidia; var amd=GpuPlatform.Amd;
+        foreach(var (card,tier) in new[] {
+            (Card("GeForce RTX 3050",nv,6), GraphicsTier.Entry), (Card("GeForce RTX 3060",nv,12),GraphicsTier.Balanced),
+            (Card("GeForce RTX 2080 Ti",nv,22), GraphicsTier.Quality), (Card("RTX 4090 Laptop GPU",nv,16),GraphicsTier.Quality),
+            (Card("GeForce RTX 4080",nv,16),GraphicsTier.Ultra), (Card("Radeon RX 6500 XT",amd,4),GraphicsTier.Entry),
+            (Card("Radeon RX 6600 XT",amd,8),GraphicsTier.Balanced), (Card("Radeon RX 6700 XT",amd,12),GraphicsTier.Quality),
+            (Card("Radeon RX 7900 XTX",amd,24),GraphicsTier.Ultra), (Card("Radeon RX 9070 XT",amd,16),GraphicsTier.Ultra),
+            (Card("Radeon 780M",amd,0),GraphicsTier.Entry), (Card("Unknown GPU",amd,24),GraphicsTier.Balanced)})
+            Check(GraphicsPreset.Recommend(card)?.Tier==tier,"model and dedicated VRAM recommendation: "+card.Name);
+        Check(GraphicsPreset.Recommend(null)==null && GraphicsPreset.Recommend(Card("Unknown",nv,0))==null,
+            "unidentified hardware offers manual presets");
+        var top=GraphicsPreset.All.Single(p=>p.Tier==GraphicsTier.Ultra);
+        var oldRtx=top.CreatePicture(Card("GeForce RTX 2080 Ti",nv,11),"120");
+        var gtx=top.CreatePicture(Card("GeForce GTX 1080",nv,8),"120");
+        Check(oldRtx is {Upscaler:"dlss", FrameGeneration:"2x", Generator:"fsr", Fps:"120"} &&
+            gtx is {Upscaler:"fsr", FrameGeneration:"off"} && top.CreatePicture(null,"120").FrameGeneration=="off",
+            "presets respect older RTX, GTX and unverifiable frame-generation capabilities");
+        foreach(var p in GraphicsPreset.All)
+        {
+            var picture=p.CreatePicture(Card("Radeon RX 7900 XTX",amd,24),"144");picture.Validate();
+            Check(GraphicsDetail.Options.All(o=>p.Details.TryGetValue(o.Key,out var value)&&o.Choices.Any(c=>c.Value==value)) &&
+                picture.Upscaler=="fsr" && picture.Reflex=="off" && picture.Fps=="144", "valid settings for "+p.Label);
+        }
     }
     internal static void Run(string home)
     {
+        Presets();
         var service=new Releases(Path.Combine(home,"cache"));
         var amd=Releases.BuiltIn(GpuPlatform.Amd);var nv=Releases.BuiltIn(GpuPlatform.Nvidia);
         Check(Releases.Packaged && amd.BuildTag=="v1.3.0-amd" && nv.BuildTag=="v1.3.0","both built-in catalog entries");

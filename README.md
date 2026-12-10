@@ -9,9 +9,22 @@
 1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时及 LarpCity v1.3.0 的 NVIDIA、AMD Radeon 两份官方完整包。游戏本体需单独准备。
 2. 在「安装与恢复」选择游戏本体目录，里面应有 `game_scarlett_master.exe`。首次部署时，再为 LARP 组件选一个空目录。已有 LARP 的玩家可直接选择现有组件目录。
 3. 首次使用点击「一键部署」。若要完全离线，在「安装与恢复」点「部署内置 v1.3.0」。启动器按 Windows 的高性能显卡顺序识别 AMD 和 NVIDIA，也可手动指定。两份内置包各自核验 SHA-256；联网时可以检查同平台的新版本。发布列表为空或连接失败时仍可部署内置版。[上游 v1.3.0 的包与校验值](https://github.com/larpcity/larp/releases/tag/v1.3.0)
-4. 打开「画面与启动」，选好画面、操作方式和游戏语言后点击「保存并启动游戏」。首次启动游戏时，LARP 可能需要编译着色器。
+4. 在「画面设置」选择显卡预设或手动作调整。「启动与监控」中可以设置键鼠、手柄、游戏语言和监控面板。点击「保存并启动游戏」后生效。首次启动游戏时，LARP 可能需要编译着色器。
 
 ## 画面、操作与语言
+
+「画面设置」集中管理显卡预设、分辨率、超分、插帧、基础帧率和主机画面配置。展开「光追与画面细节」可调太阳和局部光追阴影、光追加速结构、动态与远处阴影、全局光照、反射、体积、纹理及流送预算。光追、光照、反射和体积为 LARP 实验项。[上游画面设置](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-game/src/settings.rs)
+
+| 显卡预设 | 输出 / 超分 | 主机配置 | 光追阴影 / 纹理 | 典型显卡 |
+| --- | --- | --- | --- | --- |
+| 轻量 | 1080p / 平衡 | Series S | 低，纹理降两级，流送 1500 MiB | RTX 3050 6 GB、RX 6500 XT |
+| 均衡 | 1080p / 质量 | Series S | 低，纹理降一级，流送 2500 MiB | RTX 3060、RX 6600 XT |
+| 清晰 | 1440p / 质量 | Series S | 中，动态光追阴影开启，完整纹理 | RTX 2080 Ti、RTX 4070、RX 6700 XT |
+| 高画质 | 4K / 质量 | Series X | 高，动态和远处光追阴影开启，完整纹理 | RTX 4080、RX 7900 XTX、RX 9070 XT |
+
+启动器按目标显卡的型号和 DXGI 报告的专用显存推荐档位。显存较少或使用移动显卡时，推荐值会更保守。RTX 使用 DLSS 超分，Radeon 使用 FSR。前三档默认关闭插帧。4K 档在符合条件的显卡上使用 2× 插帧，RTX 40/50 系优先 DLSS，其他受支持显卡使用 FSR。实际帧率随场景和硬件变化。[上游显存配置参考](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
+
+已有安装打开时读取当前设置。选档或点击「套用本机推荐」会填入可编辑的画面选项，保留已有基础帧率上限，点击「保存设置」或「保存并启动游戏」后写入。手调画质后会显示「自定义」。全新安装会预选本机推荐，轻量档首次以 30 FPS 起步，其余档为 60 FPS。
 
 | 设置 | 可调整的内容 |
 | --- | --- |
@@ -23,18 +36,16 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 **基础帧率上限**控制插帧前的渲染目标。可选 30、40、60 FPS 或常见高刷档，如 90、120、144、165、240 和 360 FPS，也可直接输入 61–1000 的整数。点击「保存并启动游戏」后生效。实际帧率取决于场景与硬件。Radeon v1.3.0 的帧时钟原生支持高目标。对官方 NVIDIA v1.3.0，启动器在高于 60 FPS 时使用基于同一版源码编译的配套运行程序，保留游戏请求的较慢过场节奏。调回 30/40/60 后会启动原版。其他运行版使用自身的帧时钟。高帧率保存在每个安装目录的 `.larp-manager/frame-rate.ini`，原版 `.cmd` 仍可用 60 FPS 启动。[NVIDIA 版上游帧时钟问题](https://github.com/larpcity/larp/issues/2447) · [Radeon 帧时钟](https://github.com/larpcity/larp/blob/5abf5e339654a07935ed4b27d3a696c1d3f61f0c/crates/larp-gpu/src/frame.rs)
 
-**启动配置**决定游戏使用哪台 Xbox 的图形和内存预设。手动指定的输出分辨率优先于预设，两种配置都可以单独设置帧率。[上游画面说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/faq.md) · [上游配置指南](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
+**主机画面配置**决定游戏使用哪台 Xbox 的图形和内存预设。手动指定的输出分辨率和流送预算优先于主机默认值，两种配置都可以单独设置帧率。[上游画面说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/faq.md) · [上游配置指南](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
 
-| 启动配置 | 默认输出 | 默认纹理和几何流送预算 | 如何选择 |
+| 主机画面配置 | 默认输出 | 默认纹理和几何流送预算 | 如何选择 |
 | --- | --- | ---: | --- |
 | Xbox Series S | 1920 × 1080 | 3977 MiB | 显存压力较低，6–12 GB 显卡可优先选 S。 |
 | Xbox Series X | 3840 × 2160 | 6236 MiB | 可驻留更多场景细节，16 GB 及以上显卡可优先试 X。 |
 
-## 光追与监控
+## 启动与监控
 
-在「光追与监控」中，可以分别调节太阳和局部光源的光追阴影质量，开关动态物体和远处灯光的光追阴影。另有光追加速结构、全局光照、反射、体积效果和纹理细节。点击「保存并启动游戏」后生效。LARP 将其中的光追、光照、反射和体积选项列为实验项，具体画面变化取决于场景。[上游画面设置](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-game/src/settings.rs)
-
-默认的紧凑面板显示在游戏右上角。游戏帧率和帧时间取自 LARP 游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存；Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
+默认的紧凑面板显示在游戏右上角。游戏帧率和帧时间取自 LARP 游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存，Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
 
 要同时看基础帧率和插帧后的帧率，请选择「详细帧率（含插帧）+ 硬件」。F9 可在游戏内切换 LARP 的统计面板。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/overlay/perf.rs)
 

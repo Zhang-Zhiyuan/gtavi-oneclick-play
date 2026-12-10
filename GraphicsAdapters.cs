@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace LarpManager;
 
 public enum GpuPlatform { Nvidia, Amd }
-public sealed record GraphicsCard(string Name, GpuPlatform Platform);
+public sealed record GraphicsCard(string Name, GpuPlatform Platform, ulong DedicatedVideoBytes = 0);
 
 internal static class GraphicsAdapters
 {
@@ -56,7 +56,7 @@ internal static class GraphicsAdapters
                     GpuPlatform? platform = info.Vendor switch { 0x1002 => GpuPlatform.Amd, 0x10de => GpuPlatform.Nvidia, _ => null };
                     if (platform.HasValue)
                     {
-                        var card = new GraphicsCard(new string(info.Description, 0, 128).TrimEnd('\0'), platform.Value);
+                        var card = new GraphicsCard(new string(info.Description, 0, 128).TrimEnd('\0'), platform.Value, info.DedicatedVideo);
                         if (!result.Contains(card)) result.Add(card);
                     }
                 }

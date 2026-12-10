@@ -123,12 +123,39 @@
             </Grid>
         </Border>
         <TabControl x:Name="Tabs" Grid.Row="2" Margin="22,8,22,8" Background="Transparent" BorderThickness="0" Padding="0">
-            <TabItem Header="画面与启动">
+            <TabItem x:Name="GraphicsTab" Header="画面设置">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
-                    <StackPanel>
+                    <StackPanel x:Name="GraphicsFields">
                         <Border Style="{StaticResource Card}">
-                            <StackPanel x:Name="GraphicsFields">
-                                <TextBlock Text="画面设置" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="显卡预设" FontSize="18" FontWeight="SemiBold" Margin="0,0,16,0"/>
+                                    <ComboBox Grid.Column="1" x:Name="PresetBox" AutomationProperties.Name="显卡画面预设"/>
+                                    <Button Grid.Column="2" x:Name="RecommendButton" Content="套用本机推荐" Click="Recommend_Click" Margin="10,0,0,0"/>
+                                </Grid>
+                                <TextBlock x:Name="PresetNote" Style="{StaticResource Help}" Margin="0,7,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                            <Expander x:Name="AdvancedGraphics" AutomationProperties.Name="光追与画面细节">
+                                <Expander.Header><TextBlock Text="光追与画面细节" FontSize="17" FontWeight="SemiBold"/></Expander.Header>
+                                <StackPanel Margin="0,12,0,0">
+                                    <UniformGrid x:Name="DetailGrid" Columns="3" Margin="0,0,-12,0"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="纹理与几何流送预算" Style="{StaticResource Label}"/>
+                                            <ComboBox x:Name="StreamBudget" AutomationProperties.Name="纹理与几何流送预算"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Style="{StaticResource Help}" Margin="8,0,0,0" Text="预算越低，游戏能同时保留的纹理和几何数据越少。光追、光照、反射和体积效果为 LARP 实验项。"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,8,0,0">
+                            <StackPanel>
+                                <TextBlock Text="显示与渲染" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/>
@@ -142,34 +169,29 @@
                                     <StackPanel Grid.Row="1" Grid.Column="4" Margin="0,10,0,0"><TextBlock Text="锐化强度" Style="{StaticResource Label}"/><ComboBox x:Name="Sharp" AutomationProperties.Name="锐化强度"/></StackPanel>
                                     <StackPanel Grid.Row="2" Margin="0,10,0,0"><TextBlock Text="NVIDIA Reflex" Style="{StaticResource Label}"/><ComboBox x:Name="Reflex" AutomationProperties.Name="NVIDIA Reflex"/></StackPanel>
                                     <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,10,0,0"><TextBlock Text="动态模糊" Style="{StaticResource Label}"/><ComboBox x:Name="Blur" AutomationProperties.Name="动态模糊"/></StackPanel>
+                                    <StackPanel Grid.Row="2" Grid.Column="4" Margin="0,10,0,0"><TextBlock Text="主机画面配置" Style="{StaticResource Label}"/><ComboBox x:Name="ConsoleMode" AutomationProperties.Name="主机画面配置"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="RenderNote" Style="{StaticResource Help}" Margin="0,13,0,0"/>
                                 <TextBlock x:Name="FrameRateNote" Style="{StaticResource Help}" Margin="0,4,0,0"/>
+                                <TextBlock x:Name="ConsoleNote" Style="{StaticResource Help}" Margin="0,4,0,0"/>
                             </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource Card}" Margin="0,9,0,4">
-                            <Grid x:Name="LaunchFields">
-                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                <StackPanel><TextBlock Text="启动配置" Style="{StaticResource Label}"/><ComboBox x:Name="ConsoleMode" AutomationProperties.Name="启动配置"/></StackPanel>
-                                <StackPanel Grid.Column="2"><TextBlock Text="操作方式" Style="{StaticResource Label}"/><ComboBox x:Name="Input" AutomationProperties.Name="操作方式"/></StackPanel>
-                                <StackPanel Grid.Column="4"><TextBlock Text="游戏语言（菜单和字幕）" Style="{StaticResource Label}"/><ComboBox x:Name="TextLanguage" AutomationProperties.Name="游戏语言（菜单和字幕）"/></StackPanel>
-                                <TextBlock Grid.Row="1" Grid.ColumnSpan="5" x:Name="ConsoleNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
-                                <TextBlock Grid.Row="2" Grid.ColumnSpan="3" x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
-                                <Button Grid.Row="2" Grid.Column="4" x:Name="LogsButton" Margin="0,8,0,0" Content="打开运行日志" Click="Logs_Click"/>
-                            </Grid>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="光追与监控">
+            <TabItem x:Name="LaunchTab" Header="启动与监控">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
-                    <StackPanel x:Name="DetailFields">
+                    <StackPanel x:Name="LaunchFields">
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <TextBlock Text="光追与画面细节" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                                <UniformGrid x:Name="DetailGrid" Columns="3" Margin="0,0,-12,0"/>
-                                <TextBlock Style="{StaticResource Help}" Text="LARP 将光追、光照、反射和体积效果列为实验项。画面变化取决于游戏版本和场景。"/>
+                                <TextBlock Text="启动设置" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Text="操作方式" Style="{StaticResource Label}"/><ComboBox x:Name="Input" AutomationProperties.Name="操作方式"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="游戏语言（菜单和字幕）" Style="{StaticResource Label}"/><ComboBox x:Name="TextLanguage" AutomationProperties.Name="游戏语言（菜单和字幕）"/></StackPanel>
+                                    <Button Grid.Column="4" VerticalAlignment="Bottom" x:Name="LogsButton" Content="打开运行日志" Click="Logs_Click"/>
+                                </Grid>
+                                <TextBlock x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">

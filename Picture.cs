@@ -4,28 +4,42 @@ using System.Text.RegularExpressions;
 namespace LarpManager;
 
 public sealed record Picture(string Resolution, string Upscaler, string Quality, string FrameGeneration,
-    string Generator, string Sharpening, string Reflex, string Blur, string Fps)
+    string Generator, string Sharpening, string Reflex, string Blur, string Fps, string StreamBudget = "default")
 {
     public static Picture Recommended => new("2560x1440","dlss","quality","off","fsr","0.2","on","off","30");
-    public Picture ForPlatform(GpuPlatform? platform) => platform==GpuPlatform.Amd
-        ? this with { Upscaler=Upscaler=="dlss"?"fsr":Upscaler, Generator=Generator=="dlss"?"fsr":Generator, Reflex="off" }
-        : this;
+    public Picture ForPlatform(GpuPlatform? platform, GraphicsCard? card=null)
+    {
+        bool amd=platform==GpuPlatform.Amd;
+        bool noDlss=amd || (card!=null && !Hardware.SupportsDlss(card.Name));
+        bool replaceFg=Generator=="dlss" && (amd || (card!=null && !Hardware.SupportsDlssFg(card.Name)));
+        return this with {
+            Upscaler=Upscaler=="dlss" && noDlss ? "fsr" : Upscaler,
+            Generator=replaceFg ? "fsr" : Generator,
+            FrameGeneration=replaceFg && FrameGeneration is not ("default" or "off") ? "2x" : FrameGeneration,
+            Reflex=amd ? "off" : Reflex
+        };
+    }
     public static Picture Load(string root)
     {
         var path=Path.Combine(root,LocalFiles.Picture);
         var options=Path.Combine(root,"options.ini");
-        var fps=FrameRates.Read(root,IniFile.Read(options,""), File.Exists(options) || File.Exists(path) ? "60" : Recommended.Fps);
-        if(!File.Exists(path)) return Recommended with { Fps=fps };
+        var startup=IniFile.Read(options,"");
+        var fps=FrameRates.Read(root,startup, File.Exists(options) || File.Exists(path) ? "60" : Recommended.Fps);
+        var budget=startup.GetValueOrDefault("stream_budget","default");
+        if(!File.Exists(path)) return Recommended with { Fps=fps, StreamBudget=budget };
         var values=IniFile.Read(path,"picture");
         string Get(string key) => values.GetValueOrDefault(key,"default");
         return new(Get("resolution"),Get("upscaler"),Get("upscaler_mode"),Get("frame_generation"),
-            Get("frame_generator"),Get("upscaler_sharpening"),Get("reflex"),Get("motion_blur"),fps);
+            Get("frame_generator"),Get("upscaler_sharpening"),Get("reflex"),Get("motion_blur"),fps,budget);
     }
+    internal static bool ValidStreamBudget(string value) => value=="default" ||
+        (int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int mb) && mb is >= 1 and <= 1048576 && value[0]!='0');
     public void Validate()
     {
         if (FrameGeneration is not ("off" or "default") && Upscaler=="off")
             throw new InvalidOperationException("插帧需要启用 DLSS 或 FSR 超分。");
         if(!FrameRates.Valid(Fps)) throw new InvalidOperationException("基础帧率可选 30、40、60，或输入 61 到 1000 的整数。");
+        if(!ValidStreamBudget(StreamBudget)) throw new InvalidOperationException("请选择有效的纹理与几何流送预算。");
         if (new[]{Resolution,Upscaler,Quality,FrameGeneration,Generator,Sharpening,Reflex,Blur}.Any(v=>string.IsNullOrWhiteSpace(v)||v.IndexOfAny(['\r','\n',';','#','='])>=0))
             throw new InvalidDataException("画面选项含有无效值。");
     }
@@ -57,7 +71,7 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         // The official .cmd launchers reject high rates in options.ini.
         bool high = FrameRates.IsHigh(Fps);
         var managerRate = FrameRates.OverridePath(root);
-        string? nextOptions = IniFile.Render(options, ("", new() { ["frame_rate"] = high ? "60" : Fps }));
+        string? nextOptions = IniFile.Render(options, ("", new() { ["frame_rate"] = high ? "60" : Fps, ["stream_budget"] = StreamBudget }));
         string? nextRate = high || File.Exists(managerRate)
             ? IniFile.Render(managerRate, ("", new() { ["frame_rate"] = high ? Fps : "default" })) : null;
         var written = new Stack<(string Path, byte[]? Previous)>();

@@ -14,7 +14,7 @@ public partial class MainWindow : Window
 {
     sealed record Choice(string Value, string Label) { public override string ToString() => Label; }
 
-    readonly Preferences prefs;
+    Preferences prefs;
     readonly Releases releases;
     readonly IReadOnlyList<GraphicsCard> cards;
     GpuPlatform? installedPlatform;
@@ -42,7 +42,6 @@ public partial class MainWindow : Window
         networkOnLoad = checkOnOpen;
         this.preferencesFolder = preferencesFolder;
         cards = detectedCards ?? GraphicsAdapters.Detect();
-        GpuLabel.Text = cards.FirstOrDefault()?.Name ?? "未识别显卡";
         var work = SystemParameters.WorkArea;
         Width = Math.Min(Width, work.Width);
         Height = Math.Min(Height, work.Height);
@@ -59,6 +58,7 @@ public partial class MainWindow : Window
         LoadOffer(); Refresh();
         if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
         initialized = true;
+        WatchPresets();
         Tabs.SelectionChanged += async (_, e) =>
         {
             if (e.OriginalSource == Tabs && Tabs.SelectedItem == SavesTab) await ReadSavesAsync();
@@ -89,6 +89,7 @@ public partial class MainWindow : Window
     }
     void SetupChoices()
     {
+        SetupPresets();
         Set(Resolution, ("default","游戏默认"));
         foreach (var res in new[]{"1280x720","1664x936","1920x1080","2560x1440","3440x1440","3840x2160","5120x1440"})
             Set(Resolution,(res,res.Replace("x"," × ")));
@@ -198,18 +199,19 @@ public partial class MainWindow : Window
     }
     void ShowPicture(Picture p)
     {
-        p=p.ForPlatform(TargetPlatform);
+        p=p.ForPlatform(TargetPlatform,TargetCard);
         Upscaler.Items.Clear();FrameGen.Items.Clear();
-        if(TargetPlatform==GpuPlatform.Nvidia) Set(Upscaler,("dlss","NVIDIA DLSS"));
+        if(TargetPlatform==GpuPlatform.Nvidia && (TargetCard==null || Hardware.SupportsDlss(TargetCard.Name))) Set(Upscaler,("dlss","NVIDIA DLSS"));
         Set(Upscaler,("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
         Set(FrameGen,("off","关闭"),("2x|fsr","FSR 2×"),("default","游戏默认"));
-        if(TargetPlatform==GpuPlatform.Nvidia && cards.Any(c=>c.Platform==GpuPlatform.Nvidia && Hardware.SupportsDlssFg(c.Name)))
+        if(TargetCard is {Platform:GpuPlatform.Nvidia} card && Hardware.SupportsDlssFg(card.Name))
             Set(FrameGen,("2x|dlss","NVIDIA DLSS 2×"));
         Reflex.IsEnabled=TargetPlatform==GpuPlatform.Nvidia;
         loadedPicture=p;
         Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
         Choose(FrameGen,p.FrameGeneration is "off" or "default" ? p.FrameGeneration : p.FrameGeneration+"|"+p.Generator);
         Fps.Text=p.Fps;Choose(Sharp,p.Sharpening);Choose(Reflex,p.Reflex);Choose(Blur,p.Blur);
+        Choose(StreamBudget,p.StreamBudget);
         UpdateRenderNote();
         UpdateFrameRateNote();
     }
@@ -217,7 +219,7 @@ public partial class MainWindow : Window
     {
         var fg=Value(FrameGen).Split('|',2);
         var pic=new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
-            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim()).ForPlatform(TargetPlatform);
+            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim(),Value(StreamBudget)).ForPlatform(TargetPlatform,TargetCard);
         if(validate)pic.Validate();return pic;
     }
     void UpdateRenderNote()
@@ -266,10 +268,22 @@ public partial class MainWindow : Window
             if(needsRepair)currentVersion=installer.KnownVersion();
             recovery=installer.NeedsRecovery;
             previousVersion=installer.RollbackVersion();
+            ShowRecommendation();
             if(readPicture)
             {
-                ShowPicture(currentVersion!=null || needsRepair?Picture.Load(installer.Root):Picture.Recommended);
+                bool fresh=currentVersion==null && !needsRepair && !File.Exists(Path.Combine(installer.Root,LocalFiles.Picture))
+                    && !File.Exists(Path.Combine(installer.Root,"options.ini")) && !File.Exists(FrameRates.OverridePath(installer.Root));
+                var picture=Picture.Load(installer.Root);
+                if(fresh && recommendedPreset==null && TargetCard==null)
+                    picture=picture with { Upscaler="fsr", Reflex="off" };
+                ShowPicture(picture);
                 ShowDetails(installer.Root);
+                if(fresh && recommendedPreset!=null)
+                {
+                    Fps.Text=recommendedPreset.Tier==GraphicsTier.Entry ? "30" : "60";
+                    ApplyPreset(recommendedPreset);
+                }
+                else MatchPreset();
                 ShowGameLanguage();
             }
             string? game=LocalFiles.GameAt(installer.Root);
@@ -319,7 +333,6 @@ public partial class MainWindow : Window
         PathFields.IsEnabled=!busy;
         ReleaseFields.IsEnabled=!busy;
         GraphicsFields.IsEnabled=!busy;
-        DetailFields.IsEnabled=!busy;
         LaunchFields.IsEnabled=!busy;
         SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
@@ -331,13 +344,17 @@ public partial class MainWindow : Window
         StatusText.Text=text;
         StatusText.Foreground=error?Brushes.Firebrick:new SolidColorBrush(Color.FromRgb(48,87,67));
     }
-    void StorePreferences()
+    void StorePreferences(bool saveLaunch=false)
     {
-        prefs.InstallRoot=RootBox.Text; prefs.GameDir=GameBox.Text;
-        prefs.Console=Value(ConsoleMode);prefs.Input=Value(Input);prefs.Channel=ChannelValue;
-        prefs.PerformanceHud=Value(MonitorMode);
-        prefs.Platform=Value(PlatformBox);
-        prefs.Store(preferencesFolder);
+        var next=new Preferences
+        {
+            InstallRoot=RootBox.Text, GameDir=GameBox.Text, Channel=ChannelValue, Platform=Value(PlatformBox),
+            Console=saveLaunch ? Value(ConsoleMode) : prefs.Console,
+            Input=saveLaunch ? Value(Input) : prefs.Input,
+            PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud
+        };
+        next.Store(preferencesFolder);
+        prefs=next;
     }
     async Task CheckOnline()
     {
@@ -370,7 +387,10 @@ public partial class MainWindow : Window
         if(!initialized)return;
         if(sender==PlatformBox)
         {
-            ShowPicture(ReadPicture(false));
+            var preset=SelectedPreset;
+            ShowRecommendation();
+            if(preset!=null) ApplyPreset(preset);
+            else { ShowPicture(ReadPicture(false)); MatchPreset(); }
         }
         LoadOffer();Refresh();
         try{StorePreferences();}catch(Exception ex){Status(ex.Message,true);}
@@ -412,7 +432,7 @@ public partial class MainWindow : Window
         LocalFiles.RequireStopped(root);
         if(LocalFiles.VersionAt(root)==null)throw new IOException("请先部署 LARP。");
         if(GraphicsAdapters.Installed(root) is {} edition && edition!=TargetPlatform)throw new IOException("请先切换安装版本或选回当前显卡版本。");
-        pic.Store(root, DetailEdits(), () => SaveGameLanguage(root));
+        pic.Store(root, DetailEdits(), () => { SaveGameLanguage(root); StorePreferences(true); });
         ShowDetails(root);
         if(LocalFiles.GameExists(GameBox.Text))
         {
@@ -420,7 +440,7 @@ public partial class MainWindow : Window
             if(!File.Exists(file)||!File.ReadAllText(file).Trim().Equals(GameBox.Text,StringComparison.OrdinalIgnoreCase))
                 LocalFiles.Text(file,GameBox.Text+Environment.NewLine);
         }
-        loadedPicture=pic;StorePreferences();
+        loadedPicture=pic;
     }
     void Save_Click(object sender,RoutedEventArgs e)
     {
@@ -496,7 +516,7 @@ public partial class MainWindow : Window
             {
                 using var guard=LocalFiles.Lock(installer.Root);
                 LocalFiles.RequireStopped(installer.Root);
-                initial.Store(installer.Root, DetailEdits(), () => SaveGameLanguage(installer.Root));
+                initial.Store(installer.Root, DetailEdits(), () => { SaveGameLanguage(installer.Root); StorePreferences(true); });
                 ShowDetails(installer.Root);
                 ShowPicture(initial);
             }

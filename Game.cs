@@ -6,7 +6,8 @@ namespace LarpManager;
 
 public static class Hardware
 {
-    public static bool SupportsDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:40|50)\d{2}", RegexOptions.IgnoreCase);
+    public static bool SupportsDlss(string gpu) => Regex.IsMatch(gpu, @"\bRTX(?=\b|\d)", RegexOptions.IgnoreCase);
+    public static bool SupportsDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*[45]0[5-9]0(?=\b|TI|SUPER)", RegexOptions.IgnoreCase);
     public static bool PrefersPresetK(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:20|30)\d{2}", RegexOptions.IgnoreCase);
 }
 
@@ -23,7 +24,7 @@ public static class Game
         var cfg = IniFile.Read(Path.Combine(root, "options.ini"), "");
         var fps = FrameRates.Read(root, cfg);
         var budget = cfg.GetValueOrDefault("stream_budget", "default");
-        if (!FrameRates.Valid(fps) || !Regex.IsMatch(budget, @"^(default|[1-9][0-9]{0,6})$"))
+        if (!FrameRates.Valid(fps) || !Picture.ValidStreamBudget(budget))
             throw new InvalidDataException("options.ini 中的帧率或流式加载预算无效。");
         var start = new ProcessStartInfo(HighFpsRuntime.EnginePath(root, exe, fps))
         {

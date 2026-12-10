@@ -253,7 +253,7 @@ public static class GameTextLanguage
             LocalFiles.RequireStopped(root);
             var latest=Latest(container);
             if(latest?.Highest!=current?.Highest || latest?.Directory!=current?.Directory)
-                throw new IOException("游戏在操作期间保存了新设置，请重新打开画面与启动页后重试。");
+                throw new IOException("游戏在操作期间保存了新设置，请重新打开启动与监控页后重试。");
             if(latest!=null && original!=null)
             {
                 var disk=ReadProfile(latest);
