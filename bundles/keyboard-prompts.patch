@@ -139,7 +139,7 @@
          aliases: &["moveup"],
          label: "Move forward / Gas",
 -        about: "Move forward on foot. Gas in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise LMB.",
-+        about: "Move forward on foot. With keyboard driving on, this gives gas. Otherwise use the right trigger to accelerate.",
++        about: "Move forward on foot. With Keyboard driving on (restart required), accelerate. Otherwise use the right trigger.",
          default_text: "W",
      },
      ControlMeta {
@@ -147,7 +147,7 @@
          aliases: &["movedown"],
          label: "Move backward / Brake",
 -        about: "Move backward on foot. Brake/reverse in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise RMB.",
-+        about: "Move backward on foot. With keyboard driving on, this brakes or reverses. Otherwise use the left trigger to brake.",
++        about: "Move backward on foot. With Keyboard driving on (restart required), brake or reverse. Otherwise use the left trigger.",
          default_text: "S",
      },
      ControlMeta {
