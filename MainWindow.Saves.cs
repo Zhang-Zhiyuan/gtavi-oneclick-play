@@ -11,6 +11,18 @@ public partial class MainWindow
     SaveInventory? saveInventory;
     int saveScan;
     bool readingSaves;
+    Task? linkingSaves;
+    (string Larp, string Vodka, string Game) linkingPaths;
+
+    Task PrepareSharedSaves()
+    {
+        var paths = (Larp: RootBox.Text, Vodka: VodkaRootBox.Text, Game: GameBox.Text);
+        if (linkingSaves is { IsCompleted: false } && paths == linkingPaths) return linkingSaves;
+        var runtime = Vodka;
+        if (!runtime.Managed) return Task.CompletedTask;
+        linkingPaths = paths;
+        return linkingSaves = Task.Run(() => SharedSaves.Connect(paths.Larp, runtime, paths.Game, default));
+    }
 
     async Task ReadSavesAsync()
     {
@@ -24,6 +36,7 @@ public partial class MainWindow
         UpdateSaveButtons();
         try
         {
+            await PrepareSharedSaves();
             var inventory = await Task.Run(() => SaveManager.Read(root));
             if (scan != saveScan || root != RootBox.Text) return;
             saveInventory = inventory;
@@ -32,8 +45,8 @@ public partial class MainWindow
             SavesNote.Text = inventory.Issues.Count > 0
                 ? $"已读取 {inventory.Slots.Count} 项，另有 {inventory.Issues.Count} 项无法读取。{inventory.Issues[0]}"
                 : inventory.Slots.Count > 0 ? $"共 {inventory.Slots.Count} 项。只想备份剧情进度时，选中对应槽位后导出。"
-                : LocalFiles.HasInstallation(root) ? "当前还没有存档。可以先导入备份，或在游戏中保存一次后刷新。"
-                : "请先在「安装与恢复」选择已部署的 LARP 组件目录。";
+                : LocalFiles.HasInstallation(root) || SharedSaves.HasStore(root) ? "当前还没有存档。可以先导入备份，或在游戏中保存一次后刷新。"
+                : "请先部署 LarpCity 或 VODKA，再管理共享进度。";
         }
         catch (Exception ex)
         {
@@ -46,7 +59,7 @@ public partial class MainWindow
     {
         if (SaveList == null || SaveBackupsButton == null) return;
         bool idle = !busy && !readingSaves;
-        bool installed = idle && !recovery && (currentVersion != null || needsRepair);
+        bool installed = idle && !recovery && (currentVersion != null || needsRepair || SharedSaves.HasStore(RootBox.Text));
         RefreshSavesButton.IsEnabled = idle;
         ExportSlotButton.IsEnabled = installed && SaveList.SelectedItem is SaveSlot;
         ExportAllButton.IsEnabled = installed && saveInventory is { Slots.Count: > 0, Issues.Count: 0 };
@@ -74,6 +87,7 @@ public partial class MainWindow
         await Work(async (progress, ct) =>
         {
             progress.Report(new("正在校验并导出存档…"));
+            await PrepareSharedSaves();
             await Task.Run(() => SaveManager.Export(root, name, destination, ct));
         }, "已导出至 " + destination, true);
     }
@@ -94,6 +108,7 @@ public partial class MainWindow
         await Work(async (progress, ct) =>
         {
             progress.Report(new("正在读取并校验导入的存档…"));
+            await PrepareSharedSaves();
             LocalFiles.RequireStopped(root);
             using var prepared = await Task.Run(() => new PreparedSaves(source, folder, ct));
             var local = await Task.Run(() => SaveManager.Read(root));

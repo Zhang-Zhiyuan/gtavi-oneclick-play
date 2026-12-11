@@ -248,6 +248,7 @@ internal static class Program
         {
             if(args is ["--updates"]){UpdateChecks.Run(home);return;}
             if(args is ["--vodka"]){VodkaChecks.Run(home);return;}
+            if(args is ["--shared-saves"]){SharedSaveChecks.Run(home);return;}
             if(args is ["--updates-live"]){UpdateChecks.Live(home).GetAwaiter().GetResult();return;}
             if(args is ["--runtimes"]){RuntimeChecks.Run(home);return;}
             if(args is ["--cache"]){CacheChecks.Run(home);return;}

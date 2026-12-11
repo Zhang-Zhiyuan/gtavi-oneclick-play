@@ -162,7 +162,8 @@ internal static class VodkaChecks
         var combo=(ComboBox)window.FindName("EngineBox"); var tabs=(TabControl)window.FindName("Tabs");
         combo.SelectedIndex=1;
         var saved=LocalFiles.Read<Preferences>(prefsFile);
-        Check(saved.Engine=="vodka" && saved.Console=="series-x" && saved.Input=="auto" && tabs.Visibility==Visibility.Collapsed &&
+        Check(saved.Engine=="vodka" && saved.Console=="series-x" && saved.Input=="auto" && tabs.SelectedItem==window.FindName("VodkaTab") &&
+            ((TabItem)window.FindName("SavesTab")).Visibility==Visibility.Visible &&
             ((Button)window.FindName("PlayButton")).IsEnabled,"engine switch persists without touching LARP settings and selects playable runtime");
         combo.SelectedIndex=0;
         Check(tabs.Visibility==Visibility.Visible && LocalFiles.Read<Preferences>(prefsFile).Engine=="larp","switch back restores LARP UI");

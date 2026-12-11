@@ -104,7 +104,7 @@
                 <TextBlock Text="GTAVI 一键玩" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="22,0,0,0">
                     <TextBlock Text="运行引擎" Foreground="White" Margin="0,0,8,0"/>
-                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity 支持 NVIDIA 和 AMD，VODKA 面向 GeForce RTX。两套引擎分别保存进度和设置。"/>
+                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity 支持 NVIDIA 和 AMD，VODKA 面向 GeForce RTX。两套引擎共享游戏进度，各自保留画面设置和缓存。"/>
                 </StackPanel>
                 <TextBlock x:Name="GpuLabel" Grid.Column="2" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" FontSize="13" Foreground="#B9D9C7" Margin="12,0,0,0"/>
             </Grid>
@@ -242,6 +242,41 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem x:Name="VodkaTab" Header="VODKA 设置" Visibility="Collapsed">
+                <ScrollViewer x:Name="VodkaPanel" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="VODKA 与 LarpCity 有什么区别？" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                                <TextBlock Style="{StaticResource Help}" Text="VODKA 是独立维护的 GeForce RTX 分支。按 F10 可调整画面和键位，按 F9 可切换性能面板。它支持 16:10 和超宽屏。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,5,0,0" Text="LarpCity 提供 NVIDIA 和 AMD 两版，提供画质预设、剧情修改器和硬件监控。两套引擎共用本体和存档，键位、画面设置和着色器缓存各自保存。"/>
+                                <TextBlock Margin="0,7,0,0"><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink><Run Text="　"/><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka/releases/latest" RequestNavigate="Share_RequestNavigate">官方发布页</Hyperlink></TextBlock>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="VODKA 启动设置" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Text="输出分辨率" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaResolutionBox" AutomationProperties.Name="VODKA 输出分辨率"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="插帧" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaFrameBox" AutomationProperties.Name="VODKA 插帧"/></StackPanel>
+                                    <StackPanel Grid.Column="4"><TextBlock Text="主机画面配置" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaConsoleBox" AutomationProperties.Name="VODKA 主机画面配置"/></StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="VodkaFrameNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="游戏本体目录" Style="{StaticResource Label}"/>
+                                <DockPanel><Button DockPanel.Dock="Right" Content="选择目录" Margin="8,0,0,0" Click="Game_Click"/><TextBox IsReadOnly="True" Text="{Binding Text, ElementName=GameBox, Mode=OneWay}" AutomationProperties.Name="VODKA 游戏本体目录"/></DockPanel>
+                                <TextBlock Text="VODKA 安装目录" Style="{StaticResource Label}" Margin="0,10,0,5"/>
+                                <DockPanel><Button DockPanel.Dock="Right" Content="选择目录" Margin="8,0,0,0" Click="VodkaRoot_Click"/><TextBox x:Name="VodkaRootBox" IsReadOnly="True" AutomationProperties.Name="VODKA 安装目录"/></DockPanel>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="首次部署会联网下载官方引擎和显卡运行库。data 保留 VODKA 的画面和按键设置。游戏进度与 LarpCity 共用，可在「存档管理」中备份与恢复。"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem x:Name="SavesTab" Header="存档管理">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Focusable="False">
                     <StackPanel>
@@ -249,7 +284,7 @@
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,10">
                                     <Button x:Name="RefreshSavesButton" DockPanel.Dock="Right" Content="刷新存档" Click="RefreshSaves_Click"/>
-                                    <TextBlock Text="本机存档" FontSize="18" FontWeight="SemiBold"/>
+                                    <TextBlock Text="共享存档" FontSize="18" FontWeight="SemiBold"/>
                                 </DockPanel>
                                 <DataGrid x:Name="SaveList" AutomationProperties.Name="本机存档列表" IsReadOnly="True" AutoGenerateColumns="False"
                                           CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserReorderColumns="False"
@@ -264,7 +299,8 @@
                                         <DataGridTextColumn Header="大小" Binding="{Binding SizeText}" Width="62"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
-                                <TextBlock x:Name="SavesNote" Style="{StaticResource Help}" Margin="0,9,0,0" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="LarpCity 和 VODKA 共用这些槽位。首次合并时，同名槽位采用保存时间较晚的一份，另一份可在自动备份中找回。"/>
+                                <TextBlock x:Name="SavesNote" Style="{StaticResource Help}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <WrapPanel Margin="0,7,0,0">
                                     <Button x:Name="ExportSlotButton" Content="导出所选存档…" Click="ExportSlot_Click" Margin="0,4,8,0"/>
                                     <Button x:Name="ExportAllButton" Content="导出全部…" Click="ExportAll_Click" Margin="0,4,8,0"/>
@@ -275,7 +311,7 @@
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
                             <StackPanel>
                                 <TextBlock Text="导入与恢复" FontSize="18" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,5" Text="退出游戏后，可导入启动器导出的 ZIP 或 LARP 原生存档文件夹。导入前可勾选槽位，已有的同名存档会自动备份。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,5" Text="退出两套引擎后，可导入启动器导出的 ZIP 或原生存档文件夹。导入前可勾选槽位，已有的同名存档会自动备份。"/>
                                 <WrapPanel>
                                     <Button x:Name="ImportZipButton" Content="导入存档包…" Click="ImportSaveZip_Click" Style="{StaticResource Primary}" Margin="0,4,8,0"/>
                                     <Button x:Name="ImportFolderButton" Content="导入原生文件夹…" Click="ImportSaveFolder_Click" Margin="0,4,8,0"/>
@@ -341,39 +377,6 @@
                 </ScrollViewer>
             </TabItem>
         </TabControl>
-        <ScrollViewer x:Name="VodkaPanel" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="22,12,22,8">
-            <StackPanel>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Text="VODKA 与 LarpCity 有什么区别？" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,7"/>
-                        <TextBlock Style="{StaticResource Help}" Text="VODKA 是独立维护的 GeForce RTX 分支。按 F10 可调整画面和键位，按 F9 可切换性能面板。它支持 16:10 和超宽屏。"/>
-                        <TextBlock Style="{StaticResource Help}" Margin="0,5,0,0" Text="LarpCity 提供 NVIDIA 和 AMD 两版，可使用本启动器的画质预设、剧情修改器、存档导入导出和硬件监控。两套引擎共用游戏本体，分别保存进度、键位、画面设置和着色器缓存。"/>
-                        <TextBlock Margin="0,7,0,0"><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink><Run Text="　"/><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka/releases/latest" RequestNavigate="Share_RequestNavigate">官方发布页</Hyperlink></TextBlock>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="0,10,0,0">
-                    <StackPanel>
-                        <TextBlock Text="VODKA 启动设置" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                            <StackPanel><TextBlock Text="输出分辨率" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaResolutionBox" AutomationProperties.Name="VODKA 输出分辨率"/></StackPanel>
-                            <StackPanel Grid.Column="2"><TextBlock Text="插帧" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaFrameBox" AutomationProperties.Name="VODKA 插帧"/></StackPanel>
-                            <StackPanel Grid.Column="4"><TextBlock Text="主机画面配置" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaConsoleBox" AutomationProperties.Name="VODKA 主机画面配置"/></StackPanel>
-                        </Grid>
-                        <TextBlock x:Name="VodkaFrameNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Card}" Margin="0,10,0,0">
-                    <StackPanel>
-                        <TextBlock Text="游戏本体目录" Style="{StaticResource Label}"/>
-                        <DockPanel><Button DockPanel.Dock="Right" Content="选择目录" Margin="8,0,0,0" Click="Game_Click"/><TextBox IsReadOnly="True" Text="{Binding Text, ElementName=GameBox, Mode=OneWay}" AutomationProperties.Name="VODKA 游戏本体目录"/></DockPanel>
-                        <TextBlock Text="VODKA 安装目录" Style="{StaticResource Label}" Margin="0,10,0,5"/>
-                        <DockPanel><Button DockPanel.Dock="Right" Content="选择目录" Margin="8,0,0,0" Click="VodkaRoot_Click"/><TextBox x:Name="VodkaRootBox" IsReadOnly="True" AutomationProperties.Name="VODKA 安装目录"/></DockPanel>
-                        <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="首次部署会联网下载官方引擎和显卡运行库。此目录下的 data 保存进度和设置，cache 保存可重建的缓存。"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
         <Border Grid.Row="3" Background="White" BorderBrush="#D1DED6" BorderThickness="0,1,0,0" Padding="23,11">
             <StackPanel>
                 <ProgressBar x:Name="ProgressBar" Height="3" Margin="0,0,0,8" Visibility="Collapsed" Foreground="#26875F"/>

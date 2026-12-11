@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         Choose(MonitorSide, prefs.HudOnLeft ? "left" : "right");
         LoadInstallation();
         LoadOffer(); Refresh();
-        if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
+        if(!VodkaSelected && (currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text))) Tabs.SelectedItem=InstallationTab;
         initialized = true;
         EngineBox.SelectionChanged += Engine_Changed;
         if (VodkaSelected) Status("已选择 VODKA。");
@@ -364,13 +364,17 @@ public partial class MainWindow : Window
     void Refresh()
     {
         EngineBox.IsEnabled = !busy;
-        Tabs.Visibility = VodkaSelected ? Visibility.Collapsed : Visibility.Visible;
-        VodkaPanel.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
+        var selectedTab = Tabs.SelectedItem;
+        VodkaTab.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
+        GraphicsTab.Visibility = LaunchTab.Visibility = InstallationTab.Visibility =
+            VodkaSelected ? Visibility.Collapsed : Visibility.Visible;
+        if (selectedTab != SavesTab && (VodkaSelected ? selectedTab != VodkaTab : selectedTab == null || selectedTab == VodkaTab))
+            Tabs.SelectedItem = VodkaSelected ? VodkaTab : GraphicsTab;
         var card = VodkaSelected ? VodkaCard : TargetCard;
         GpuLabel.Text = card?.Name ?? (VodkaSelected ? "未检测到 GeForce RTX" :
             TargetPlatform is {} p ? p.Label()+" · 未检测到对应显卡" : "未识别显卡");
         if (card is { DedicatedVideoBytes: > 0 }) GpuLabel.Text += $" · {card.DedicatedVideoBytes/(double)(1UL<<30):0.#} GiB";
-        if (VodkaSelected) { RefreshVodka(); return; }
+        if (VodkaSelected) { RefreshVodka(); UpdateSaveButtons(); return; }
         EngineCaption.Text = "本机 LARP";
         CheckButton.ToolTip = "检查启动器和所选显卡的 LARP 版本";
         LocalVersion.Text=currentVersion??(needsRepair?"待修复":"未安装");
@@ -626,15 +630,18 @@ public partial class MainWindow : Window
         }
         loadedPicture=pic;
     }
-    void Save_Click(object sender,RoutedEventArgs e)
+    async void Save_Click(object sender,RoutedEventArgs e)
     {
-        if (VodkaSelected)
+        if (busy) return;
+        busy=true;Refresh();
+        try
         {
-            try { StorePreferences(saveVodka:true); Status("VODKA 启动设置已保存。"); } catch (Exception ex) { Status(ex.Message, true); }
-            return;
+            await PrepareSharedSaves();
+            if (VodkaSelected) { StorePreferences(saveVodka:true); Status("VODKA 启动设置已保存。"); }
+            else { SaveSettings(); Status("设置已保存，下次启动游戏时生效。"); }
         }
-        try{SaveSettings();Status("设置已保存，下次启动游戏时生效。");}
         catch(Exception ex){Status(ex.Message,true);}
+        finally{busy=false;Refresh();if(quitAfterWork)Close();}
     }
     async void Play_Click(object sender,RoutedEventArgs e)
     {
@@ -642,6 +649,7 @@ public partial class MainWindow : Window
         busy=true;Refresh();
         try
         {
+            await PrepareSharedSaves();
             if (VodkaSelected)
             {
                 StorePreferences(saveVodka:true);

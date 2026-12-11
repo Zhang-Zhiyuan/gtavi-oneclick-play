@@ -51,6 +51,7 @@ public partial class MainWindow
         Refresh();
         try { StorePreferences(); } catch (Exception ex) { Status(ex.Message, true); return; }
         Status(VodkaSelected ? "已切换至 VODKA。" : "已切换至 LarpCity。");
+        if (Tabs.SelectedItem == SavesTab) await ReadSavesAsync();
         if (networkOnLoad) await CheckUpdates(automatic:true);
     }
     void RefreshVodka()
@@ -70,7 +71,7 @@ public partial class MainWindow
         InstallButton.Content = damaged ? "校验并修复" : build == null ? "一键部署" : compare > 0 ? "一键更新" : compare < 0 ? "本机版本较新" : "校验并修复";
         ReleaseNote.Text = issue ?? unsupported ?? vodkaError ?? (vodkaChecking != null ? "正在检查 VODKA 官方发布…" :
             damaged ? "安装记录损坏，可校验并修复。" : build == null ? "首次部署会从 VODKA 官方 Release 下载 Windows x64 版。" : !ready ? "运行文件不完整，请先校验并修复。" :
-            compare > 0 ? "可以更新 VODKA，已有进度和键位保存在独立的数据目录。" : "已就绪。可直接使用此引擎启动游戏。");
+            compare > 0 ? "可以更新 VODKA。共享进度和本引擎的键位会保留。" : "已就绪。使用此引擎可继续共享存档中的进度。");
         VodkaPanel.IsEnabled = !busy;
         CheckButton.IsEnabled = !busy && vodkaChecking == null && launcherChecking == null;
         InstallButton.IsEnabled = !busy && vodkaChecking == null && issue == null && unsupported == null && compare >= 0;
@@ -108,6 +109,8 @@ public partial class MainWindow
             var known = vodkaOffer;
             var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct), ct);
             if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
+            progress.Report(new("正在连接两套引擎的存档…"));
+            await Task.Run(() => SharedSaves.Connect(larp, runtime, game, ct), ct);
         }, "VODKA 和所需运行库已通过校验，可以启动游戏。", true);
     }
     void VodkaRoot_Click(object sender, RoutedEventArgs e)

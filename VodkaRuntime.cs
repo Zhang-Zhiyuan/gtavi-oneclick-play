@@ -20,6 +20,7 @@ internal sealed class VodkaRuntime
     internal string Cache => Path.Combine(Root, "cache");
     string ActivePath => Path.Combine(Root, "active.json");
     string OwnerPath => Path.Combine(Root, ".oneclick-vodka");
+    internal bool Managed => File.Exists(OwnerPath) && File.ReadAllText(OwnerPath) == Owner;
     internal VodkaRuntime(string root, GitHubReleases feed)
     {
         Root = LocalFiles.BasePath(root);
@@ -133,14 +134,14 @@ internal sealed class VodkaRuntime
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or ArgumentException) { return false; }
     }
-    FileStream Lock()
+    internal FileStream Lock()
     {
         string path = Path.Combine(Root, ".operation");
         LocalFiles.NoLinks(path);
         try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException ex) { throw new IOException("另一项 VODKA 操作正在进行。", ex); }
     }
-    void RequireStopped()
+    internal void RequireStopped()
     {
         foreach (var process in Process.GetProcessesByName("vodka"))
         using (process)
@@ -352,12 +353,18 @@ internal sealed class VodkaRuntime
         ValidateLocation(larp, game);
         if (!LocalFiles.GameExists(game)) throw new IOException("请先选择含游戏本体的目录。");
         if (!File.Exists(ActivePath)) throw new IOException("请先部署 VODKA。");
-        using var guard = Lock();
-        RequireStopped();
-        var build = Installed() ?? throw new IOException("请先部署 VODKA。");
-        if (!Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
-        foreach (string dir in new[] { Data, Cache }) { LocalFiles.NoLinks(dir); Directory.CreateDirectory(dir); }
-        using var child = Process.Start(Command(build, game, console, resolution, frames, card)) ?? throw new IOException("无法启动 VODKA。");
+        using var child = await Task.Run(() => {
+            using var saveLock = LocalFiles.Lock(larp);
+            using var guard = Lock();
+            RequireStopped();
+            LocalFiles.RequireStopped(larp);
+            var build = Installed() ?? throw new IOException("请先部署 VODKA。");
+            if (!Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
+            SharedSaves.ConnectLocked(larp, this, ct);
+            foreach (string dir in new[] { Data, Cache }) { LocalFiles.NoLinks(dir); Directory.CreateDirectory(dir); }
+            ct.ThrowIfCancellationRequested();
+            return Process.Start(Command(build, game, console, resolution, frames, card)) ?? throw new IOException("无法启动 VODKA。");
+        }, ct);
         return await VodkaWindow.WaitForGame(child, ct);
     }
 }

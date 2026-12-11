@@ -38,7 +38,7 @@ internal static class SaveManager
     }
     static void RequireReady(string root)
     {
-        if (!LocalFiles.HasInstallation(root)) throw new IOException("请先选择已部署的 LARP 组件目录。");
+        if (!LocalFiles.HasInstallation(root) && !SharedSaves.HasStore(root)) throw new IOException("请先部署运行引擎或连接共享存档。");
         if (new Installer(root).NeedsRecovery) throw new IOException("请先恢复中断的 LARP 安装。");
         LocalFiles.RequireStopped(root);
     }
@@ -70,6 +70,7 @@ internal static class SaveManager
         string work = Transaction(root);
         LocalFiles.NoLinks(work);
         if (!Directory.Exists(work)) return;
+        LocalFiles.RequireStopped(root);
         string profile = NativeSaves.Profile(root), before = Path.Combine(work, "before"), ready = Path.Combine(work, "ready");
         LocalFiles.NoLinks(profile);
         LocalFiles.NoLinks(before);
@@ -77,7 +78,6 @@ internal static class SaveManager
         {
             if (!Directory.Exists(profile))
             {
-                LocalFiles.RequireStopped(root);
                 Directory.Move(before, profile);
             }
             else if (Directory.Exists(ready))
@@ -128,12 +128,18 @@ internal static class SaveManager
         root = LocalFiles.BasePath(root);
         using var guard = LocalFiles.Lock(root);
         RequireReady(root);
+        return ImportLocked(root, package.Slots, selection, preview, ct);
+    }
+
+    internal static string? ImportLocked(string root, IReadOnlyList<SaveSlot> slots, IReadOnlyCollection<string> selection,
+        SaveInventory preview, CancellationToken ct, string backupLabel = "导入前")
+    {
         string profile = NativeSaves.Profile(root);
         var current = NativeSaves.Scan(profile);
         RequireComplete(current);
         var local = ByName(current);
         var shown = ByName(preview);
-        var chosen = package.Slots.Where(s => selection.Contains(s.Name)).ToList();
+        var chosen = slots.Where(s => selection.Contains(s.Name)).ToList();
         if (chosen.Count == 0 || chosen.Count != selection.Count) throw new IOException("请选择要导入的存档。");
         foreach (var slot in chosen)
             if (local.GetValueOrDefault(slot.Name)?.Stamp != shown.GetValueOrDefault(slot.Name)?.Stamp)
@@ -159,7 +165,7 @@ internal static class SaveManager
             if (replaced.Count > 0)
             {
                 string id = Guid.NewGuid().ToString("N")[..8];
-                backup = Path.Combine(BackupFolder(root), $"导入前-{DateTime.Now:yyyyMMdd-HHmmss}-{id}.zip");
+                backup = Path.Combine(BackupFolder(root), $"{backupLabel}-{DateTime.Now:yyyyMMdd-HHmmss}-{id}.zip");
                 SavePackage.Write(backup, replaced, ct, checkGameData: false);
             }
             var latest = NativeSaves.Scan(profile);

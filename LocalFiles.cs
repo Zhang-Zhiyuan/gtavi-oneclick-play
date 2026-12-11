@@ -36,8 +36,14 @@ public static class LocalFiles
     public static void NoLinks(string path)
     {
         for (string? p = Path.GetFullPath(path); p is not null; p = Path.GetDirectoryName(p))
-            if ((Directory.Exists(p) || File.Exists(p)) && (File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0)
+        {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(p); }
+            catch (FileNotFoundException) { continue; }
+            catch (DirectoryNotFoundException) { continue; }
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("此操作需要普通目录，检测到链接或挂载点：" + p);
+        }
     }
 
     public static void AtomicWrite(string destination, Action<FileStream> fill)
@@ -99,6 +105,7 @@ public static class LocalFiles
     public static bool GameExists(string? path) => !string.IsNullOrWhiteSpace(path) && File.Exists(Path.Combine(path, GameExe));
     public static void RequireStopped(string root)
     {
+        SharedSaves.RequireVodkaStopped(root);
         string expected = Path.GetFullPath(Path.Combine(root,"bin","larp.exe"));
         foreach (var process in Process.GetProcessesByName("larp"))
         using (process)
@@ -119,6 +126,8 @@ public static class LocalFiles
         if (!Directory.Exists(root)) return;
         if (File.Exists(Path.Combine(root,GameExe))) throw new IOException("此处是游戏本体，请另选 Larp 组件目录。");
         if (HasInstallation(root)) return;
+        if (SharedSaves.HasStore(root) && Directory.EnumerateFileSystemEntries(root).All(p =>
+            new[] { PrivateFolder, "data", "backups" }.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase))) return;
         if (Directory.EnumerateFileSystemEntries(root).Any(p => !string.Equals(Path.GetFileName(p),PrivateFolder,StringComparison.OrdinalIgnoreCase)) &&
             !File.Exists(Path.Combine(root,PrivateFolder,"manager.json")))
             throw new IOException("当前目录包含其他文件。首次部署请选择空目录或已有的 Larp 安装目录。");
