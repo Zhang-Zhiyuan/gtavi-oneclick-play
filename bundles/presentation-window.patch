@@ -1,0 +1,81 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17608,25 +17608,66 @@
+     unsafe { IsWindow(Some(hwnd)) }.as_bool()
+ }
+ 
++fn presentation_window_rank(class: &str, ex_style: u32, owned: bool, width: i32, height: i32) -> Option<(bool, i64)> {
++    if width <= 0 || height <= 0 {
++        return None;
++    }
++    let game = class.eq_ignore_ascii_case("sgaWindowClass");
++    if !game && (owned || ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
++        || class.eq_ignore_ascii_case("UAC_InputIndicatorOverlayWnd")) {
++        return None;
++    }
++    Some((game, i64::from(width) * i64::from(height)))
++}
++
+ fn title_window() -> Option<HWND> {
+-    extern "system" fn visit(hwnd: HWND, found: LPARAM) -> windows::core::BOOL {
++    type Candidate = ((bool, i64), HWND);
++    extern "system" fn visit(hwnd: HWND, state: LPARAM) -> windows::core::BOOL {
+         let mut process = 0;
+-        // SAFETY: a window handle from the enumeration; `found` is ours.
++        // SAFETY: hwnd comes from EnumWindows; state points to our candidate for this enumeration.
+         unsafe {
+             GetWindowThreadProcessId(hwnd, Some(&mut process));
+-            if process == windows::Win32::System::Threading::GetCurrentProcessId()
+-                && IsWindowVisible(hwnd).as_bool()
+-            {
+-                *(found.0 as *mut Option<HWND>) = Some(hwnd);
+-                return false.into();
++            if process == windows::Win32::System::Threading::GetCurrentProcessId() && IsWindowVisible(hwnd).as_bool() {
++                let mut client = RECT::default();
++                if GetClientRect(hwnd, &mut client).is_ok() {
++                    let mut name = [0u16; 256];
++                    let len = GetClassNameW(hwnd, &mut name) as usize;
++                    let rank = presentation_window_rank(
++                        &String::from_utf16_lossy(&name[..len]),
++                        GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32,
++                        GetWindow(hwnd, GW_OWNER).is_ok(),
++                        client.right - client.left, client.bottom - client.top,
++                    );
++                    let best = &mut *(state.0 as *mut Option<Candidate>);
++                    if let Some(rank) = rank {
++                        if best.as_ref().is_none_or(|(prior, _)| rank > *prior) {
++                            *best = Some((rank, hwnd));
++                        }
++                    }
++                }
+             }
+         }
+         true.into()
+     }
+-    let mut found: Option<HWND> = None;
+-    // SAFETY: the callback only writes `found`, which outlives the call.
+-    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&raw mut found as isize)) };
+-    found
++    let mut best: Option<Candidate> = None;
++    // SAFETY: the synchronous callback borrows best until EnumWindows returns.
++    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&raw mut best as isize)) };
++    best.map(|(_, hwnd)| hwnd)
++}
++
++#[cfg(test)]
++#[test]
++fn choose_presentation_window_over_input_and_utility_windows() {
++    let rank = presentation_window_rank;
++    assert_eq!(rank("UAC_InputIndicatorOverlayWnd", 0, false, 3840, 2160), None);
++    assert_eq!(rank("IME", WS_EX_NOACTIVATE.0, false, 3840, 2160), None);
++    assert_eq!(rank("tool", WS_EX_TOOLWINDOW.0, false, 3840, 2160), None);
++    assert_eq!(rank("owned popup", 0, true, 3840, 2160), None);
++    assert_eq!(rank("sgaWindowClass", 0, false, 0, 1080), None);
++    let smaller = rank("ordinary window", 0, false, 800, 600).unwrap();
++    let larger = rank("ordinary window", 0, false, 3840, 2160).unwrap();
++    let game = rank("sgaWindowClass", 0, false, 1920, 1080).unwrap();
++    assert!(game > larger && larger > smaller);
+ }
+ 
+ /// The window the swap chain shows the picture in; 0 before there is one.

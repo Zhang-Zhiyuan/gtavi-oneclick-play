@@ -6,6 +6,7 @@ on:
     paths:
       - bundles/high-fps.patch
       - bundles/keyboard-prompts.patch
+      - bundles/presentation-window.patch
       - .github/workflows/high-fps.yml
 
 permissions:
@@ -40,6 +41,10 @@ jobs:
           LARP_COMMIT: ${{ matrix.revision }}
         run: |
           git apply ../bundles/keyboard-prompts.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git apply ../bundles/presentation-window.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-gpu --lib choose_presentation_window_over_input_and_utility_windows
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($env:VENDOR -eq 'nvidia') {
             git apply ../bundles/high-fps.patch
