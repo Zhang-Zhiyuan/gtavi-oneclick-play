@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace LarpManager;
 
@@ -20,8 +21,11 @@ internal static class VodkaWindow
     [DllImport("user32.dll")] static extern nint SetWinEventHook(uint first, uint last, nint module, WindowEvent callback, uint pid, uint thread, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(nint hook);
 
+    internal static bool HasRenderedFrame(string title) =>
+        Regex.IsMatch(title, @"(?<![\w.,])[1-9][0-9,]* draws/frame\b", RegexOptions.CultureInvariant);
+
     // Called on the launcher's dispatcher, which delivers out-of-context window events.
-    internal static async Task WaitForGame(Process process)
+    internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         uint pid = (uint)process.Id;
         bool presented = false;
@@ -39,7 +43,7 @@ internal static class VodkaWindow
                 case "sgaWindowClass":
                     var title = new StringBuilder(256);
                     GetWindowText(hwnd, title, title.Capacity);
-                    presented |= title.ToString().Contains("draws/frame", StringComparison.OrdinalIgnoreCase);
+                    presented |= HasRenderedFrame(title.ToString());
                     break;
             }
         }
@@ -51,8 +55,10 @@ internal static class VodkaWindow
             while (!process.HasExited)
             {
                 EnumWindows((hwnd,_) => { Inspect(hwnd); return true; }, 0);
-                if (presented || timer.Elapsed.TotalSeconds >= 60) return;
-                await Task.Delay(timer.Elapsed.TotalSeconds < 15 ? 30 : 150);
+                ct.ThrowIfCancellationRequested();
+                if (presented) return true;
+                if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
+                await Task.Delay(timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
             }
             throw new IOException($"VODKA 启动后退出（{process.ExitCode}）。请检查本体、显卡及驱动。");
         }

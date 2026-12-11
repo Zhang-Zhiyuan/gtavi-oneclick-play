@@ -571,6 +571,13 @@ internal static class RuntimeChecks
             File.ReadAllText(example).Contains("手柄 X"), "published example documents the actual launcher layout and headlight button");
         string customControls = File.ReadAllText(controls).Replace("move_right = D", "move_right = NUM6, P");
         File.WriteAllText(controls, customControls);
+        string provider=Path.Combine(root,"bin","fsr","amd_fidelityfx_loader_dx12.dll");
+        File.Delete(provider);
+        Check(installer.MissingRuntimeFiles(),"missing deployed AMD provider requires repair despite an intact version tag and executable");
+        try { Game.Engine(root,game,"series-s","mnk","AMD Radeon"); throw new Exception("Incomplete runtime could launch"); }
+        catch(IOException) { Check(true,"game launch rejects incomplete managed runtime"); }
+        installer.Install(a,amd,game,Progress,Token).GetAwaiter().GetResult();
+        Check(!installer.MissingRuntimeFiles() && File.ReadAllText(controls)==customControls,"verified repair restores missing provider and retains custom keys");
         string engine=Path.Combine(root,"bin","larp.exe");
         var engineHash=LocalFiles.Hash(engine);
         Check(LocalFiles.VersionAt(root)==amd.BuildTag && engineHash=="31dc46a7a7c46732b7b8bca0a7e2efe91008fc9c763eca566b15e85564d41e4b","deployed AMD runtime matches official build");

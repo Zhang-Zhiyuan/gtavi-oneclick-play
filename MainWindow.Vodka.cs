@@ -40,7 +40,9 @@ public partial class MainWindow
         Choose(VodkaFrameBox, card == null ? "off" : VodkaRuntime.FrameMode(prefs.VodkaFrames, card));
         VodkaFrameNote.Text = VodkaRuntime.Unsupported(card) ?? (limit > 0
             ? "这块显卡使用 NVIDIA 官方 Streamline 插帧。开启插帧会同时启用 DLSS 超分和 Reflex。"
-            : "开启插帧会同时启用 DLSS 超分和 Reflex。社区 DLSS 使用 VODKA 上游的 MFG-Unlocker，实际可用倍率取决于显卡和驱动。");
+            : card != null && Hardware.SupportsCommunityDlssFg(card.Name)
+                ? "开启插帧会同时启用 DLSS 超分和 Reflex。社区 DLSS 使用 VODKA 上游的 MFG-Unlocker，实际可用倍率取决于显卡和驱动。"
+                : "此显卡可选择 FSR 2×。开启插帧会同时启用 DLSS 超分和 Reflex。");
     }
     async void Engine_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -103,10 +105,9 @@ public partial class MainWindow
             string larp = RootBox.Text, game = GameBox.Text;
             var card = VodkaCard!;
             StorePreferences(saveVodka:true);
-            progress.Report(new("正在核对 VODKA 官方稳定版…"));
-            var offer = await runtime.Latest(ct);
-            vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null;
-            await Task.Run(() => runtime.Install(offer, larp, game, card, progress, ct), ct);
+            var known = vodkaOffer;
+            var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct), ct);
+            if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
         }, "VODKA 和所需运行库已通过校验，可以启动游戏。", true);
     }
     void VodkaRoot_Click(object sender, RoutedEventArgs e)

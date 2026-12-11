@@ -35,6 +35,26 @@ public sealed partial class Installer
         return Path.Combine(Home,"snapshots",id);
     }
     public bool NeedsRecovery=>File.Exists(Pending);
+    Dictionary<string,string>? ReadOwned()
+    {
+        LocalFiles.NoLinks(Owned);
+        if (!File.Exists(Owned)) return null;
+        try { return new(LocalFiles.Read<Dictionary<string,string>>(Owned), StringComparer.OrdinalIgnoreCase); }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or ArgumentException) { return null; }
+    }
+    internal bool MissingRuntimeFiles()
+    {
+        if (!File.Exists(Owned)) return false;
+        var files = ReadOwned();
+        if (files == null || !files.ContainsKey("bin/larp.exe")) return true;
+        foreach (string name in files.Keys)
+        {
+            if (!name.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) ||
+                Path.GetExtension(name).ToLowerInvariant() is not (".exe" or ".dll" or ".dxil")) continue;
+            if (new FileInfo(LocalFiles.Inside(Root, name)) is not { Exists: true, Length: > 0 }) return true;
+        }
+        return false;
+    }
     string? LastId()=>File.Exists(Last)?File.ReadAllText(Last).Trim():null;
     Snapshot Load(string id)
     {
@@ -154,7 +174,7 @@ public sealed partial class Installer
         RecordVersion(prior);
         var snapshot=new Snapshot {Id=Guid.NewGuid().ToString("N"),BeforeVersion=prior,AfterVersion=release.BuildTag,PriorSnapshot=LastId(),
             SaveCache=Directory.Exists(Path.Combine(Root,"cache")) && (switchPlatform || release.SeparateCache(prior) || (existing && prior==null))};
-        if(File.Exists(Owned))snapshot.BeforeOwned=new(LocalFiles.Read<Dictionary<string,string>>(Owned),StringComparer.OrdinalIgnoreCase);
+        if(ReadOwned() is {} ownedFiles)snapshot.BeforeOwned=ownedFiles;
         var dir=SnapshotDir(snapshot.Id);var stage=Path.Combine(dir,"stage");LocalFiles.NoLinks(dir);Directory.CreateDirectory(stage);
         try
         {

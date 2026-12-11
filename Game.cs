@@ -35,6 +35,7 @@ public static class Game
         var bin = Path.Combine(root, "bin");
         var exe = Path.Combine(bin, "larp.exe");
         if (!File.Exists(exe)) throw new IOException("请先部署 LARP。");
+        if (new Installer(root).MissingRuntimeFiles()) throw new IOException("LARP 运行文件不完整，请先校验并修复。");
         var cfg = IniFile.Read(Path.Combine(root, "options.ini"), "");
         var fps = FrameRates.Read(root, cfg);
         var budget = cfg.GetValueOrDefault("stream_budget", "default");

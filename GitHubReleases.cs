@@ -25,7 +25,7 @@ internal sealed class GitHubReleases
     internal static string DownloadUrl(string repo, string tag, string name) =>
         $"https://github.com/{repo}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
 
-    internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false)
+    internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false, long offset = 0)
     {
         var uri = new Uri(url);
         for (int i = 0; i < 8; i++)
@@ -33,7 +33,7 @@ internal sealed class GitHubReleases
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
                 !(uri.Host is "github.com" or "api.github.com" || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("发布文件跳转到了非 GitHub 地址。");
-            var response = await Headers(uri, accept, head, ct).ConfigureAwait(false);
+            var response = await Headers(uri, accept, head, offset, ct).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is {} location)
             {
                 response.Dispose();
@@ -50,15 +50,16 @@ internal sealed class GitHubReleases
         throw new HttpRequestException("GitHub 发布文件跳转次数过多。");
     }
 
-    async Task<HttpResponseMessage> Headers(Uri uri, string accept, bool head, CancellationToken ct)
+    async Task<HttpResponseMessage> Headers(Uri uri, string accept, bool head, long offset, CancellationToken ct)
     {
-        // Download already retries complete files. Retry short metadata requests under their existing deadline.
+        // The asset transfer has its own retry budget.
         int retries = head || accept != "application/octet-stream" ? 2 : 0;
         for (int attempt = 0; ; attempt++)
         {
             using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd("GTAVI-OneClick-Play/" + LauncherUpdate.Current.ToString(3));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+            if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
             try
             {
                 var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -251,60 +252,79 @@ internal sealed class GitHubReleases
     {
         LocalFiles.NoLinks(destination);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        Exception? last = null;
-        for (int attempt = 0; attempt < 3; attempt++)
+        string part = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
+        try
         {
-            string part = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
-            try
+            Exception? last = null;
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                idle.CancelAfter(TimeSpan.FromSeconds(45));
                 string url = attempt == 1 && asset.Id > 0
                     ? $"https://api.github.com/repos/{repo}/releases/assets/{asset.Id}?download={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
                     : DownloadUrl(repo, asset.Tag, asset.Name);
-                using var response = await Request(url, "application/octet-stream", idle.Token).ConfigureAwait(false);
-                if (response.Content.Headers.ContentLength is long size && size != asset.Bytes)
-                    throw new InvalidDataException("下载响应大小与发布清单不一致。");
-                using var input = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                long count = 0;
-                using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+                try
                 {
-                    byte[] buf = new byte[131072];
-                    int n, previous = -1;
-                    while ((n = await input.ReadAsync(buf, idle.Token).ConfigureAwait(false)) > 0)
+                    await Transfer(url, asset, part, progress, ct).ConfigureAwait(false);
+                    using (var file = File.OpenRead(part))
                     {
-                        idle.CancelAfter(TimeSpan.FromSeconds(45));
-                        count += n;
-                        if (count > asset.Bytes) throw new InvalidDataException("下载内容超过发布文件大小。");
-                        hash.AppendData(buf, 0, n);
-                        await output.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
-                        int percent = (int)(count * 100 / asset.Bytes);
-                        if (percent != previous)
-                        {
-                            progress.Report(new($"下载 {asset.Tag} · {count / 1048576:N0} / {asset.Bytes / 1048576:N0} MiB", percent));
-                            previous = percent;
-                        }
+                        var digest = await SHA256.HashDataAsync(file, ct).ConfigureAwait(false);
+                        if (!Convert.ToHexString(digest).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("下载文件的 SHA-256 与发布清单不一致。");
                     }
-                    await output.FlushAsync(ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    File.Move(part, destination, true);
+                    return destination;
                 }
-                if (count != asset.Bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("下载文件的大小或 SHA-256 与发布清单不一致。");
-                ct.ThrowIfCancellationRequested();
-                File.Move(part, destination, true);
-                return destination;
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
-            {
-                last = ex;
-                if (attempt < 2)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
                 {
-                    progress.Report(new("下载未完成，正在重试 GitHub 官方来源…"));
+                    last = ex;
+                    if (ex is InvalidDataException or HttpRequestException { StatusCode: HttpStatusCode.RequestedRangeNotSatisfiable })
+                        File.Delete(part);
+                    if (attempt == 2) break;
+                    progress.Report(new("下载中断，正在重试 GitHub 官方来源…"));
                     await Task.Delay(400 * (attempt + 1), ct).ConfigureAwait(false);
                 }
             }
-            finally { if (File.Exists(part)) File.Delete(part); }
+            throw new IOException("未取得通过校验的发布文件。" + last?.Message, last);
         }
-        throw new IOException("未取得通过校验的发布文件。" + last?.Message, last);
+        finally { if (File.Exists(part)) File.Delete(part); }
+    }
+
+    async Task Transfer(string url, GitHubAsset asset, string part, IProgress<WorkProgress> progress, CancellationToken ct)
+    {
+        var previous = new FileInfo(part);
+        long offset = previous.Exists && previous.Length < asset.Bytes ? previous.Length : 0;
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timeout = TimeSpan.FromSeconds(45);
+        idle.CancelAfter(timeout);
+        using var response = await Request(url, "application/octet-stream", idle.Token, offset: offset).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.PartialContent)
+        {
+            var range = response.Content.Headers.ContentRange;
+            if (range?.Unit != "bytes" || range.From != offset || range.To != asset.Bytes - 1 || range.Length != asset.Bytes)
+                throw new InvalidDataException("续传响应的文件范围与发布清单不一致。");
+        }
+        else if (response.StatusCode == HttpStatusCode.OK) offset = 0;
+        else throw new InvalidDataException("下载响应缺少发布文件。");
+        if (response.Content.Headers.ContentLength is long size && size != asset.Bytes - offset)
+            throw new InvalidDataException("下载响应大小与发布清单不一致。");
+        using var input = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+        using var output = new FileStream(part, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 131072, true);
+        byte[] buffer = new byte[131072];
+        long count = offset;
+        int n, lastPercent = -1;
+        while ((n = await input.ReadAsync(buffer, idle.Token).ConfigureAwait(false)) > 0)
+        {
+            idle.CancelAfter(timeout);
+            count += n;
+            if (count > asset.Bytes) throw new InvalidDataException("下载内容超过发布文件大小。");
+            await output.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+            int percent = (int)(count * 100 / asset.Bytes);
+            if (percent != lastPercent)
+            {
+                progress.Report(new($"下载 {asset.Tag} · {count / 1048576:N0} / {asset.Bytes / 1048576:N0} MiB", percent));
+                lastPercent = percent;
+            }
+        }
+        if (count != asset.Bytes) throw new EndOfStreamException("下载连接在文件接收完整前已关闭。");
     }
 }

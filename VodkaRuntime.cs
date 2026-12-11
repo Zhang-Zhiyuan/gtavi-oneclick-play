@@ -93,16 +93,45 @@ internal sealed class VodkaRuntime
             return null;
         }
     }
-    static bool HasCore(string path) => File.Exists(Path.Combine(path, "vodka.exe")) &&
-        File.Exists(Path.Combine(path, "scripts", "get-runtimes.ps1")) &&
-        Directory.Exists(Path.Combine(path, "shader-replace")) && Directory.EnumerateFiles(Path.Combine(path, "shader-replace"), "*.dxil").Any();
+    static readonly string[] CoreFiles = ["vodka.exe", @"scripts\get-runtimes.ps1"];
+    static readonly string[] RuntimeFiles = [@"D3D12\D3D12Core.dll", @"dlss\nvngx_dlss.dll",
+        @"fsr\amd_fidelityfx_loader_dx12.dll", @"fsr\amd_fidelityfx_upscaler_dx12.dll", @"fsr\amd_fidelityfx_framegeneration_dx12.dll",
+        @"streamline\sl.interposer.dll", @"streamline\sl.common.dll", @"streamline\sl.dlss_g.dll", @"streamline\sl.reflex.dll",
+        @"streamline\sl.pcl.dll", @"streamline\nvngx_dlssg.dll", "SDL3.dll"];
+    const string LegacyLibrary = @"mfg\MFGUnlocker.dll";
+    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", "RTX40MFG-UI.ini"];
+    static bool HasBytes(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
+    static bool HasCore(string path) => CoreFiles.All(f => HasBytes(Path.Combine(path, f))) &&
+        Directory.Exists(Path.Combine(path, "shader-replace")) && Directory.EnumerateFiles(Path.Combine(path, "shader-replace"), "*.dxil").Any(HasBytes);
     internal bool Ready(VodkaBuild? build)
     {
         if (build == null) return false;
         string path = BuildPath(build);
-        return HasCore(path) && new[] { @"D3D12\D3D12Core.dll", @"dlss\nvngx_dlss.dll", @"fsr\amd_fidelityfx_framegeneration_dx12.dll",
-            @"streamline\sl.interposer.dll", @"streamline\nvngx_dlssg.dll", "SDL3.dll" }.All(f => File.Exists(Path.Combine(path, f))) &&
-            (!build.LegacyFrames || File.Exists(Path.Combine(path, "mfg", "MFGUnlocker.dll")));
+        return HasCore(path) && RuntimeFiles.All(f => HasBytes(Path.Combine(path, f))) &&
+            (!build.LegacyFrames || HasBytes(Path.Combine(path, LegacyLibrary)));
+    }
+    bool VerifyInstalled(VodkaBuild build, CancellationToken ct)
+    {
+        if (!Ready(build)) return false;
+        string path = BuildPath(build), manifest = Path.Combine(path, Inventory);
+        LocalFiles.NoLinks(manifest);
+        if (!File.Exists(manifest)) return false;
+        try
+        {
+            var files = new Dictionary<string,string>(LocalFiles.Read<Dictionary<string,string>>(manifest), StringComparer.OrdinalIgnoreCase);
+            if (!CoreFiles.Concat(RuntimeFiles).All(files.ContainsKey) || build.LegacyFrames && !files.ContainsKey(LegacyLibrary) ||
+                !files.Keys.Any(f => f.StartsWith(@"shader-replace\", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".dxil", StringComparison.OrdinalIgnoreCase))) return false;
+            foreach (var (relative, digest) in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (UserSettings.Contains(relative, StringComparer.OrdinalIgnoreCase)) continue;
+                string file = LocalFiles.Inside(path, relative);
+                LocalFiles.NoLinks(file);
+                if (!File.Exists(file) || !string.Equals(LocalFiles.Hash(file), digest, StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or ArgumentException) { return false; }
     }
     FileStream Lock()
     {
@@ -173,11 +202,12 @@ internal sealed class VodkaRuntime
         if (child.ExitCode != 0) throw new IOException("VODKA 运行库下载或校验失败。" + detail[..Math.Min(detail.Length, 600)]);
     }
 
-    internal async Task Install(GitHubAsset offer, string larp, string game, GraphicsCard card,
+    internal async Task<GitHubAsset?> Install(GitHubAsset? offer, string larp, string game, GraphicsCard card,
         IProgress<WorkProgress> progress, CancellationToken ct)
     {
         if (Unsupported(card) is {} error) throw new IOException(error);
-        if (offer.Preview || offer.Name != AssetName || !ValidTag(offer.Tag) || !GitHubReleases.ValidHash(offer.Sha256))
+        ct.ThrowIfCancellationRequested();
+        if (offer != null && (offer.Preview || offer.Name != AssetName || !ValidTag(offer.Tag) || !GitHubReleases.ValidHash(offer.Sha256)))
             throw new InvalidDataException("无效的 VODKA 正式版。");
         ValidateLocation(larp, game);
         Directory.CreateDirectory(Root);
@@ -185,8 +215,20 @@ internal sealed class VodkaRuntime
         using var guard = Lock();
         RequireStopped();
         var old = ReadInstalled(out _);
+        bool legacy = Hardware.SupportsCommunityDlssFg(card.Name);
+        if (old != null && old.LegacyFrames == legacy && (offer == null || old.Tag == offer.Tag &&
+            string.Equals(old.ArchiveHash, offer.Sha256, StringComparison.OrdinalIgnoreCase)))
+        {
+            progress.Report(new("正在按安装清单校验 VODKA 本地运行文件…"));
+            if (VerifyInstalled(old, ct)) return offer;
+        }
+        if (offer == null)
+        {
+            progress.Report(new("正在获取 VODKA 官方稳定版以补齐运行文件…"));
+            offer = await Latest(ct).ConfigureAwait(false);
+        }
         if (old != null && ReleaseInfo.CompareVersions(old.Tag, offer.Tag) > 0) throw new IOException("已安装更新的 VODKA。");
-        var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, Hardware.SupportsCommunityDlssFg(card.Name));
+        var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, legacy);
         string stage = BuildPath(build);
         string archive = stage + ".zip";
         LocalFiles.NoLinks(stage);
@@ -209,7 +251,7 @@ internal sealed class VodkaRuntime
             LocalFiles.Save(Path.Combine(stage, Inventory), files);
             if (old != null)
             {
-                foreach (string settings in new[] { @"ultrawide\uw-options.ini", "RTX40MFG-UI.ini" })
+                foreach (string settings in UserSettings)
                 {
                     string source = Path.Combine(BuildPath(old), settings);
                     LocalFiles.NoLinks(source);
@@ -226,6 +268,7 @@ internal sealed class VodkaRuntime
             if (File.Exists(archive)) File.Delete(archive);
             if (!activated && Directory.Exists(stage)) Directory.Delete(stage, true);
         }
+        return offer;
     }
     static void SeedVerifiedDependencies(string old, string stage, bool legacy, CancellationToken ct)
     {
@@ -267,7 +310,7 @@ internal sealed class VodkaRuntime
             foreach (string dir in parents.OrderByDescending(d => d.Length).Append(path))
                 if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
     }
 
     internal ProcessStartInfo Command(VodkaBuild build, string game, string console, string resolution, string frames, GraphicsCard card)
@@ -303,7 +346,7 @@ internal sealed class VodkaRuntime
             start.ArgumentList.Add(arg);
         return start;
     }
-    internal async Task Start(string larp, string game, string console, string resolution, string frames, GraphicsCard card)
+    internal async Task<bool> Start(string larp, string game, string console, string resolution, string frames, GraphicsCard card, CancellationToken ct)
     {
         if (Unsupported(card) is {} error) throw new IOException(error);
         ValidateLocation(larp, game);
@@ -315,6 +358,6 @@ internal sealed class VodkaRuntime
         if (!Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
         foreach (string dir in new[] { Data, Cache }) { LocalFiles.NoLinks(dir); Directory.CreateDirectory(dir); }
         using var child = Process.Start(Command(build, game, console, resolution, frames, card)) ?? throw new IOException("无法启动 VODKA。");
-        await VodkaWindow.WaitForGame(child);
+        return await VodkaWindow.WaitForGame(child, ct);
     }
 }

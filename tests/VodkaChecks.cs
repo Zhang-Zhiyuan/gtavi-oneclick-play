@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -20,9 +21,11 @@ internal static class VodkaChecks
         public byte[] Zip = Package();
         public string Digest => Convert.ToHexString(SHA256.HashData(Zip)).ToLowerInvariant();
         public bool Corrupt;
+        public int Requests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            Requests++;
             var uri = req.RequestUri!;
             if (uri.Host == "api.github.com" && uri.AbsolutePath == "/repos/skuza-oss/vodka/releases/latest")
             {
@@ -39,12 +42,12 @@ internal static class VodkaChecks
         using var stream=new MemoryStream();
         using (var zip=new ZipArchive(stream,ZipArchiveMode.Create,true))
         {
-            foreach(string name in new[]{"vodka.exe","shader-replace/example.dxil","scripts/get-runtimes.ps1"})
+            foreach(string name in new[]{"vodka.exe","shader-replace/example.dxil","scripts/get-runtimes.ps1","RTX40MFG-UI.ini"})
             {
                 using var file=new StreamWriter(zip.CreateEntry(name).Open());
                 if(name.EndsWith(".ps1")) file.Write("""
                     param([string]$Destination,[string[]]$Components)
-                    $names=@('D3D12\D3D12Core.dll','dlss\nvngx_dlss.dll','fsr\amd_fidelityfx_framegeneration_dx12.dll','streamline\sl.interposer.dll','streamline\nvngx_dlssg.dll','SDL3.dll')
+                    $names=@('D3D12\D3D12Core.dll','dlss\nvngx_dlss.dll','fsr\amd_fidelityfx_loader_dx12.dll','fsr\amd_fidelityfx_upscaler_dx12.dll','fsr\amd_fidelityfx_framegeneration_dx12.dll','streamline\sl.interposer.dll','streamline\nvngx_dlssg.dll','streamline\sl.common.dll','streamline\sl.dlss_g.dll','streamline\sl.reflex.dll','streamline\sl.pcl.dll','SDL3.dll')
                     if ($Components -contains 'MFG') {$names+='mfg\MFGUnlocker.dll'}
                     foreach ($name in $names) {
                         $path=Join-Path $Destination $name
@@ -93,6 +96,21 @@ internal static class VodkaChecks
         runtime.Install(offer,larp,game,Old,quiet,default).GetAwaiter().GetResult();
         var first=runtime.Installed()!;
         Check(runtime.Ready(first) && first.LegacyFrames && File.Exists(Path.Combine(runtime.BuildPath(first),"mfg","MFGUnlocker.dll")),"complete RTX 20 deployment");
+        int requests=source.Requests;
+        string editable=Path.Combine(runtime.BuildPath(first),"RTX40MFG-UI.ini");
+        LocalFiles.Text(editable,"personal");
+        runtime.Install(null,larp,game,Old,quiet,default).GetAwaiter().GetResult();
+        runtime.Install(offer,larp,game,Old,quiet,default).GetAwaiter().GetResult();
+        Check(source.Requests==requests && runtime.Installed()==first && File.ReadAllText(editable)=="personal","repeated healthy repair works offline and preserves the active build");
+        string dependency=Path.Combine(runtime.BuildPath(first),"streamline","sl.common.dll");
+        File.WriteAllText(dependency,"");
+        Check(!runtime.Ready(first),"empty Streamline dependency blocks launch");
+        File.Delete(dependency);
+        Check(!runtime.Ready(first),"missing Streamline dependency blocks launch");
+        File.WriteAllText(dependency,"xxxx");
+        runtime.Install(null,larp,game,Old,quiet,default).GetAwaiter().GetResult();
+        first=runtime.Installed()!;
+        Check(source.Requests>requests && runtime.Ready(first) && File.ReadAllText(Path.Combine(runtime.BuildPath(first),"streamline","sl.common.dll"))=="test","same-size damaged dependency triggers verified repair");
         string userSave=Path.Combine(runtime.Data,"save"),cache=Path.Combine(runtime.Cache,"shader");
         LocalFiles.Text(userSave,"progress");LocalFiles.Text(cache,"compiled");
         var sentinel=Path.Combine(runtime.BuildPath(first),"my-file.txt");LocalFiles.Text(sentinel,"custom");
@@ -134,6 +152,8 @@ internal static class VodkaChecks
         }
         finally{Environment.SetEnvironmentVariable("LARP_MFG_UNLOCKER",inherited);}
         string prefsFile=Path.Combine(home,"preferences.json");
+        File.WriteAllText(prefsFile,"null");
+        Check(Preferences.Load(home).Engine=="larp" && File.ReadAllText(prefsFile)=="null","null preferences recover to defaults without overwriting the original");
         LocalFiles.Text(prefsFile,JsonSerializer.Serialize(new{InstallRoot=larp,GameDir=game,Console="series-x",Input="auto"}));
         var prefs=LocalFiles.Read<Preferences>(prefsFile);
         Check(prefs.Engine=="larp","old preferences default to LarpCity");
@@ -147,6 +167,27 @@ internal static class VodkaChecks
         combo.SelectedIndex=0;
         Check(tabs.Visibility==Visibility.Visible && LocalFiles.Read<Preferences>(prefsFile).Engine=="larp","switch back restores LARP UI");
         window.Close();
+        prefs.Platform="amd";
+        var mixed=new MainWindow(prefs,service,false,home,[Radeon,Ada]);
+        var switcher=(ComboBox)mixed.FindName("EngineBox"); var header=(TextBlock)mixed.FindName("GpuLabel");
+        switcher.SelectedIndex=1;
+        Check(header.Text.Contains("4080"),"VODKA displays its RTX device on a mixed system");
+        switcher.SelectedIndex=0;
+        Check(header.Text.Contains("7900"),"returning to LARP restores its selected Radeon device");
+        mixed.Close();
+        using (var observer=Process.GetCurrentProcess())
+        {
+            Check(!VodkaWindow.HasRenderedFrame("Americas 60 fps 0 draws/frame") && VodkaWindow.HasRenderedFrame("Americas 54 fps 1,024 draws/frame"),
+                "zero draw frames do not announce a rendered game window");
+            Check(!VodkaWindow.WaitForGame(observer,default,TimeSpan.Zero).GetAwaiter().GetResult(),"a live process without a rendered window is reported as waiting");
+            Reject(()=>VodkaWindow.WaitForGame(observer,new CancellationToken(true)).GetAwaiter().GetResult(),"closing launcher cancels observation without stopping the game");
+        }
+        using (var exited=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"/c exit 7") { UseShellExecute=false, CreateNoWindow=true })!)
+        {
+            exited.WaitForExit();
+            try { VodkaWindow.WaitForGame(exited).GetAwaiter().GetResult(); throw new Exception("early exit accepted"); }
+            catch(IOException ex) { Check(ex.Message.Contains("7"),"early exit reports the actual process exit code"); }
+        }
         prefs.Engine="vodka";var amdWindow=new MainWindow(prefs,service,false,home,[Radeon]);
         Check(!((Button)amdWindow.FindName("PlayButton")).IsEnabled && !((Button)amdWindow.FindName("InstallButton")).IsEnabled &&
             ((TextBlock)amdWindow.FindName("ReleaseNote")).Text.Contains("RTX"),"unsupported hardware explains available engine and blocks launch");

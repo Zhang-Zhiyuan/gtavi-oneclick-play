@@ -310,7 +310,7 @@ public partial class MainWindow : Window
             var installer=new Installer(RootBox.Text);
             installedPlatform=GraphicsAdapters.Installed(installer.Root);
             currentVersion=LocalFiles.VersionAt(installer.Root);
-            needsRepair=currentVersion==null && LocalFiles.HasInstallation(installer.Root);
+            needsRepair=currentVersion==null ? LocalFiles.HasInstallation(installer.Root) : installer.MissingRuntimeFiles();
             if(needsRepair)currentVersion=installer.KnownVersion();
             recovery=installer.NeedsRecovery;
             previousVersion=installer.RollbackVersion();
@@ -366,6 +366,10 @@ public partial class MainWindow : Window
         EngineBox.IsEnabled = !busy;
         Tabs.Visibility = VodkaSelected ? Visibility.Collapsed : Visibility.Visible;
         VodkaPanel.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
+        var card = VodkaSelected ? VodkaCard : TargetCard;
+        GpuLabel.Text = card?.Name ?? (VodkaSelected ? "未检测到 GeForce RTX" :
+            TargetPlatform is {} p ? p.Label()+" · 未检测到对应显卡" : "未识别显卡");
+        if (card is { DedicatedVideoBytes: > 0 }) GpuLabel.Text += $" · {card.DedicatedVideoBytes/(double)(1UL<<30):0.#} GiB";
         if (VodkaSelected) { RefreshVodka(); return; }
         EngineCaption.Text = "本机 LARP";
         CheckButton.ToolTip = "检查启动器和所选显卡的 LARP 版本";
@@ -605,10 +609,12 @@ public partial class MainWindow : Window
     {
         var root=LocalFiles.BasePath(RootBox.Text);
         var pic=ReadPicture();
-        if(new Installer(root).NeedsRecovery)throw new IOException("请先恢复中断的安装。");
+        var installer = new Installer(root);
+        if(installer.NeedsRecovery)throw new IOException("请先恢复中断的安装。");
         using var guard=LocalFiles.Lock(root);
         LocalFiles.RequireStopped(root);
         if(LocalFiles.VersionAt(root)==null)throw new IOException("请先部署 LARP。");
+        if(installer.MissingRuntimeFiles())throw new IOException("LARP 运行文件不完整，请先校验并修复。");
         if(GraphicsAdapters.Installed(root) is {} edition && edition!=TargetPlatform)throw new IOException("请先切换安装版本或选回当前显卡版本。");
         pic.Store(root, DetailEdits(), () => { SaveGameLanguage(root); StorePreferences(true); });
         ShowDetails(root);
@@ -641,8 +647,11 @@ public partial class MainWindow : Window
                 StorePreferences(saveVodka:true);
                 if (VodkaRuntime.Unsupported(VodkaCard) is {} error) throw new IOException(error);
                 Status("正在启动 VODKA…");
-                await Vodka.Start(RootBox.Text, GameBox.Text, prefs.VodkaConsole, prefs.VodkaResolution, prefs.VodkaFrames, VodkaCard!);
-                Status("VODKA 已启动。F10 打开画面与键位设置，F9 切换性能面板。");
+                using var watch = new CancellationTokenSource();
+                activeWork = watch;
+                bool presented = await Vodka.Start(RootBox.Text, GameBox.Text, prefs.VodkaConsole, prefs.VodkaResolution, prefs.VodkaFrames, VodkaCard!, watch.Token);
+                Status(presented ? "VODKA 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
+                    "VODKA 进程仍在运行，尚未检测到主窗口出画面。首次启动可能仍在编译着色器。");
                 return;
             }
             SaveSettings();Status("正在启动游戏…");
@@ -650,7 +659,7 @@ public partial class MainWindow : Window
             Status("游戏进程已启动。运行日志保存在 LARP 目录的 logs 文件夹。");
         }
         catch(Exception ex){Status(ex.Message,true);}
-        finally{busy=false;Refresh();if(quitAfterWork)Close();}
+        finally{activeWork=null;busy=false;Refresh();if(quitAfterWork)Close();}
     }
     async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel,Func<string>? completed=null)
     {

@@ -143,6 +143,42 @@ internal static class UpdateChecks
         phase=1;tries=0;
         await feed.Download(GitHubReleases.Larp,asset,dest,Progress,default);
         Check(File.ReadAllBytes(dest).SequenceEqual(contents) && tries==2,"successful retry commits verified contents");
+        foreach (string scenario in new[] { "resume", "ignored", "wrong-range", "416", "cancel" })
+        {
+            const int split = 5;
+            int calls = 0;
+            using var cancel = new CancellationTokenSource();
+            using var interrupted = new HttpClient(new Stub(request => {
+                calls++;
+                long? offset = request.Headers.Range?.Ranges.Single().From;
+                if (calls == 1)
+                {
+                    var incomplete = new ByteArrayContent(contents[..split]);
+                    incomplete.Headers.ContentLength = contents.Length;
+                    return new(HttpStatusCode.OK) { Content = incomplete };
+                }
+                if (calls == 2 && offset != split) throw new Exception("Lost verified transfer offset");
+                if (scenario == "cancel") { cancel.Cancel(); cancel.Token.ThrowIfCancellationRequested(); }
+                if (scenario == "416" && calls == 2) return new(HttpStatusCode.RequestedRangeNotSatisfiable);
+                if (scenario == "ignored" || calls == 3 && scenario != "resume")
+                {
+                    if (calls == 3 && offset.HasValue) throw new Exception("Invalid partial file was reused");
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(contents) };
+                }
+                if (calls == 2 && scenario == "resume")
+                    return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://release-assets.githubusercontent.com/verified") } };
+                if (offset != split) throw new Exception("Range lost across redirect");
+                var tail = new ByteArrayContent(contents[split..]);
+                tail.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(scenario == "wrong-range" ? 0 : split, contents.Length-1, contents.Length);
+                return new(HttpStatusCode.PartialContent) { Content = tail };
+            }));
+            File.WriteAllText(dest,"previous package");
+            try { await new GitHubReleases(interrupted).Download(GitHubReleases.Larp,asset,dest,Progress,cancel.Token); }
+            catch (OperationCanceledException) when (scenario == "cancel") { }
+            Check((scenario == "cancel" ? File.ReadAllText(dest)=="previous package" : File.ReadAllBytes(dest).SequenceEqual(contents)) &&
+                Directory.GetFiles(Path.GetDirectoryName(dest)!).Length==1,"interrupted transfer handles "+scenario);
+        }
+        File.WriteAllBytes(dest,contents);
         var pin=Releases.BuiltIn(GpuPlatform.Nvidia) with { Bytes=contents.Length };
         var selected=pin with { Tag=asset.Tag,Asset=asset.Name,Sha256=asset.Sha256 };
         Check(await Releases.IdentifyZip(dest,selected,pin,default)==selected,"same-sized local packages select the release by SHA-256");

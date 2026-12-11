@@ -152,11 +152,12 @@ public sealed class Preferences
     public string Input {get;set;}="mnk";
     public string PerformanceHud {get;set;}="hardware";
     public bool HudOnLeft {get;set;}
-    public static Preferences Load()
+    public static Preferences Load(string? home = null)
     {
-        var path=Path.Combine(LocalFiles.UserFolder,"preferences.json");
+        var path=Path.Combine(home??LocalFiles.UserFolder,"preferences.json");
         Preferences p=new();
-        try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); } catch(IOException) {} catch(JsonException) {}
+        try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); }
+        catch(Exception ex) when(ex is IOException or InvalidDataException or JsonException) { }
         if(string.IsNullOrWhiteSpace(p.InstallRoot))
         {
             var adjacent=Path.Combine(AppContext.BaseDirectory,"Larp");

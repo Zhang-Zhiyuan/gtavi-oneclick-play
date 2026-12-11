@@ -35,9 +35,6 @@ public partial class MainWindow
     {
         var card=TargetCard;
         recommendedPreset=GraphicsPreset.Recommend(card);
-        GpuLabel.Text=card?.Name ?? (TargetPlatform is {} p ? p.Label()+" · 未检测到对应显卡" : "未识别显卡");
-        if (card is { DedicatedVideoBytes: > 0 })
-            GpuLabel.Text += $" · {card.DedicatedVideoBytes/(double)(1UL<<30):0.#} GiB";
         RecommendButton.IsEnabled=recommendedPreset!=null;
         PresetNote.Text=recommendedPreset==null ? "可手动选择预设。套用后可继续微调，保存时生效。" :
             $"本机推荐「{recommendedPreset.Label}」。套用预设会保留基础帧率上限，保存时生效。";
