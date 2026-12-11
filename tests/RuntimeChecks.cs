@@ -188,7 +188,11 @@ internal static class RuntimeChecks
         var communityChoices = (ComboBox)communityWindow.FindName("FrameGen");
         Check(communityChoices.Items.Cast<object>().Count(o => o.ToString()!.StartsWith("社区 DLSS-G")) == CommunityDlssg.Modes.Length &&
             !Has(communityChoices,"NVIDIA DLSS 2×"), "Turing exposes separate community choices without claiming native FG");
+        var guidance = (TextBlock)communityWindow.FindName("RenderNote");
+        communityChoices.SelectedItem = communityChoices.Items.Cast<object>().First(o => o.ToString()!.Contains("6×"));
+        Check(guidance.Text.Contains("显示器刷新率"), "experimental multipliers explain the display refresh limit");
         communityChoices.SelectedItem = communityChoices.Items.Cast<object>().First(o => o.ToString() == "社区 DLSS-G 2×");
+        Check(guidance.Text.Contains("F9") && !guidance.Text.Contains("最低倍率"), "selecting 2x restores the keyboard and monitor guidance");
         ((Button)communityWindow.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         communityWindow.Close();
         var restored = new MainWindow(olderPrefs, service, false, home, olderCards);

@@ -264,9 +264,15 @@ public partial class MainWindow : Window
             "ultra performance" => "极致性能约以输出分辨率的 33% 渲染。",
             _ => "超分画质使用游戏默认值。"
         } : "分辨率会在下一次启动游戏时生效。";
-        if(Value(FrameGen)=="2x|fsr")message+=" FSR 2× 每两帧之间生成一帧。";
-        if (Value(FrameGen).EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal))
-            message += " 社区 DLSS-G 需要 R580 或更新驱动和 Windows 硬件加速 GPU 计划。运行插帧时 LARP 会启用 Reflex。键鼠可先试 2×，按 F9 查看游戏的插帧统计。";
+        string generation = Value(FrameGen);
+        if (generation == "2x|fsr") message += " FSR 2× 每两帧之间生成一帧。";
+        if (generation.EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal))
+        {
+            message += " 社区 DLSS-G 需要 R580 或更新驱动和 Windows 硬件加速 GPU 计划。LARP 会启用 Reflex。";
+            message += generation.StartsWith("2x|", StringComparison.Ordinal)
+                ? " 键鼠可从 2× 开始，按 F9 查看游戏的插帧统计。"
+                : " 高倍率会占用更多 GPU 时间。接近显示器刷新率时，可选能达到目标的最低倍率。";
+        }
         RenderNote.Text=message;
     }
 

@@ -39,6 +39,8 @@
 
 2× 在相邻基础帧之间请求生成一帧，3× 到 6× 分别请求生成两到五帧，在菜单中标为实验选项。生成额外帧也会占用 GPU，实际显示帧率还受场景和显示器刷新率影响。使用键鼠可以先试 2×。LARP 在使用 Streamline 插帧时会启用 Reflex。运行日志会记录接受或拒绝的倍率、回退、显存警告和初始化失败。[LARP 帧生成实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/slfg.rs) · [LARP Reflex 实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/reflex.rs)
 
+RTX 2080 Ti 在约 60 Hz 主屏上的一次逐档实测中，游戏输出 1080p，使用 DLSS 质量和同一室内剧情存档。PresentMon 记录的 4 秒稳定段平均送屏帧率为关闭 22 FPS、FSR 2× 35 FPS、社区 DLSS-G 2× 45 FPS、3× 56 FPS、4× 到 6× 约 59 FPS。社区各档日志分别记录到每个基础帧生成 1 至 5 帧。切入游戏时的短暂停顿计入发布记录的整段平均值。[逐档数据与测试条件](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/tag/v1.10.2)
+
 | 设置 | 可调整的内容 |
 | --- | --- |
 | 画面 | 输出分辨率、DLSS 或 FSR 超分辨率、画质档位、插帧、基础帧率上限、锐化、Reflex 和动态模糊。可用的插帧选项取决于显卡。 |
