@@ -175,7 +175,25 @@ internal static class RuntimeChecks
             Inside((DependencyObject)reopened.FindName("SensorButton"),(DependencyObject)reopened.FindName("LaunchTab")) &&
             Inside((DependencyObject)reopened.FindName("TextLanguage"),(DependencyObject)reopened.FindName("LaunchTab")),
             "graphics, advanced tracing and launch/monitoring controls belong to their intended tabs");
-        reopened.Close();app.Shutdown();
+        reopened.Close();
+        var olderGpuRoot = Path.Combine(home, "ui-community");
+        Directory.CreateDirectory(Path.Combine(olderGpuRoot, "bin"));
+        File.WriteAllText(Path.Combine(olderGpuRoot, "bin", "larp.exe"), "fixture");
+        File.WriteAllText(Path.Combine(olderGpuRoot, "BUILD.txt"), "LarpCity v1.3.0 - Windows NVIDIA (FULL)");
+        var olderPrefs = new Preferences {InstallRoot = olderGpuRoot, GameDir = game};
+        var olderCards = new[] { new GraphicsCard("GeForce RTX 2080 Ti", GpuPlatform.Nvidia, 11UL << 30) };
+        var communityWindow = new MainWindow(olderPrefs, service, false, home, olderCards);
+        var communityChoices = (ComboBox)communityWindow.FindName("FrameGen");
+        Check(communityChoices.Items.Cast<object>().Count(o => o.ToString()!.StartsWith("社区 DLSS-G")) == CommunityDlssg.Modes.Length &&
+            !Has(communityChoices,"NVIDIA DLSS 2×"), "Turing exposes separate community choices without claiming native FG");
+        communityChoices.SelectedItem = communityChoices.Items.Cast<object>().First(o => o.ToString() == "社区 DLSS-G 2×");
+        ((Button)communityWindow.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        communityWindow.Close();
+        var restored = new MainWindow(olderPrefs, service, false, home, olderCards);
+        Check(((ComboBox)restored.FindName("FrameGen")).SelectedItem?.ToString() == "社区 DLSS-G 2×",
+            "the RTX 2080 Ti graphics menu saves and restores the community provider");
+        restored.Close();
+        app.Shutdown();
     }
     static bool Inside(DependencyObject element, DependencyObject ancestor)
     {
@@ -347,6 +365,57 @@ internal static class RuntimeChecks
         StoryTrainer.SetEnabled(root, false);
     }
 
+    static void CommunityFrameChecks(string root, string game)
+    {
+        var before = Picture.Load(root);
+        var picture = before with { Upscaler = "dlss", Generator = CommunityDlssg.Provider, FrameGeneration = "2x" };
+        var settings = Path.Combine(root, LocalFiles.Picture);
+        ProcessStartInfo Start(string card = "RTX 2080 Ti") => Game.Engine(root, game, "series-s", "mnk", card);
+        const string variable = "LARP_MFG_UNLOCKER_DLL";
+        string folder = CommunityDlssg.Folder(root);
+        var stock = Path.Combine(root, "bin", "dlss", "nvngx_dlssg.dll");
+        var stockDigest = LocalFiles.Hash(stock);
+        Check(CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched \u001b[3mon\u001b[0m=true times=2 code=0")?.Contains("已接受社区插帧 2×") == true &&
+            CommunityDlssg.RuntimeNotice("Streamline: slDLSSGSetOptions stepped down generated frames requested_times=6 fallback_times=3 code=0")?.Contains("降至 3×") == true &&
+            CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched on=true times=6 code=2") == null &&
+            CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation is not supported here")?.Contains("未能启用") == true,
+            "runtime diagnostics distinguish accepted, reduced, failed and unsupported modes");
+        Check(Hardware.SupportsCommunityDlssFg("RTX 3060Ti") && Hardware.SupportsCommunityDlssFg("GeForce RTX 3050 Laptop GPU") &&
+            !Hardware.SupportsCommunityDlssFg("NVIDIA RTX 2000 Ada") && !Hardware.SupportsCommunityDlssFg("RTX 4070") &&
+            !Hardware.SupportsCommunityDlssFg("GTX 1660"), "community hardware selection includes consumer Turing/Ampere");
+        Check(!Start().Environment.ContainsKey(variable) && !Directory.Exists(folder), "existing installations do not activate or deploy the community provider");
+        foreach (var mode in CommunityDlssg.Modes)
+        {
+            (picture with {FrameGeneration = mode}).Store(root);
+            var start = Start();
+            CommunityDlssg.PrepareForLaunch(root, start);
+            Check(Picture.Load(root) == (picture with {FrameGeneration = mode}) &&
+                IniFile.Read(settings,"picture")["frame_generator"] == "dlss" &&
+                start.Environment["LARP_FG_BACKEND"] == "streamline" && start.Environment[variable] == Path.Combine(folder, "winmm.dll") &&
+                start.Environment["LARP_STREAMLINE_DIR"] == Path.Combine(folder, "streamline") && !start.Environment.ContainsKey("LARP_STREAMLINE_VERIFY") &&
+                IniFile.Read(Path.Combine(folder,"dlssg_sm86.ini"),"FrameGeneration")["MaxGeneratedFrames"] == (mode[0]-'1').ToString(),
+                $"community {mode} survives reopen and configures matching generated-frame count using verified Streamline");
+        }
+        var backend = Path.Combine(folder, "dlssg_sm86", "backend", "sm86_backend.dll");
+        var expected = LocalFiles.Hash(backend);
+        File.WriteAllText(backend, "damaged");
+        CommunityDlssg.PrepareForLaunch(root, Start("RTX 3070 Ti"));
+        Check(LocalFiles.Hash(backend) == expected && LocalFiles.Hash(stock) == stockDigest &&
+            !File.Exists(Path.Combine(root, "bin", "winmm.dll")), "offline repair is confined to the manager's private plugin folder");
+        try { Start("RTX 4080"); throw new Exception("Unexpected community launch on Ada"); } catch (IOException) { }
+        try { (picture with { Generator = "fsr" }).Store(root,saveLanguage:()=>throw new IOException("test")); }
+        catch (IOException) { }
+        Check(Picture.Load(root).Generator == CommunityDlssg.Provider && Start().Environment.ContainsKey(variable),
+            "a failed settings transaction restores both native and manager provider settings");
+        foreach (var (mode, generator) in new[] { ("off", CommunityDlssg.Provider), ("2x", "fsr"), ("default", CommunityDlssg.Provider), ("2x", "dlss") })
+        {
+            (picture with {FrameGeneration = mode, Generator = generator}).Store(root);
+            Check(!Start().Environment.ContainsKey(variable) && !Start().Environment.ContainsKey("LARP_STREAMLINE_DIR"),
+                $"switching to {mode}/{generator} leaves the community runtime inactive");
+        }
+        before.Store(root);
+    }
+
     internal static void Run(string home)
     {
         foreach (var (w, h, hudW, hudH, margin) in new[] {
@@ -411,6 +480,7 @@ internal static class RuntimeChecks
         Check(installer.RollbackVersion()==amd.BuildTag && LocalFiles.VersionAt(root)==nv.BuildTag &&
             !File.Exists(Path.Combine(root,"cache","before.txt")) && LocalFiles.Hash(engine)=="486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c","switch to original NVIDIA runtime with separate shader cache");
         Check(Game.Engine(root,game,"series-s","mnk","NVIDIA GeForce RTX 2080 Ti").Environment["LARP_DLSS_PRESET"]=="K","existing RTX 20 settings retained");
+        CommunityFrameChecks(root, game);
         var picture=Picture.Load(root);
         foreach(var invalid in new[]{"0","-1","59","60.5","061","1001","uncap","100\n120"})
             Check(!FrameRates.Valid(invalid),"reject unsupported frame rate "+invalid.Replace("\n","/"));

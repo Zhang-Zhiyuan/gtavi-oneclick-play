@@ -8,6 +8,7 @@ public static class Hardware
 {
     public static bool SupportsDlss(string gpu) => Regex.IsMatch(gpu, @"\bRTX(?=\b|\d)", RegexOptions.IgnoreCase);
     public static bool SupportsDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*[45]0[5-9]0(?=\b|TI|SUPER)", RegexOptions.IgnoreCase);
+    public static bool SupportsCommunityDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:20[5-8]0|30[5-9]0)(?=\b|TI|SUPER)", RegexOptions.IgnoreCase);
     public static bool PrefersPresetK(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:20|30)\d{2}", RegexOptions.IgnoreCase);
 }
 
@@ -54,6 +55,7 @@ public static class Game
         env["LARP_DS_TRIGGERS"] = "1";
         env["LARP_PROMPTS"] = "auto";
         env["LARP_TRAINER"] = "1";
+        CommunityDlssg.ConfigureLaunch(root, gpu, start);
         StoryTrainer.ConfigureLaunch(root, start);
         if (input == "mnk")
         {
@@ -116,6 +118,7 @@ public static class Game
                 var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
                 var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], gpu, monitorMode);
                 if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
+                CommunityDlssg.PrepareForLaunch(root, start);
                 StoryTrainer.PrepareForLaunch(root, start);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
@@ -132,12 +135,19 @@ public static class Game
             {
                 writer.WriteLine($"{DateTime.Now:O}  {LocalFiles.VersionAt(root)}  {args[3]}  {args[4]}  PID {engine.Id}");
                 writer.WriteLine($"基础帧率目标 {engine.StartInfo.Environment["LARP_FRAME_RATE"]} FPS · {engine.StartInfo.FileName}");
+                bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
+                if (community)
+                    writer.WriteLine($"已选择社区 DLSS-G {CommunityDlssg.Version} · NVIDIA Streamline 2.14.16");
                 var gate = new object();
                 void WriteLine(string line) { lock (gate) writer.WriteLine(line); }
                 WriteLine($"性能监控 {monitorMode} · LARP_PERF_OVERLAY={PerformanceMode.NativePanel(monitorMode)}");
                 async Task Pump(StreamReader stream)
                 {
-                    while (await stream.ReadLineAsync().ConfigureAwait(false) is string line) WriteLine(line);
+                    while (await stream.ReadLineAsync().ConfigureAwait(false) is string line)
+                    {
+                        WriteLine(line);
+                        if (community && CommunityDlssg.RuntimeNotice(line) is string notice) WriteLine(notice);
+                    }
                 }
                 var output = Pump(engine.StandardOutput);
                 var errors = Pump(engine.StandardError);

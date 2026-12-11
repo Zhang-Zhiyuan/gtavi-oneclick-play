@@ -1,6 +1,16 @@
 param([string]$SourceDirectory, [string]$Destination = (Join-Path $PSScriptRoot '../artifacts/bundles'))
 $ErrorActionPreference = 'Stop'
 [IO.Directory]::CreateDirectory($Destination) | Out-Null
+$community = [xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'community-dlssg.props'))
+$partFolder = Join-Path $Destination 'community-dlssg'
+function Test-Part($part) {
+    $path = Join-Path $partFolder $part.Include
+    [IO.File]::Exists($path) -and (Get-FileHash -LiteralPath $path).Hash -eq $part.Expected
+}
+$neededArchives = @($community.Project.ItemGroup.CommunityArchive | Where-Object {
+    $source = $_.Include
+    $community.Project.ItemGroup.CommunityPart | Where-Object { $_.Archive -eq $source -and !(Test-Part $_) } | Select-Object -First 1
+})
 $pins = @(
     foreach ($item in (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'stable.json') | ConvertFrom-Json)) {
         [PSCustomObject]@{ Asset=$item.Asset; Sha256=$item.Sha256; Bytes=$item.Bytes; Url="https://github.com/larpcity/larp/releases/download/$($item.Tag)/$($item.Asset)" }
@@ -10,6 +20,7 @@ $pins = @(
         $digest = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "keycaps-$vendor.sha256")).Trim()
         [PSCustomObject]@{ Asset=$asset; Sha256=$digest; Bytes=$null; Url="https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.7.0/$asset" }
     }
+    $neededArchives
 )
 foreach ($item in $pins) {
     $target = Join-Path $Destination $item.Asset
@@ -27,4 +38,23 @@ foreach ($item in $pins) {
         }
         Move-Item -LiteralPath $part -Destination $target -Force
     } finally { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } }
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+foreach ($source in $neededArchives) {
+    $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $Destination $source.Asset))
+    try {
+        foreach ($part in $community.Project.ItemGroup.CommunityPart | Where-Object { $_.Archive -eq $source.Include }) {
+            if (Test-Part $part) { continue }
+            $target = Join-Path $partFolder $part.Include
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+            $temp = $target + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+            try {
+                $entry = $zip.GetEntry($part.Member)
+                if (!$entry) { throw "Missing community DLSS-G archive member: $($part.Member)" }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $temp)
+                if ((Get-FileHash -LiteralPath $temp).Hash -ne $part.Expected) { throw "Incorrect component: $($part.Member)" }
+                Move-Item -LiteralPath $temp -Destination $target -Force
+            } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+        }
+    } finally { $zip.Dispose() }
 }

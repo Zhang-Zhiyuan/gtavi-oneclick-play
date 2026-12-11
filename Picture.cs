@@ -11,7 +11,11 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
     {
         bool amd=platform==GpuPlatform.Amd;
         bool noDlss=amd || (card!=null && !Hardware.SupportsDlss(card.Name));
-        bool replaceFg=Generator=="dlss" && (amd || (card!=null && !Hardware.SupportsDlssFg(card.Name)));
+        bool replaceFg=Generator switch {
+            CommunityDlssg.Provider => amd || card == null || !Hardware.SupportsCommunityDlssFg(card.Name),
+            "dlss" => amd || (card!=null && !Hardware.SupportsDlssFg(card.Name)),
+            _ => false
+        };
         return this with {
             Upscaler=Upscaler=="dlss" && noDlss ? "fsr" : Upscaler,
             Generator=replaceFg ? "fsr" : Generator,
@@ -29,13 +33,19 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         if(!File.Exists(path)) return Recommended with { Fps=fps, StreamBudget=budget };
         var values=IniFile.Read(path,"picture");
         string Get(string key) => values.GetValueOrDefault(key,"default");
-        return new(Get("resolution"),Get("upscaler"),Get("upscaler_mode"),Get("frame_generation"),
-            Get("frame_generator"),Get("upscaler_sharpening"),Get("reflex"),Get("motion_blur"),fps,budget);
+        string mode = Get("frame_generation"), generator = Get("frame_generator");
+        if (generator == "dlss" && mode is not ("off" or "default") && CommunityDlssg.Selected(root))
+            generator = CommunityDlssg.Provider;
+        return new(Get("resolution"),Get("upscaler"),Get("upscaler_mode"),mode,
+            generator,Get("upscaler_sharpening"),Get("reflex"),Get("motion_blur"),fps,budget);
     }
     internal static bool ValidStreamBudget(string value) => value=="default" ||
         (int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int mb) && mb is >= 1 and <= 1048576 && value[0]!='0');
     public void Validate()
     {
+        if (Generator == CommunityDlssg.Provider && FrameGeneration is not ("off" or "default") &&
+            (!CommunityDlssg.Modes.Contains(FrameGeneration) || Upscaler is not ("dlss" or "fsr")))
+            throw new InvalidOperationException("社区 DLSS 插帧需要选择有效倍率，并启用 DLSS 或 FSR 超分。");
         if (FrameGeneration is not ("off" or "default") && Upscaler=="off")
             throw new InvalidOperationException("插帧需要启用 DLSS 或 FSR 超分。");
         if(!FrameRates.Valid(Fps)) throw new InvalidOperationException("基础帧率可选 30、40、60，或输入 61 到 1000 的整数。");
@@ -52,7 +62,7 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         var pictureValues = new Dictionary<string, string>
         {
             ["resolution"]=Resolution,["upscaler"]=Upscaler,["upscaler_mode"]=Quality,
-            ["frame_generation"]=FrameGeneration,["frame_generator"]=Generator,["upscaler_sharpening"]=Sharpening,
+            ["frame_generation"]=FrameGeneration,["frame_generator"]=Generator == CommunityDlssg.Provider ? "dlss" : Generator,["upscaler_sharpening"]=Sharpening,
             ["reflex"]=Reflex,["motion_blur"]=Blur
         };
         var experimental = new Dictionary<string, string>();
@@ -74,10 +84,14 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         string? nextOptions = IniFile.Render(options, ("", new() { ["frame_rate"] = high ? "60" : Fps, ["stream_budget"] = StreamBudget }));
         string? nextRate = high || File.Exists(managerRate)
             ? IniFile.Render(managerRate, ("", new() { ["frame_rate"] = high ? Fps : "default" })) : null;
+        bool community = Generator == CommunityDlssg.Provider && CommunityDlssg.Modes.Contains(FrameGeneration);
+        var providerPath = CommunityDlssg.Preference(root);
+        string? nextProvider = community || File.Exists(providerPath)
+            ? IniFile.Render(providerPath, ("", new() { ["provider"] = community ? CommunityDlssg.Provider : "default" })) : null;
         var written = new Stack<(string Path, byte[]? Previous)>();
         try
         {
-            foreach (var (path, next) in new[] { (options, nextOptions), (managerRate, nextRate), (settings, nextPicture) })
+            foreach (var (path, next) in new[] { (options, nextOptions), (managerRate, nextRate), (providerPath, nextProvider), (settings, nextPicture) })
             {
                 if (next == null) continue;
                 byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;

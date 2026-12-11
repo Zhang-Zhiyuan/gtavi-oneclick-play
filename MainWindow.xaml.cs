@@ -221,12 +221,19 @@ public partial class MainWindow : Window
     void ShowPicture(Picture p)
     {
         p=p.ForPlatform(TargetPlatform,TargetCard);
+        bool communityAvailable = TargetCard is { Platform: GpuPlatform.Nvidia } nvidia &&
+            Hardware.SupportsCommunityDlssFg(nvidia.Name) && (currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
+        if (p.Generator == CommunityDlssg.Provider && !communityAvailable)
+            p = p with { Generator = "fsr", FrameGeneration = p.FrameGeneration is "default" or "off" ? p.FrameGeneration : "2x" };
         Upscaler.Items.Clear();FrameGen.Items.Clear();
         if(TargetPlatform==GpuPlatform.Nvidia && (TargetCard==null || Hardware.SupportsDlss(TargetCard.Name))) Set(Upscaler,("dlss","NVIDIA DLSS"));
         Set(Upscaler,("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
         Set(FrameGen,("off","关闭"),("2x|fsr","FSR 2×"),("default","游戏默认"));
         if(TargetCard is {Platform:GpuPlatform.Nvidia} card && Hardware.SupportsDlssFg(card.Name))
             Set(FrameGen,("2x|dlss","NVIDIA DLSS 2×"));
+        if (communityAvailable)
+            foreach (string mode in CommunityDlssg.Modes)
+                Set(FrameGen, (mode + "|" + CommunityDlssg.Provider, $"社区 DLSS-G {mode[0]}×" + (mode == "2x" ? "" : "（实验）")));
         Reflex.IsEnabled=TargetPlatform==GpuPlatform.Nvidia;
         loadedPicture=p;
         Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
@@ -239,8 +246,9 @@ public partial class MainWindow : Window
     Picture ReadPicture(bool validate=true)
     {
         var fg=Value(FrameGen).Split('|',2);
+        var generator = fg.Length == 2 ? fg[1] : loadedPicture.Generator == CommunityDlssg.Provider ? "fsr" : loadedPicture.Generator;
         var pic=new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
-            fg.Length==2?fg[1]:loadedPicture.Generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim(),Value(StreamBudget)).ForPlatform(TargetPlatform,TargetCard);
+            generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim(),Value(StreamBudget)).ForPlatform(TargetPlatform,TargetCard);
         if(validate)pic.Validate();return pic;
     }
     void UpdateRenderNote()
@@ -257,6 +265,8 @@ public partial class MainWindow : Window
             _ => "超分画质使用游戏默认值。"
         } : "分辨率会在下一次启动游戏时生效。";
         if(Value(FrameGen)=="2x|fsr")message+=" FSR 2× 每两帧之间生成一帧。";
+        if (Value(FrameGen).EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal))
+            message += " 社区 DLSS-G 需要 R580 或更新驱动，以及 Windows 硬件加速 GPU 计划。键鼠可先试 2×。高倍率取决于驱动与游戏，按 F9 查看基础与显示帧率。";
         RenderNote.Text=message;
     }
 

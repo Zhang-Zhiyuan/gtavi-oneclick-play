@@ -33,6 +33,12 @@
 
 已有安装打开时读取当前设置。选档或点击「套用本机推荐」会填入可编辑的画面选项，保留已有基础帧率上限，点击「保存设置」或「保存并启动游戏」后写入。手调画质后会显示「自定义」。全新安装会预选本机推荐，轻量档首次以 30 FPS 起步，其余档为 60 FPS。
 
+### RTX 20 / 30 系社区 DLSS 帧生成（启动器 1.10.0 起）
+
+在「画面设置 → 插帧」选择「社区 DLSS-G 2×」，再点「保存并启动游戏」。需要 Windows 硬件加速 GPU 计划、NVIDIA R580 或更新驱动、支持 Streamline 的 NVIDIA 版 LARP，以及已启用的 DLSS 或 FSR 超分。完整启动器内置 DLSSG for SM86 0.4.3-bugfix2 和 NVIDIA Streamline 2.14.16，首次启用可离线部署。选择「关闭」或「FSR 2×」后，社区组件在下次启动时停用。[社区组件](https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2) · [NVIDIA Streamline](https://github.com/NVIDIAGameWorks/Streamline/releases/tag/v2.14.16) · [LARP 接入说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md#6-mfg-unlocker-and-streamline-dlss-frame-generation)
+
+2× 在相邻基础帧之间生成一帧。RTX 2080 Ti 在一次 1080p 剧情实测中，基础帧率约 19.5 FPS，显示帧率约 38.9 FPS，DLSS 超分同步工作。3× 至 6× 在菜单中标记为实验选项。实际倍率和帧率随驱动、设置和场景变化。F9 可查看 LARP 帧率统计。运行日志会记录 Streamline 接受的倍率、降低倍率或初始化失败的情况。
+
 | 设置 | 可调整的内容 |
 | --- | --- |
 | 画面 | 输出分辨率、DLSS 或 FSR 超分辨率、画质档位、插帧、基础帧率上限、锐化、Reflex 和动态模糊。可用的插帧选项取决于显卡。 |
@@ -109,7 +115,7 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 ## 从源码构建
 
-在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 准备两份官方 ZIP 及对应的键鼠运行组件并构建。可给脚本传入 `-SourceDirectory` 指定含这四个文件的本地目录，离线完成这一步。
+在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 准备两份 LARP 官方 ZIP、两份键鼠运行组件、DLSSG for SM86 与 Streamline 的固定版本发布包。脚本校验原始包和内置的每个插帧文件。可用 `-SourceDirectory` 指定含这六个文件的本地目录以离线构建。[插帧组件清单与 SHA-256](bundles/community-dlssg.props)
 
 ```powershell
 .\bundles\Prepare.ps1
@@ -119,10 +125,12 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 生成的单文件程序位于 `artifacts\publish\GTAVI 一键玩.exe`。
 
 运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
-准备好四个组件后，追加 `-- --runtimes` 可测试离线部署、平台切换、键鼠组件、帧率设置和还原。
+准备好上述组件后，追加 `-- --runtimes` 可测试离线部署、平台切换、键鼠组件、社区插帧、帧率设置和还原。
 
 ## 许可证
 
 启动器源码采用 MIT 许可证。内置的 LarpCity 完整 ZIP 保留上游文件和许可，LARP 源码采用 GPL-3.0-or-later。发布附件包含两个构建对应的源码归档、许可和 .NET 第三方声明。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [NVIDIA 构建源码](https://github.com/larpcity/larp/tree/f2d29fea48a920b608c2e750d25ebfe06e0288c2) · [AMD 构建源码](https://github.com/larpcity/larp/tree/5abf5e339654a07935ed4b27d3a696c1d3f61f0c)
 
 附带的两份键鼠运行程序以各自平台的 v1.3.0 源码构建，采用 GPL-3.0-or-later。两版均应用键帽补丁，NVIDIA 版还应用帧时钟补丁。发布附件提供对应源码和补丁，构建流程固定上游提交并运行键帽与输入测试。[键帽补丁](bundles/keyboard-prompts.patch) · [帧时钟补丁](bundles/high-fps.patch) · [Windows 构建步骤](.github/workflows/high-fps.yml)
+
+社区 DLSS-G 组件包含 sdli1995 的适配程序、来自 NVIDIA 计算内核的二进制资源，以及 NVIDIA 的运行库和 Streamline 插件。各部分沿用上游许可。启用后，组件原始声明随文件部署在 LARP 安装目录的 `.larp-manager/dlssg` 下。[社区组件第三方声明](https://github.com/sdli1995/dlssg_for_sm86/blob/0.4.3-bugfix2/THIRD_PARTY_NOTICES.txt) · [Streamline 许可](https://github.com/NVIDIAGameWorks/Streamline/blob/v2.14.16/license.txt)

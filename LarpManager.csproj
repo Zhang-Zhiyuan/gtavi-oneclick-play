@@ -10,9 +10,10 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LARP 部署与设置</Description>
-    <Version>1.9.0</Version>
+    <Version>1.10.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildProjectDirectory)/artifacts/bundles</BundleDirectory>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>manager.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -22,10 +23,13 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <Import Project="bundles/community-dlssg.props" />
   <ItemGroup>
     <Compile Remove="tests/**/*.cs;bundles/**/*.cs" />
     <ProjectReference Include="bundles/LarpRuntimeBundles.csproj" />
+    <ProjectReference Include="bundles/dlssg/CommunityDlssgBundle.csproj" />
     <EmbeddedResource Include="bundles/stable.json" LogicalName="LarpManager.stable.json" />
+    <EmbeddedResource Include="bundles/community-dlssg.props" LogicalName="LarpManager.community-dlssg.xml" />
     <EmbeddedResource Include="$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe" Condition="Exists('$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe')" LogicalName="LarpManager.keycaps-nvidia.exe" />
     <EmbeddedResource Include="$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe" Condition="Exists('$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe')" LogicalName="LarpManager.keycaps-amd.exe" />
     <EmbeddedResource Include="bundles/keycaps-*.sha256" LogicalName="LarpManager.%(Filename)%(Extension)" />
@@ -42,6 +46,7 @@
     <ReadLinesFromFile File="bundles/keycaps-amd.sha256"><Output TaskParameter="Lines" PropertyName="AmdKeysHash"/></ReadLinesFromFile>
     <ReadLinesFromFile File="trainer/OneClickQuickTools.sha256"><Output TaskParameter="Lines" PropertyName="QuickToolsHash"/></ReadLinesFromFile>
     <ItemGroup>
+      <_Pin Include="@(CommunityPart->'$(BundleDirectory)/community-dlssg/%(Identity)')" />
       <_Pin Include="$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe" Expected="$(NvidiaKeysHash)" />
       <_Pin Include="$(BundleDirectory)/larp-keycaps-v1.3.0-amd.exe" Expected="$(AmdKeysHash)" />
       <_Pin Include="$(MSBuildProjectDirectory)/trainer/OneClickQuickTools.asi" Expected="$(QuickToolsHash)" />

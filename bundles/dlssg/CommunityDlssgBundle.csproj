@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildThisFileDirectory)../../artifacts/bundles</BundleDirectory>
+  </PropertyGroup>
+  <Import Project="../community-dlssg.props" />
+  <ItemGroup Condition="Exists('$(BundleDirectory)/community-dlssg/winmm.dll')">
+    <EmbeddedResource Include="@(CommunityPart->'$(BundleDirectory)/community-dlssg/%(Identity)')" LogicalName="dlssg-%(Expected)" />
+  </ItemGroup>
+</Project>

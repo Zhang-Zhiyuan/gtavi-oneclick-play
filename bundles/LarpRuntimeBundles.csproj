@@ -2,10 +2,14 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildThisFileDirectory)../artifacts/bundles</BundleDirectory>
     <IncludeBundles Condition="Exists('$(BundleDirectory)/larp-v1.3.0-windows-FULL.zip') and Exists('$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip')">true</IncludeBundles>
     <DefineConstants Condition="'$(IncludeBundles)' == 'true'">$(DefineConstants);LARP_OFFLINE</DefineConstants>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Content.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(IncludeBundles)' == 'true'">
     <EmbeddedResource Include="$(BundleDirectory)/larp-v1.3.0-windows-FULL.zip" LogicalName="larp-v1.3.0-windows-FULL.zip" />
     <EmbeddedResource Include="$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip" LogicalName="larp-v1.3.0-amd-windows-amd-FULL.zip" />

@@ -1,0 +1,22 @@
+<Project>
+  <ItemGroup>
+    <CommunityArchive Include="sm86" Asset="dlssg-release-0.4.3-bugfix2-x64.zip" Bytes="145644848" Sha256="032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860" Url="https://github.com/sdli1995/dlssg_for_sm86/releases/download/0.4.3-bugfix2/dlssg-release-0.4.3-bugfix2-x64.zip" />
+    <CommunityArchive Include="streamline" Asset="streamline-sdk-v2.14.16.zip" Bytes="276016170" Sha256="32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b" Url="https://github.com/NVIDIAGameWorks/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip" />
+    <CommunityPart Include="winmm.dll" Archive="sm86" Member="alternatives/winmm.dll" Expected="9cf203b93f44aa7284754da158478a936159108649a12dadacac5d5253d6633a" />
+    <CommunityPart Include="dlssg_sm86/backend/sm86_backend.dll" Archive="sm86" Member="dlssg_sm86/backend/sm86_backend.dll" Expected="2e73ff16db16cf75bd9aecfdbe918520c112db4595572602bab0be311e472fdb" />
+    <CommunityPart Include="dlssg_sm86/kernels/fg_kernels.dll" Archive="sm86" Member="dlssg_sm86/kernels/fg_kernels.dll" Expected="1b98a185873edefbfac0fbc2874b1da85289b84c963d340f87c7cc5e7eaff7b3" />
+    <CommunityPart Include="dlssg_sm86/runtime/nvngx_dlssg.dll" Archive="sm86" Member="dlssg_sm86/runtime/nvngx_dlssg.dll" Expected="cadee1aa6db3907babdc3285da2aebc4553d92b89c38ba3eae8abd8bba1bea72" />
+    <CommunityPart Include="LICENSE.md" Archive="sm86" Member="LICENSE.md" Expected="7537220f50c6430d953eda8bff01f0817014e604cb3607f3b62c786d070d8570" />
+    <CommunityPart Include="THIRD_PARTY_NOTICES.txt" Archive="sm86" Member="THIRD_PARTY_NOTICES.txt" Expected="4963071aad4988b4b2323a35eb36ae0fbb23faba3d50be03cf0d85313f5206b9" />
+    <CommunityPart Include="streamline/sl.interposer.dll" Archive="streamline" Member="bin/x64/sl.interposer.dll" Expected="b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf" />
+    <CommunityPart Include="streamline/sl.common.dll" Archive="streamline" Member="bin/x64/sl.common.dll" Expected="38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75" />
+    <CommunityPart Include="streamline/sl.dlss_g.dll" Archive="streamline" Member="bin/x64/sl.dlss_g.dll" Expected="3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f" />
+    <CommunityPart Include="streamline/sl.reflex.dll" Archive="streamline" Member="bin/x64/sl.reflex.dll" Expected="443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122" />
+    <CommunityPart Include="streamline/sl.pcl.dll" Archive="streamline" Member="bin/x64/sl.pcl.dll" Expected="5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770" />
+    <CommunityPart Include="streamline/nvngx_dlssg.dll" Archive="streamline" Member="bin/x64/nvngx_dlssg.dll" Expected="8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7" />
+    <CommunityPart Include="streamline/license.txt" Archive="streamline" Member="license.txt" Expected="7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d" />
+    <CommunityPart Include="streamline/3rd-party-licenses.md" Archive="streamline" Member="3rd-party-licenses.md" Expected="cb251639994465f31d2178c16acedf1ff4f9cef1c370a09782ed36d4c86c1dca" />
+    <CommunityPart Include="streamline/nvngx_dlss.license.txt" Archive="streamline" Member="bin/x64/nvngx_dlss.license.txt" Expected="3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294" />
+    <CommunityPart Include="streamline/reflex.license.txt" Archive="streamline" Member="bin/x64/reflex.license.txt" Expected="ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe" />
+  </ItemGroup>
+</Project>
