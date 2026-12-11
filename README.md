@@ -37,7 +37,7 @@
 
 在「画面设置 → 插帧」选择「社区 DLSS-G 2×」，再点「保存并启动游戏」。需要 Windows 硬件加速 GPU 计划、NVIDIA R580 或更新驱动、支持 Streamline 的 NVIDIA 版 LARP，以及已启用的 DLSS 或 FSR 超分。完整启动器内置 DLSSG for SM86 0.4.3-bugfix2 和 NVIDIA Streamline 2.14.16，首次启用可离线部署。选择「关闭」或「FSR 2×」后，社区组件在下次启动时停用。[社区组件](https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2) · [NVIDIA Streamline](https://github.com/NVIDIAGameWorks/Streamline/releases/tag/v2.14.16) · [LARP 接入说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md#6-mfg-unlocker-and-streamline-dlss-frame-generation)
 
-2× 在相邻基础帧之间生成一帧。RTX 2080 Ti 在一次 1080p 剧情实测中，基础帧率约 19.5 FPS，显示帧率约 38.9 FPS，DLSS 超分同步工作。3× 至 6× 在菜单中标记为实验选项。实际倍率和帧率随驱动、设置和场景变化。F9 可查看 LARP 帧率统计。运行日志会记录 Streamline 接受的倍率、降低倍率或初始化失败的情况。
+2× 在相邻基础帧之间生成一帧。RTX 2080 Ti 在一次 1080p 剧情实测中，基础帧率约 19.5 FPS，显示帧率约 38.9 FPS，DLSS 超分同步工作。3× 至 6× 已验证运行库接受请求，实际送屏倍率仍待实测，在菜单中标记为实验选项。LARP 在使用 Streamline 插帧时会启用 Reflex。按 F9 可查看基础和显示帧率，运行日志会记录接受或拒绝的倍率、回退、显存警告和初始化失败。[LARP 帧生成实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/slfg.rs) · [LARP Reflex 实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/reflex.rs)
 
 | 设置 | 可调整的内容 |
 | --- | --- |

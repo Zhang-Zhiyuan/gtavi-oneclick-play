@@ -266,7 +266,7 @@ public partial class MainWindow : Window
         } : "分辨率会在下一次启动游戏时生效。";
         if(Value(FrameGen)=="2x|fsr")message+=" FSR 2× 每两帧之间生成一帧。";
         if (Value(FrameGen).EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal))
-            message += " 社区 DLSS-G 需要 R580 或更新驱动，以及 Windows 硬件加速 GPU 计划。键鼠可先试 2×。高倍率取决于驱动与游戏，按 F9 查看基础与显示帧率。";
+            message += " 社区 DLSS-G 需要 R580 或更新驱动和 Windows 硬件加速 GPU 计划。运行插帧时 LARP 会启用 Reflex。键鼠可先试 2×，按 F9 查看基础与显示帧率。";
         RenderNote.Text=message;
     }
 

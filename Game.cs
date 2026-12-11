@@ -139,14 +139,19 @@ public static class Game
                 if (community)
                     writer.WriteLine($"已选择社区 DLSS-G {CommunityDlssg.Version} · NVIDIA Streamline 2.14.16");
                 var gate = new object();
+                var reportedNotices = new HashSet<string>(StringComparer.Ordinal);
                 void WriteLine(string line) { lock (gate) writer.WriteLine(line); }
                 WriteLine($"性能监控 {monitorMode} · LARP_PERF_OVERLAY={PerformanceMode.NativePanel(monitorMode)}");
                 async Task Pump(StreamReader stream)
                 {
                     while (await stream.ReadLineAsync().ConfigureAwait(false) is string line)
                     {
-                        WriteLine(line);
-                        if (community && CommunityDlssg.RuntimeNotice(line) is string notice) WriteLine(notice);
+                        string? notice = community ? CommunityDlssg.RuntimeNotice(line) : null;
+                        lock (gate)
+                        {
+                            writer.WriteLine(line);
+                            if (notice != null && reportedNotices.Add(notice)) writer.WriteLine(notice);
+                        }
                     }
                 }
                 var output = Pump(engine.StandardOutput);

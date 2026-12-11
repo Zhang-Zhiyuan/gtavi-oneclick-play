@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -20,16 +22,23 @@ internal static class CommunityDlssg
     {
         if (!line.Contains("Streamline", StringComparison.Ordinal)) return null;
         if (line.Contains("is not supported here") || line.Contains("larp's own present stays") ||
-            line.Contains("DLSS Frame Generation stays off") || line.Contains("swap chain could not be made through the proxy"))
+            line.Contains("frame generation through it stays off") || line.Contains("DLSS Frame Generation stays off") ||
+            line.Contains("swap chain could not be made through the proxy"))
             return "社区插帧未能启用。可检查驱动和 Windows 硬件加速 GPU 计划，或在画面设置中选择 FSR 2×。";
         bool lowered = line.Contains("stepped down generated frames");
         if (!lowered && !line.Contains("DLSS Frame Generation switched")) return null;
         string plain = Regex.Replace(line, @"\x1B\[[0-9;]*m", "");
-        if (!Regex.IsMatch(plain, @"\bcode=0\b") || (!lowered && !plain.Contains("on=true"))) return null;
+        if (!lowered && !Regex.IsMatch(plain, @"\bon=true\b")) return null;
         var mode = Regex.Match(plain, lowered ? @"\bfallback_times=([2-6])\b" : @"\btimes=([2-6])\b");
-        if (!mode.Success) return null;
-        return (lowered ? "Streamline 已将社区插帧降至 " : "Streamline 已接受社区插帧 ") +
-            mode.Groups[1].Value + "×。实际显示帧率可在 F9 面板查看。";
+        var result = Regex.Match(plain, @"\bcode=(-?[0-9]+)\b");
+        if (!mode.Success || !result.Success) return null;
+        string multiplier = mode.Groups[1].Value + "×";
+        string code = result.Groups[1].Value;
+        // LARP accepts sl::Result::eWarnOutOfVRAM (39) as well as eOk.
+        if (code is not ("0" or "39"))
+            return $"Streamline 拒绝了社区插帧 {multiplier} 请求（返回码 {code}）。";
+        return (lowered ? "Streamline 已将社区插帧降至 " : "Streamline 已接受社区插帧 ") + multiplier +
+            (code == "39" ? "，驱动提示显存不足。" : "。") + "实际显示帧率可在 F9 面板查看。";
     }
 
     internal static void ConfigureLaunch(string root, string gpu, ProcessStartInfo start)
@@ -54,22 +63,41 @@ internal static class CommunityDlssg
             ",larp_gpu::slfg=info,larp_gpu::dlss=info";
     }
 
+    static void ClaimDirectory(string folder)
+    {
+        string receipt = Path.Combine(folder, "oneclick-package.txt");
+        LocalFiles.NoLinks(receipt);
+        if (File.Exists(receipt))
+        {
+            if (new FileInfo(receipt).Length != Version.Length || File.ReadAllText(receipt) != Version)
+                throw new IOException("社区插帧组件目录的版本标记与启动器不符。\n" + folder);
+            return;
+        }
+        var interrupted = new List<string>();
+        if (Directory.Exists(folder))
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(folder))
+            {
+                LocalFiles.NoLinks(entry);
+                // AtomicWrite can leave its receipt staging file behind if the process is killed.
+                var file = new FileInfo(entry);
+                if (!Regex.IsMatch(file.Name, @"^oneclick-package\.txt\.lm-[a-f0-9]{32}\.tmp\z") ||
+                    !file.Exists || file.Length > Version.Length ||
+                    !Encoding.ASCII.GetBytes(Version).AsSpan().StartsWith(File.ReadAllBytes(entry)))
+                    throw new IOException("社区插帧组件目录已被其他文件占用。请移开该目录后重试。\n" + folder);
+                interrupted.Add(entry);
+            }
+        }
+        LocalFiles.Text(receipt, Version);
+        foreach (string file in interrupted) File.Delete(file);
+    }
+
     // The worker holds the installation lock. No plugin is put on the default DLL search path.
     internal static void PrepareForLaunch(string root, ProcessStartInfo start)
     {
         if (!start.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL")) return;
         string folder = Folder(root);
-        string receipt = Path.Combine(folder, "oneclick-package.txt");
-        LocalFiles.NoLinks(receipt);
-        if (!File.Exists(receipt))
-        {
-            if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
-                throw new IOException("社区插帧组件目录已被其他文件占用。请移开该目录后重试。\n" + folder);
-            LocalFiles.Text(receipt, Version);
-        }
-        else if (File.ReadAllText(receipt) != Version)
-            throw new IOException("社区插帧组件目录的版本标记与启动器不符。\n" + folder);
-
+        ClaimDirectory(folder);
         using var manifest = typeof(CommunityDlssg).Assembly.GetManifestResourceStream("LarpManager.community-dlssg.xml")!;
         foreach (var part in XDocument.Load(manifest).Descendants("CommunityPart"))
         {
@@ -85,11 +113,22 @@ internal static class CommunityDlssg
         string mode = IniFile.Read(Path.Combine(root, LocalFiles.Picture), "picture")["frame_generation"];
         int generated = Array.IndexOf(Modes, mode) + 1;
         if (generated == 0) throw new IOException("社区 DLSS 插帧倍率无效。");
-        string config = $"[General]\nEnabled=1\n[FrameGeneration]\nEngine=DLSS\nMaxGeneratedFrames={generated}\n" +
-            "[DLSSG]\nOptimized=1\nMode=Quality\nPreset=A\n[SuperResolution]\nMode=Off\n[RayReconstruction]\nMode=Off\n" +
-            "[Runtime]\nMode=Bundled\n[Logging]\nLevel=1\n";
         string ini = Path.Combine(folder, "dlssg_sm86.ini");
         LocalFiles.NoLinks(ini);
-        if (!File.Exists(ini) || File.ReadAllText(ini) != config) LocalFiles.Text(ini, config);
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        Dictionary<string, string> Missing(string section, Dictionary<string, string> defaults)
+        {
+            foreach (string key in IniFile.Read(ini, section).Keys) defaults.Remove(key);
+            return defaults;
+        }
+        string? config = IniFile.Render(ini,
+            ("General", new(comparer) { ["Enabled"] = "1" }),
+            ("FrameGeneration", new(comparer) { ["Engine"] = "DLSS", ["MaxGeneratedFrames"] = generated.ToString(CultureInfo.InvariantCulture) }),
+            ("DLSSG", Missing("DLSSG", new(comparer) { ["Optimized"] = "1", ["Mode"] = "Quality", ["Preset"] = "A" })),
+            ("SuperResolution", new(comparer) { ["Mode"] = "Off" }),
+            ("RayReconstruction", new(comparer) { ["Mode"] = "Off" }),
+            ("Runtime", new(comparer) { ["Mode"] = "Bundled" }),
+            ("Logging", Missing("Logging", new(comparer) { ["Level"] = "1" })));
+        if (config != null) LocalFiles.Text(ini, config);
     }
 }

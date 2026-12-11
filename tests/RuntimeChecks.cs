@@ -377,13 +377,42 @@ internal static class RuntimeChecks
         var stockDigest = LocalFiles.Hash(stock);
         Check(CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched \u001b[3mon\u001b[0m=true times=2 code=0")?.Contains("已接受社区插帧 2×") == true &&
             CommunityDlssg.RuntimeNotice("Streamline: slDLSSGSetOptions stepped down generated frames requested_times=6 fallback_times=3 code=0")?.Contains("降至 3×") == true &&
-            CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched on=true times=6 code=2") == null &&
             CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation is not supported here")?.Contains("未能启用") == true,
-            "runtime diagnostics distinguish accepted, reduced, failed and unsupported modes");
+            "runtime diagnostics identify accepted, reduced and unsupported modes");
+        Check(CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched on=true times=6 code=39 result=\"warning: out of VRAM\"") is string warning &&
+            warning.Contains("已接受社区插帧 6×") && warning.Contains("显存") &&
+            CommunityDlssg.RuntimeNotice("Streamline: slDLSSGSetOptions stepped down generated frames requested_times=6 fallback_times=2 code=39")?.Contains("降至 2×") == true,
+            "Streamline accepts both primary and reduced multipliers with the VRAM warning");
+        Check(CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched on=true times=6 code=2")?.Contains("拒绝") == true &&
+            CommunityDlssg.RuntimeNotice("Streamline: slDLSSGSetOptions stepped down generated frames requested_times=6 fallback_times=3 code=2")?.Contains("拒绝") == true &&
+            CommunityDlssg.RuntimeNotice("Streamline: slSetD3DDevice failed: missing (2); frame generation through it stays off")?.Contains("未能启用") == true &&
+            CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched on=false times=1 code=0") == null &&
+            CommunityDlssg.RuntimeNotice("Streamline: DLSS Frame Generation switched on=true times=2") == null,
+            "a refused request, inactive device and incomplete message never report success");
         Check(Hardware.SupportsCommunityDlssFg("RTX 3060Ti") && Hardware.SupportsCommunityDlssFg("GeForce RTX 3050 Laptop GPU") &&
             !Hardware.SupportsCommunityDlssFg("NVIDIA RTX 2000 Ada") && !Hardware.SupportsCommunityDlssFg("RTX 4070") &&
             !Hardware.SupportsCommunityDlssFg("GTX 1660"), "community hardware selection includes consumer Turing/Ampere");
         Check(!Start().Environment.ContainsKey(variable) && !Directory.Exists(folder), "existing installations do not activate or deploy the community provider");
+        picture.Store(root);
+        Directory.CreateDirectory(folder);
+        string interrupted = Path.Combine(folder, $"oneclick-package.txt.lm-{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(interrupted, CommunityDlssg.Version[..2]);
+        string unrelated = Path.Combine(folder, "keep.txt");
+        File.WriteAllText(unrelated, "mine");
+        try { CommunityDlssg.PrepareForLaunch(root, Start()); throw new Exception("Claimed another plugin directory"); }
+        catch (IOException) { }
+        Check(File.ReadAllText(unrelated) == "mine" && File.Exists(interrupted) && !File.Exists(Path.Combine(folder, "oneclick-package.txt")),
+            "first deployment leaves a foreign directory and interrupted receipt intact");
+        File.Delete(unrelated);
+        File.WriteAllText(interrupted, "mine");
+        try { CommunityDlssg.PrepareForLaunch(root, Start()); throw new Exception("Removed an unrelated lookalike"); }
+        catch (IOException) { }
+        Check(File.ReadAllText(interrupted) == "mine" && !File.Exists(Path.Combine(folder, "oneclick-package.txt")),
+            "a matching temporary filename with foreign content is preserved");
+        File.WriteAllText(interrupted, CommunityDlssg.Version[..2]);
+        CommunityDlssg.PrepareForLaunch(root, Start());
+        Check(File.ReadAllText(Path.Combine(folder, "oneclick-package.txt")) == CommunityDlssg.Version && !File.Exists(interrupted),
+            "first deployment resumes from an interrupted receipt");
         foreach (var mode in CommunityDlssg.Modes)
         {
             (picture with {FrameGeneration = mode}).Store(root);
@@ -398,10 +427,29 @@ internal static class RuntimeChecks
         }
         var backend = Path.Combine(folder, "dlssg_sm86", "backend", "sm86_backend.dll");
         var expected = LocalFiles.Hash(backend);
+        var pluginConfig = Path.Combine(folder, "dlssg_sm86.ini");
+        File.WriteAllText(pluginConfig, "; local tuning\r\n[Logging]\r\nLevel = 0\r\n[DLSSG]\r\nPreset = B\r\n[Extra]\r\nUserOption = 7\r\n" +
+            "[FrameGeneration]\r\nEngine = FSR\r\nMaxGeneratedFrames = 4 ; multiplier\r\n[SuperResolution]\r\nMode = On\r\n");
         File.WriteAllText(backend, "damaged");
         CommunityDlssg.PrepareForLaunch(root, Start("RTX 3070 Ti"));
+        var configText = File.ReadAllText(pluginConfig);
+        Check(configText.Contains("; local tuning\r\n") && configText.Contains("5 ; multiplier") &&
+            IniFile.Read(pluginConfig, "FrameGeneration")["Engine"] == "DLSS" && IniFile.Read(pluginConfig, "SuperResolution")["Mode"] == "Off" &&
+            IniFile.Read(pluginConfig, "General")["Enabled"] == "1" && IniFile.Read(pluginConfig, "DLSSG")["Optimized"] == "1" &&
+            IniFile.Read(pluginConfig, "DLSSG")["Preset"] == "B" && IniFile.Read(pluginConfig, "Logging")["Level"] == "0" &&
+            IniFile.Read(pluginConfig, "Extra")["UserOption"] == "7", "repair and multiplier changes preserve local plugin tuning and comments");
+        var lastWrite = File.GetLastWriteTimeUtc(pluginConfig);
+        CommunityDlssg.PrepareForLaunch(root, Start());
+        Check(File.ReadAllText(pluginConfig) == configText && File.GetLastWriteTimeUtc(pluginConfig) == lastWrite,
+            "launching again does not rewrite a matching configuration");
         Check(LocalFiles.Hash(backend) == expected && LocalFiles.Hash(stock) == stockDigest &&
             !File.Exists(Path.Combine(root, "bin", "winmm.dll")), "offline repair is confined to the manager's private plugin folder");
+        (picture with { Upscaler = "fsr" }).Store(root);
+        Check(Start("RTX 3060 Ti").Environment.ContainsKey(variable) && IniFile.Read(settings, "picture")["upscaler"] == "fsr",
+            "FSR super resolution can be selected independently of the community frame generator");
+        try { (picture with { Upscaler = "off" }).Store(root); throw new Exception("Enabled community FG without an upscaler"); }
+        catch (InvalidOperationException) { }
+        Check(IniFile.Read(settings, "picture")["upscaler"] == "fsr", "an invalid community setting preserves the saved configuration");
         try { Start("RTX 4080"); throw new Exception("Unexpected community launch on Ada"); } catch (IOException) { }
         try { (picture with { Generator = "fsr" }).Store(root,saveLanguage:()=>throw new IOException("test")); }
         catch (IOException) { }
