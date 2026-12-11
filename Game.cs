@@ -7,7 +7,20 @@ namespace LarpManager;
 public static class Hardware
 {
     public static bool SupportsDlss(string gpu) => Regex.IsMatch(gpu, @"\bRTX(?=\b|\d)", RegexOptions.IgnoreCase);
-    public static bool SupportsDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*[45]0[5-9]0(?=\b|TI|SUPER)", RegexOptions.IgnoreCase);
+    public static bool SupportsDlssFg(string gpu) => NativeDlssLimit(gpu) > 0;
+    internal static int NativeDlssLimit(string gpu)
+    {
+        var model = Regex.Match(gpu, @"\bRTX\s*([45])0[5-9]0(?=\b|TI|SUPER|D(?:\b|V2\b))", RegexOptions.IgnoreCase);
+        return model.Groups[1].Value switch { "4" => 2, "5" => 6, _ => 0 };
+    }
+    internal static string NativeDlssMode(string mode, int limit)
+    {
+        if (mode.Equals("default", StringComparison.OrdinalIgnoreCase)) return "default";
+        var value = mode.AsSpan();
+        if (value.EndsWith("x", StringComparison.OrdinalIgnoreCase)) value = value[..^1];
+        return value.Length == 1 && value[0] is >= '1' and <= '6'
+            ? $"{Math.Clamp(value[0]-'0', 2, limit)}x" : "off";
+    }
     public static bool SupportsCommunityDlssFg(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:20[5-8]0|30[5-9]0)(?=\b|TI|SUPER)", RegexOptions.IgnoreCase);
     public static bool PrefersPresetK(string gpu) => Regex.IsMatch(gpu, @"\bRTX\s*(?:20|30)\d{2}", RegexOptions.IgnoreCase);
 }
@@ -39,7 +52,8 @@ public static class Game
         env["LARP_DATA_DIR"] = Path.Combine(root, "data");
         env["LARP_DLSS_PATH"] = Path.Combine(bin, "dlss");
         env["LARP_FSR_PATH"] = Path.Combine(bin, "fsr");
-        if (GraphicsAdapters.Installed(root) == GpuPlatform.Amd)
+        var platform = GraphicsAdapters.Installed(root);
+        if (platform == GpuPlatform.Amd)
         {
             var version = cfg.GetValueOrDefault("fsr_fg_version", "default");
             if (version != "default")
@@ -55,7 +69,18 @@ public static class Game
         env["LARP_DS_TRIGGERS"] = "1";
         env["LARP_PROMPTS"] = "auto";
         env["LARP_TRAINER"] = "1";
-        CommunityDlssg.ConfigureLaunch(root, gpu, start);
+        int nativeLimit = Hardware.NativeDlssLimit(gpu);
+        if (nativeLimit > 0 && platform != GpuPlatform.Amd)
+        {
+            // These explicit values take precedence over a previous card's F10 settings.
+            env["LARP_MFG_UNLOCKER"] = "0";
+            env["LARP_FG_BACKEND"] = "ngx";
+            env["LARP_FRAME_GENERATOR"] = "dlss";
+            var savedMode = IniFile.Read(Path.Combine(root, LocalFiles.Picture), "picture").GetValueOrDefault("frame_generation", "default");
+            var mode = Hardware.NativeDlssMode(savedMode, nativeLimit);
+            if (mode != savedMode) env["LARP_FRAME_GENERATION"] = mode;
+        }
+        else CommunityDlssg.ConfigureLaunch(root, gpu, start);
         StoryTrainer.ConfigureLaunch(root, start);
         if (input == "mnk")
         {
@@ -138,6 +163,8 @@ public static class Game
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
                 if (community)
                     writer.WriteLine($"已选择社区 DLSS-G {CommunityDlssg.Version} · NVIDIA Streamline 2.14.16");
+                else if (engine.StartInfo.Environment.TryGetValue("LARP_FG_BACKEND", out var backend) && backend == "ngx")
+                    writer.WriteLine("本机使用 NVIDIA 官方 NGX 帧生成后端，插帧开关由画面设置决定。");
                 var gate = new object();
                 var reportedNotices = new HashSet<string>(StringComparer.Ordinal);
                 void WriteLine(string line) { lock (gate) writer.WriteLine(line); }

@@ -76,7 +76,7 @@ internal static class RuntimeChecks
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="NVIDIA");
         Check(Has(scale,"DLSS") && Has(framegen,"DLSS") && Field<ComboBox>("Reflex").IsEnabled,"explicit override on hybrid system");
         recommended.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(presets.SelectedItem?.ToString()=="高画质 · 4K" && framegen.SelectedItem?.ToString()=="NVIDIA DLSS 2×" &&
+        Check(presets.SelectedItem?.ToString()=="高画质 · 4K" && framegen.SelectedItem?.ToString()=="NVIDIA 官方 DLSS 2×" &&
             Field<TextBlock>("GpuLabel").Text.Contains("4080"),"manual target drives recommendation, selected GPU label and DLSS generation");
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="自动识别");
         Check(framegen.SelectedItem?.ToString()=="FSR 2×" && !Has(framegen,"DLSS"),"staged tier adapts to the newly selected vendor");
@@ -187,7 +187,7 @@ internal static class RuntimeChecks
         var communityWindow = new MainWindow(olderPrefs, service, false, home, olderCards);
         var communityChoices = (ComboBox)communityWindow.FindName("FrameGen");
         Check(communityChoices.Items.Cast<object>().Count(o => o.ToString()!.StartsWith("社区 DLSS-G")) == CommunityDlssg.Modes.Length &&
-            !Has(communityChoices,"NVIDIA DLSS 2×"), "Turing exposes separate community choices without claiming native FG");
+            !Has(communityChoices,"NVIDIA 官方"), "Turing exposes separate community choices without claiming native FG");
         var guidance = (TextBlock)communityWindow.FindName("RenderNote");
         communityChoices.SelectedItem = communityChoices.Items.Cast<object>().First(o => o.ToString()!.Contains("6×"));
         Check(guidance.Text.Contains("显示器刷新率"), "experimental multipliers explain the display refresh limit");
@@ -199,6 +199,21 @@ internal static class RuntimeChecks
         Check(((ComboBox)restored.FindName("FrameGen")).SelectedItem?.ToString() == "社区 DLSS-G 2×",
             "the RTX 2080 Ti graphics menu saves and restores the community provider");
         restored.Close();
+        var oldPicture = Picture.Load(olderGpuRoot);
+        (oldPicture with { FrameGeneration="6x" }).Store(olderGpuRoot);
+        foreach (var (gpu, limit) in new[] { ("RTX 4070 Ti SUPER", 2), ("GeForce RTX 5090 D V2", 6) })
+        {
+            var native = new MainWindow(olderPrefs, service, false, home, [new GraphicsCard(gpu, GpuPlatform.Nvidia, 16UL<<30)]);
+            var options = (ComboBox)native.FindName("FrameGen");
+            Check(options.SelectedItem?.ToString()==$"NVIDIA 官方 DLSS {limit}×" && !Has(options,"社区") && !Has(options,"FSR") &&
+                options.Items.Cast<object>().Count(o=>o.ToString()!.StartsWith("NVIDIA 官方"))==limit-1,
+                gpu+" opens an existing community profile with only official DLSS frame generation choices");
+            ((Button)native.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Picture.Load(olderGpuRoot) is {Generator:"dlss"} savedNative && savedNative.FrameGeneration==$"{limit}x" &&
+                !CommunityDlssg.Selected(olderGpuRoot), gpu+" saves the native provider and supported multiplier");
+            native.Close();
+            (oldPicture with { FrameGeneration="6x" }).Store(olderGpuRoot);
+        }
         app.Shutdown();
     }
     static bool Inside(DependencyObject element, DependencyObject ancestor)
@@ -456,7 +471,21 @@ internal static class RuntimeChecks
         try { (picture with { Upscaler = "off" }).Store(root); throw new Exception("Enabled community FG without an upscaler"); }
         catch (InvalidOperationException) { }
         Check(IniFile.Read(settings, "picture")["upscaler"] == "fsr", "an invalid community setting preserves the saved configuration");
-        try { Start("RTX 4080"); throw new Exception("Unexpected community launch on Ada"); } catch (IOException) { }
+        (picture with {FrameGeneration="6x"}).Store(root);
+        foreach (var (model, limit) in new[] {("RTX 4050 Laptop GPU",2), ("RTX4090D",2), ("RTX 5070 Ti",6), ("RTX 5090 D",6)})
+        {
+            var info=Start(model);
+            Check(info.Environment["LARP_FRAME_GENERATOR"]=="dlss" && info.Environment["LARP_FG_BACKEND"]=="ngx" &&
+                info.Environment["LARP_MFG_UNLOCKER"]=="0" && !info.Environment.ContainsKey(variable) &&
+                !info.Environment.ContainsKey("LARP_STREAMLINE_DIR") &&
+                (info.Environment.TryGetValue("LARP_FRAME_GENERATION",out var cap) ? cap : Picture.Load(root).FrameGeneration)==$"{limit}x",
+                model+" launches a stale community profile through native NGX only");
+        }
+        Check(Hardware.NativeDlssMode("off",2)=="off" && Hardware.NativeDlssMode("0",6)=="off" &&
+            Hardware.NativeDlssMode("default",6)=="default" && Hardware.NativeDlssMode("3",2)=="2x" &&
+            Hardware.NativeDlssMode("4",6)=="4x" && Hardware.NativeDlssMode("invalid",2)=="off",
+            "native routing preserves off and default, handles numeric legacy multipliers and disables unknown values");
+        picture.Store(root);
         try { (picture with { Generator = "fsr" }).Store(root,saveLanguage:()=>throw new IOException("test")); }
         catch (IOException) { }
         Check(Picture.Load(root).Generator == CommunityDlssg.Provider && Start().Environment.ContainsKey(variable),

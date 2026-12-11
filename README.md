@@ -29,7 +29,9 @@
 | 清晰 | 1440p / 质量 | Series S | 中，动态光追阴影开启，完整纹理 | RTX 2080 Ti、RTX 4070、RX 6700 XT |
 | 高画质 | 4K / 质量 | Series X | 高，动态和远处光追阴影开启，完整纹理 | RTX 4080、RX 7900 XTX、RX 9070 XT |
 
-启动器按目标显卡的型号和 DXGI 报告的专用显存推荐档位。显存较少或使用移动显卡时，推荐值会更保守。RTX 使用 DLSS 超分，Radeon 使用 FSR。前三档默认关闭插帧。4K 档在符合条件的显卡上使用 2× 插帧，RTX 40/50 系优先 DLSS，其他受支持显卡使用 FSR。实际帧率随场景和硬件变化。[上游显存配置参考](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
+启动器按目标显卡的型号和 DXGI 报告的专用显存推荐档位。显存较少或使用移动显卡时，推荐值会更保守。RTX 使用 DLSS 超分，Radeon 使用 FSR。前三档默认关闭插帧。4K 档在符合条件的显卡上使用 2× 插帧。RTX 40/50 系开启插帧时固定使用 NVIDIA 官方 NGX，其他受支持显卡的 4K 预设使用 FSR。实际帧率随场景和硬件变化。[上游显存配置参考](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md)
+
+RTX 40 系可选官方 DLSS 2×，RTX 50 系可请求官方 2× 至 6×。LARP 会按本机驱动报告的能力限制实际倍率。从 RTX 20/30 系换卡后，启动器会将已启用的社区插帧切到官方后端，并按新卡调整倍率。原先关闭插帧的配置继续关闭。[NVIDIA DLSS 硬件支持](https://www.nvidia.com/en-us/geforce/technologies/dlss/) · [LARP 原生倍率限制](https://github.com/larpcity/larp/blob/f2d29fea48a920b608c2e750d25ebfe06e0288c2/crates/larp-gpu/src/dlssfg.rs)
 
 已有安装打开时读取当前设置。选档或点击「套用本机推荐」会填入可编辑的画面选项，保留已有基础帧率上限，点击「保存设置」或「保存并启动游戏」后写入。手调画质后会显示「自定义」。全新安装会预选本机推荐，轻量档首次以 30 FPS 起步，其余档为 60 FPS。
 

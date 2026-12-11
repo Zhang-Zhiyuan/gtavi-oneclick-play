@@ -228,12 +228,16 @@ public partial class MainWindow : Window
         Upscaler.Items.Clear();FrameGen.Items.Clear();
         if(TargetPlatform==GpuPlatform.Nvidia && (TargetCard==null || Hardware.SupportsDlss(TargetCard.Name))) Set(Upscaler,("dlss","NVIDIA DLSS"));
         Set(Upscaler,("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
-        Set(FrameGen,("off","关闭"),("2x|fsr","FSR 2×"),("default","游戏默认"));
-        if(TargetCard is {Platform:GpuPlatform.Nvidia} card && Hardware.SupportsDlssFg(card.Name))
-            Set(FrameGen,("2x|dlss","NVIDIA DLSS 2×"));
+        Set(FrameGen,("off","关闭"));
+        int nativeLimit = TargetCard is {Platform:GpuPlatform.Nvidia} card ? Hardware.NativeDlssLimit(card.Name) : 0;
+        if (nativeLimit > 0)
+            for (int multiplier = 2; multiplier <= nativeLimit; multiplier++)
+                Set(FrameGen, ($"{multiplier}x|dlss", $"NVIDIA 官方 DLSS {multiplier}×"));
+        else Set(FrameGen,("2x|fsr","FSR 2×"));
         if (communityAvailable)
             foreach (string mode in CommunityDlssg.Modes)
                 Set(FrameGen, (mode + "|" + CommunityDlssg.Provider, $"社区 DLSS-G {mode[0]}×" + (mode == "2x" ? "" : "（实验）")));
+        Set(FrameGen,("default","游戏默认"));
         Reflex.IsEnabled=TargetPlatform==GpuPlatform.Nvidia;
         loadedPicture=p;
         Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
@@ -266,6 +270,8 @@ public partial class MainWindow : Window
         } : "分辨率会在下一次启动游戏时生效。";
         string generation = Value(FrameGen);
         if (generation == "2x|fsr") message += " FSR 2× 每两帧之间生成一帧。";
+        if (generation.EndsWith("|dlss", StringComparison.Ordinal))
+            message += " 使用 NVIDIA 官方 NGX 帧生成，实际倍率受显卡和驱动报告的上限限制。";
         if (generation.EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal))
         {
             message += " 社区 DLSS-G 需要 R580 或更新驱动和 Windows 硬件加速 GPU 计划。LARP 会启用 Reflex。";

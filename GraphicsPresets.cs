@@ -31,7 +31,7 @@ internal sealed record GraphicsPreset(GraphicsTier Tier, string Label, string Re
         bool interpolate = Tier == GraphicsTier.Ultra && card != null && card.DedicatedVideoBytes >= (8UL << 30) &&
             (rtx || card.Platform == GpuPlatform.Amd);
         return new(Resolution, rtx ? "dlss" : "fsr", UpscaleQuality, interpolate ? "2x" : "off",
-            interpolate && dlssFg ? "dlss" : "fsr", "0.2", rtx ? "on" : "off", "off", fps, Budget);
+            dlssFg ? "dlss" : "fsr", "0.2", rtx ? "on" : "off", "off", fps, Budget);
     }
 
     internal static GraphicsPreset? Recommend(GraphicsCard? card)

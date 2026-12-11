@@ -10,6 +10,9 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
     public Picture ForPlatform(GpuPlatform? platform, GraphicsCard? card=null)
     {
         bool amd=platform==GpuPlatform.Amd;
+        int nativeLimit = !amd && card is {Platform:GpuPlatform.Nvidia} ? Hardware.NativeDlssLimit(card.Name) : 0;
+        if (nativeLimit > 0)
+            return this with { Generator="dlss", FrameGeneration=Hardware.NativeDlssMode(FrameGeneration, nativeLimit) };
         bool noDlss=amd || (card!=null && !Hardware.SupportsDlss(card.Name));
         bool replaceFg=Generator switch {
             CommunityDlssg.Provider => amd || card == null || !Hardware.SupportsCommunityDlssFg(card.Name),
