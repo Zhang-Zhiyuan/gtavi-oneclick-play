@@ -58,6 +58,7 @@ public partial class MainWindow : Window
         RootBox.Text = prefs.InstallRoot;
         GameBox.Text = prefs.GameDir;
         SetupChoices();
+        SetupEngines();
         TrainerKeyBox.ItemsSource = TrainerMenuKey.Choices;
         Choose(PlatformBox,prefs.Platform is "amd" or "nvidia"?prefs.Platform:"auto");
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
@@ -72,6 +73,8 @@ public partial class MainWindow : Window
         LoadOffer(); Refresh();
         if(currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem=InstallationTab;
         initialized = true;
+        EngineBox.SelectionChanged += Engine_Changed;
+        if (VodkaSelected) Status("已选择 VODKA。");
         WatchPresets();
         Tabs.SelectionChanged += async (_, e) =>
         {
@@ -87,7 +90,7 @@ public partial class MainWindow : Window
         PlatformBox.SelectionChanged += Channel_Changed;
         Activated += (_,_) =>
         {
-            if (!initialized || busy) return;
+            if (!initialized || busy || VodkaSelected) return;
             if (Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage();
             LoadTrainerState(keepChoice: true);
             RefreshTrainer();
@@ -360,6 +363,12 @@ public partial class MainWindow : Window
     }
     void Refresh()
     {
+        EngineBox.IsEnabled = !busy;
+        Tabs.Visibility = VodkaSelected ? Visibility.Collapsed : Visibility.Visible;
+        VodkaPanel.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
+        if (VodkaSelected) { RefreshVodka(); return; }
+        EngineCaption.Text = "本机 LARP";
+        CheckButton.ToolTip = "检查启动器和所选显卡的 LARP 版本";
         LocalVersion.Text=currentVersion??(needsRepair?"待修复":"未安装");
         ChannelCaption.Text=bundledOffer?(Releases.Packaged?"内置稳定版":"已知稳定版"):ChannelValue=="preview"?"官方候选版":"官方稳定版";
         OnlineVersion.Text=release?.BuildTag??(checking!=null?"检查中…":"待检查");
@@ -457,11 +466,15 @@ public partial class MainWindow : Window
         StatusText.Text=text;
         StatusText.Foreground=error?Brushes.Firebrick:new SolidColorBrush(Color.FromRgb(48,87,67));
     }
-    void StorePreferences(bool saveLaunch=false)
+    void StorePreferences(bool saveLaunch=false, bool saveVodka=false)
     {
         var next=new Preferences
         {
             InstallRoot=RootBox.Text, GameDir=GameBox.Text, Channel=ChannelValue, Platform=Value(PlatformBox),
+            Engine=VodkaSelected ? "vodka" : "larp", VodkaRoot=VodkaRootBox.Text,
+            VodkaConsole=saveVodka ? Value(VodkaConsoleBox) : prefs.VodkaConsole,
+            VodkaResolution=saveVodka ? Value(VodkaResolutionBox) : prefs.VodkaResolution,
+            VodkaFrames=saveVodka ? Value(VodkaFrameBox) : prefs.VodkaFrames,
             Console=saveLaunch ? Value(ConsoleMode) : prefs.Console,
             Input=saveLaunch ? Value(Input) : prefs.Input,
             PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud,
@@ -482,7 +495,7 @@ public partial class MainWindow : Window
         try
         {
             var fresh=await releases.Check(channel,operation.Token,platform);
-            if(checking==operation && !closing)
+            if(checking==operation && !closing && !VodkaSelected)
             {
                 release=fresh;cachedOnly=false;bundledOffer=false;checkError=null;
                 if(!busy) Status("已检查 LARP 官方发布。");
@@ -491,7 +504,7 @@ public partial class MainWindow : Window
         catch(OperationCanceledException) when(operation.IsCancellationRequested){}
         catch(Exception ex)
         {
-            if(checking==operation && !closing)
+            if(checking==operation && !closing && !VodkaSelected)
             {
                 LoadOffer();
                 checkError=ex.Message+(bundledOffer && Releases.Packaged?" 当前可离线部署内置 "+release!.BuildTag+"。":cachedOnly?" 已载入上次核验的发布。":"");
@@ -500,7 +513,7 @@ public partial class MainWindow : Window
         }
         finally{if(checking==operation){checking=null;if(!closing)Refresh();}}
     }
-    Task CheckUpdates(bool automatic = false) => Task.WhenAll(CheckOnline(automatic),CheckLauncher(automatic));
+    Task CheckUpdates(bool automatic = false) => Task.WhenAll(VodkaSelected ? CheckVodka(automatic) : CheckOnline(automatic),CheckLauncher(automatic));
     async void Check_Click(object sender,RoutedEventArgs e)=>await CheckUpdates();
     void RefreshLauncher()
     {
@@ -571,6 +584,7 @@ public partial class MainWindow : Window
             var path=LocalFiles.BasePath(dialog.FolderName);
             if(component)
             {
+                if (VodkaRuntime.Overlap(path, VodkaRootBox.Text)) throw new IOException("LARP 和 VODKA 需要独立的安装目录。");
                 LocalFiles.ValidateInstallRoot(path);RootBox.Text=path;
                 GameBox.Text=LocalFiles.GameAt(path)??GameBox.Text;
                 LoadInstallation();LoadOffer();Refresh();if(networkOnLoad)_=CheckOnline();
@@ -608,6 +622,11 @@ public partial class MainWindow : Window
     }
     void Save_Click(object sender,RoutedEventArgs e)
     {
+        if (VodkaSelected)
+        {
+            try { StorePreferences(saveVodka:true); Status("VODKA 启动设置已保存。"); } catch (Exception ex) { Status(ex.Message, true); }
+            return;
+        }
         try{SaveSettings();Status("设置已保存，下次启动游戏时生效。");}
         catch(Exception ex){Status(ex.Message,true);}
     }
@@ -617,6 +636,15 @@ public partial class MainWindow : Window
         busy=true;Refresh();
         try
         {
+            if (VodkaSelected)
+            {
+                StorePreferences(saveVodka:true);
+                if (VodkaRuntime.Unsupported(VodkaCard) is {} error) throw new IOException(error);
+                Status("正在启动 VODKA…");
+                await Vodka.Start(RootBox.Text, GameBox.Text, prefs.VodkaConsole, prefs.VodkaResolution, prefs.VodkaFrames, VodkaCard!);
+                Status("VODKA 已启动。F10 打开画面与键位设置，F9 切换性能面板。");
+                return;
+            }
             SaveSettings();Status("正在启动游戏…");
             await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode),prefs.HudOnLeft);
             Status("游戏进程已启动。运行日志保存在 LARP 目录的 logs 文件夹。");
@@ -649,7 +677,8 @@ public partial class MainWindow : Window
         {
             activeWork=null;busy=false;
             CancelButton.Visibility=Visibility.Collapsed;ProgressBar.Visibility=Visibility.Collapsed;
-            LoadInstallation(false);Status(result,error);
+            if (VodkaSelected) Refresh(); else LoadInstallation(false);
+            Status(result,error);
             if(quitAfterWork)Close();
         }
     }
@@ -688,7 +717,10 @@ public partial class MainWindow : Window
             }
         },success,true,()=>success+installer.CleanupMessage);
     }
-    async void Install_Click(object sender,RoutedEventArgs e)=>await Deploy(null);
+    async void Install_Click(object sender,RoutedEventArgs e)
+    {
+        if (VodkaSelected) await DeployVodka(); else await Deploy(null);
+    }
     async void Offline_Click(object sender,RoutedEventArgs e)
     {
         if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform));
@@ -766,6 +798,6 @@ public partial class MainWindow : Window
     void OnClosing(object? sender,CancelEventArgs e)
     {
         if(busy){e.Cancel=true;quitAfterWork=true;activeWork?.Cancel();Status("正在结束当前操作，完成后管理器会自动关闭。");return;}
-        closing=true;checking?.Cancel();launcherChecking?.Cancel();
+        closing=true;checking?.Cancel();launcherChecking?.Cancel();vodkaChecking?.Cancel();
     }
 }

@@ -1,10 +1,25 @@
 # GTAVI 一键玩
 
-在 Windows 上用键鼠或手柄通过 LARP 游玩 GTA VI。启动器可以部署和更新 LARP，管理剧情存档，调整光追阴影、超分辨率与插帧，在游戏中显示帧率、功耗和显存占用，并切换菜单和剧情字幕的语言。
+在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity 或 VODKA。首次打开默认使用 LarpCity，之后记住上次选择。
 
 **[下载 Windows x64 启动器](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/latest/download/GTAVI-OneClick-Play-win-x64.exe)** · [版本记录](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases)
 
-## 开始游玩
+## 选择引擎
+
+| | LarpCity | VODKA |
+| --- | --- | --- |
+| 显卡 | NVIDIA、AMD Radeon 各有对应版本 | 上游支持 NVIDIA GeForce RTX，处理器需支持 x86-64-v3 |
+| 首次部署 | 启动器内置双平台 v1.3.0，可离线安装 | 联网下载 VODKA 官方稳定版，校验 ZIP 的 SHA-256，再由随包脚本下载、校验厂商运行库 |
+| 画面与操作 | 启动器提供显卡预设、光追、游戏语言、键鼠配置和硬件监控 | 启动器可选输出分辨率、插帧和 Series S/X。游戏内按 F10 调画面与键位，F9 切换性能面板，支持 16:10 和超宽屏 |
+| RTX 40 / 50 系插帧 | NVIDIA 官方，40 系 2×，50 系可请求至 6× | NVIDIA 官方 Streamline，40 系 2×，50 系可请求至 4×。实际倍率由显卡和驱动决定 |
+| RTX 20 / 30 系插帧 | 可选内置的 DLSSG for SM86 或 FSR | 可选上游 MFG-Unlocker 的社区 DLSS 2× 至 4×，或 FSR 2× |
+| 存档与工具 | 存档管理、剧情修改器、硬件监控由本启动器提供 | 进度与键位存于 VODKA 目录下的 <code>data</code>，着色器缓存存于 <code>cache</code> |
+
+两套引擎共用同一个游戏本体目录。切换后各自读取自己的进度、画面设置和缓存，首次进入另一套引擎时会单独编译着色器。两边的版本号独立。同一场景的帧率和延迟取决于硬件、设置与缓存状态。[LarpCity 发布页](https://github.com/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://github.com/skuza-oss/vodka/blob/v0.5.5/README.md)
+
+**使用 VODKA**　顶部选择「VODKA」，指定游戏本体目录和单独的 VODKA 目录，点「一键部署」。完成后选择启动设置，点「保存并启动游戏」。首次游玩可先关闭插帧查看基础帧率。要继续原来的 LARP 进度，在顶部选回「LarpCity」。[VODKA 官方稳定版](https://github.com/skuza-oss/vodka/releases/latest)
+
+## 使用 LarpCity
 
 1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时及 LarpCity v1.3.0 的 NVIDIA、AMD Radeon 两份官方完整包。游戏本体需单独准备。
 2. 在「安装与恢复」选择游戏本体目录，里面应有 `game_scarlett_master.exe`。首次部署时，再为 LARP 组件选一个空目录。已有 LARP 的玩家可直接选择现有组件目录。
@@ -13,10 +28,11 @@
 
 ## 检查和安装更新
 
-主窗口的「检查更新」会同时读取启动器和 LarpCity 的 GitHub Release。手动检查会立即联网。读取发布清单时遇到连接中断，程序会在本次检查的时限内重试。打开启动器和切换显卡或通道时，15 分钟内的成功检查结果可复用。GitHub API 受限时，程序会改读 GitHub 官方发布页和附件校验值。
+主窗口的「检查更新」会同时读取启动器和当前引擎的 GitHub Release。手动检查会立即联网。读取发布清单时遇到连接中断，程序会在本次检查的时限内重试。打开启动器和切换显卡或通道时，15 分钟内的成功检查结果可复用。GitHub API 受限时，程序会改读 GitHub 官方发布页和附件校验值。
 
 - **启动器**　有新正式版时，点击「更新并重启启动器」。请先保存需要保留的设置。程序校验 Windows x64 EXE 的大小、SHA-256 和产品版本，原位替换并重新打开，保留原文件名。新版启动失败退出时会还原上一版。
 - **LARP**　选择「稳定版」或「候选版」及对应显卡，然后点击「一键更新」。程序选择适用于该显卡的完整 ZIP。仅提供增量文件的试验构建可在「LARP 发布页」查看。组件升级保留个人设置和存档，并可通过「还原上一版」恢复。
+- **VODKA**　点击「一键更新」后，新版引擎及运行库全部就绪才会切换。下载失败或取消时可继续启动原版本。部署完成后可离线启动。游戏本体、存档和缓存均独立于版本文件。
 
 ## 画面、操作与语言
 

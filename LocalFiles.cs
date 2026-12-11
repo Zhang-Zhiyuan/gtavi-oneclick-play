@@ -139,6 +139,11 @@ public static class LocalFiles
 
 public sealed class Preferences
 {
+    public string Engine {get;set;}="larp";
+    public string VodkaRoot {get;set;}="";
+    public string VodkaConsole {get;set;}="series-s";
+    public string VodkaResolution {get;set;}="auto";
+    public string VodkaFrames {get;set;}="off";
     public string InstallRoot {get;set;}="";
     public string GameDir {get;set;}="";
     public string Channel {get;set;}="stable";

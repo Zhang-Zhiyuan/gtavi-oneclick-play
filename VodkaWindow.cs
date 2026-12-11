@@ -1,0 +1,61 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace LarpManager;
+
+internal static class VodkaWindow
+{
+    // VODKA v0.5.5 picks the first visible top-level HWND owned by its process.
+    // A Chinese IME can create two visible 50×50 helpers before the first present.
+    const uint EventObjectShow = 0x8002;
+    delegate bool Visitor(nint hwnd, nint unused);
+    delegate void WindowEvent(nint hook, uint kind, nint hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visit, nint unused);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(nint hwnd, StringBuilder name, int length);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(nint hwnd, StringBuilder text, int length);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(nint hwnd, int mode);
+    [DllImport("user32.dll")] static extern nint SetWinEventHook(uint first, uint last, nint module, WindowEvent callback, uint pid, uint thread, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(nint hook);
+
+    // Called on the launcher's dispatcher, which delivers out-of-context window events.
+    internal static async Task WaitForGame(Process process)
+    {
+        uint pid = (uint)process.Id;
+        bool presented = false;
+        void Inspect(nint hwnd)
+        {
+            if (hwnd == 0 || GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != pid || !IsWindowVisible(hwnd)) return;
+            var name = new StringBuilder(128);
+            GetClassName(hwnd, name, name.Capacity);
+            switch (name.ToString())
+            {
+                case "UAC_InputIndicatorOverlayWnd":
+                case "UAC Input Indicator":
+                    ShowWindowAsync(hwnd, 0);
+                    break;
+                case "sgaWindowClass":
+                    var title = new StringBuilder(256);
+                    GetWindowText(hwnd, title, title.Capacity);
+                    presented |= title.ToString().Contains("draws/frame", StringComparison.OrdinalIgnoreCase);
+                    break;
+            }
+        }
+        WindowEvent onShow = (_,_,hwnd,obj,child,_,_) => { if (obj == 0 && child == 0) Inspect(hwnd); };
+        nint hook = SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0);
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            while (!process.HasExited)
+            {
+                EnumWindows((hwnd,_) => { Inspect(hwnd); return true; }, 0);
+                if (presented || timer.Elapsed.TotalSeconds >= 60) return;
+                await Task.Delay(timer.Elapsed.TotalSeconds < 15 ? 30 : 150);
+            }
+            throw new IOException($"VODKA 启动后退出（{process.ExitCode}）。请检查本体、显卡及驱动。");
+        }
+        finally { if (hook != 0) UnhookWinEvent(hook); GC.KeepAlive(onShow); }
+    }
+}

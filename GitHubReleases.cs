@@ -13,6 +13,7 @@ internal sealed record GitHubAsset(string Tag, bool Preview, DateTimeOffset Publ
 internal sealed class GitHubReleases
 {
     internal const string Larp = "larpcity/larp";
+    internal const string Vodka = "skuza-oss/vodka";
     internal const string Launcher = "Zhang-Zhiyuan/gtavi-oneclick-play";
     internal const long MaxAsset = 2L * 1024 * 1024 * 1024;
     static readonly HttpClient Shared = new(new HttpClientHandler
@@ -146,7 +147,7 @@ internal sealed class GitHubReleases
                 using var latest = await Request(api + "/latest", "application/vnd.github+json", ct).ConfigureAwait(false);
                 using var json = JsonDocument.Parse(await Text(latest, ct).ConfigureAwait(false));
                 var result = SelectApi(json.RootElement, false, matches);
-                if (result != null || repo == Launcher) return result;
+                if (result != null || repo != Larp) return result;
             }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound && repo == Larp) { }
         }
@@ -197,7 +198,7 @@ internal sealed class GitHubReleases
                     if (match != null) return match;
                 }
             }
-            if (repo == Launcher) return null;
+            if (repo != Larp) return null;
         }
         // The public release list includes the channel for each tag, including preview tags without an RC suffix.
         var candidates = new List<(string Tag, DateTimeOffset Published)>();
@@ -239,7 +240,10 @@ internal sealed class GitHubReleases
         web.CancelAfter(TimeSpan.FromSeconds(40));
         try { found = await FromWeb(repo, preview, supportsTag, matches, web.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("连接 GitHub 发布页超时，请稍后重试。"); }
-        return found ?? throw new InvalidDataException(repo == Launcher ? "最新正式 Release 缺少可校验的 Windows x64 启动器。" : "所选通道没有可校验的对应显卡 Windows 完整包。");
+        return found ?? throw new InvalidDataException(repo switch {
+            Launcher => "最新正式 Release 缺少可校验的 Windows x64 启动器。",
+            Vodka => "VODKA 最新正式版缺少可校验的 vodka-win64.zip。",
+            _ => "所选通道没有可校验的对应显卡 Windows 完整包。" });
     }
 
     internal async Task<string> Download(string repo, GitHubAsset asset, string destination,
