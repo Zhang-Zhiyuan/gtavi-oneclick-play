@@ -32,11 +32,7 @@ internal sealed class GitHubReleases
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
                 !(uri.Host is "github.com" or "api.github.com" || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("发布文件跳转到了非 GitHub 地址。");
-            using var req = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, uri);
-            req.Headers.UserAgent.ParseAdd("GTAVI-OneClick-Play/" + LauncherUpdate.Current.ToString(3));
-            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
-            var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            response.RequestMessage ??= req;
+            var response = await Headers(uri, accept, head, ct).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is {} location)
             {
                 response.Dispose();
@@ -51,6 +47,30 @@ internal sealed class GitHubReleases
             throw new HttpRequestException(error, null, status);
         }
         throw new HttpRequestException("GitHub 发布文件跳转次数过多。");
+    }
+
+    async Task<HttpResponseMessage> Headers(Uri uri, string accept, bool head, CancellationToken ct)
+    {
+        // Download already retries complete files. Retry short metadata requests under their existing deadline.
+        int retries = head || accept != "application/octet-stream" ? 2 : 0;
+        for (int attempt = 0; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, uri);
+            request.Headers.UserAgent.ParseAdd("GTAVI-OneClick-Play/" + LauncherUpdate.Current.ToString(3));
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+            try
+            {
+                var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                response.RequestMessage ??= request;
+                return response;
+            }
+            catch (HttpRequestException ex) when (attempt < retries && ex.StatusCode == null &&
+                (ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded ||
+                 ex.HttpRequestError == HttpRequestError.SecureConnectionError && ex.InnerException is IOException))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250 * (attempt + 1)), ct).ConfigureAwait(false);
+            }
+        }
     }
 
     static async Task<string> Text(HttpResponseMessage response, CancellationToken ct)

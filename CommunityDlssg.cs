@@ -38,7 +38,7 @@ internal static class CommunityDlssg
         if (code is not ("0" or "39"))
             return $"Streamline 拒绝了社区插帧 {multiplier} 请求（返回码 {code}）。";
         return (lowered ? "Streamline 已将社区插帧降至 " : "Streamline 已接受社区插帧 ") + multiplier +
-            (code == "39" ? "，驱动提示显存不足。" : "。") + "实际显示帧率可在 F9 面板查看。";
+            (code == "39" ? "，驱动提示显存不足。" : "。") + "按 F9 可查看游戏的插帧统计。";
     }
 
     internal static void ConfigureLaunch(string root, string gpu, ProcessStartInfo start)

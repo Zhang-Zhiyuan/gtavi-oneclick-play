@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using LarpManager;
 
@@ -40,6 +41,7 @@ internal static class RuntimeChecks
         T Field<T>(string name) where T:class => (T)win.FindName(name);
         bool Has(ComboBox box,string term)=>box.Items.Cast<object>().Any(o=>o.ToString()!.Contains(term));
         win.Show();
+        HudRateChecks();
         var hint=Field<TextBlock>("KeyboardNote");
         var input=Field<ComboBox>("Input");
         Check(hint.Visibility==Visibility.Visible && hint.Text.Contains("D + J") && hint.Text.Contains("I、J、K、L") && hint.Text.Contains("吊臂") && hint.Text.Contains("Shift / Ctrl"),
@@ -462,6 +464,34 @@ internal static class RuntimeChecks
                 $"switching to {mode}/{generator} leaves the community runtime inactive");
         }
         before.Store(root);
+    }
+
+    static void HudRateChecks()
+    {
+        var game = new Window { Title = "Americas" };
+        var auxiliary = new Window { Title = " | LarpCity v1.3.0 22 fps 45.2 ms/frame 6300 draws/frame" };
+        nint main = new WindowInteropHelper(game).EnsureHandle();
+        nint other = new WindowInteropHelper(auxiliary).EnsureHandle();
+        nint source = 0;
+        int pid = Environment.ProcessId;
+        try
+        {
+            Check(HardwareHud.ReadFrameRate(main, pid, ref source) == "基础帧率  22 FPS   45.2 ms" && source == other,
+                "hardware HUD reads the base rate from a second LARP window belonging to the game");
+            auxiliary.Title = " | LarpCity v1.3.0 25 fps 40,0 ms/frame 6400 draws/frame";
+            Check(HardwareHud.ReadFrameRate(main, pid, ref source)?.Contains("40,0 ms") == true && source == other,
+                "hardware HUD refreshes the cached caption including a decimal comma");
+            game.Title = "Americas | LarpCity v1.3.0 30 fps 33.3 ms/frame 6200 draws/frame";
+            Check(HardwareHud.ReadFrameRate(main, pid, ref source)?.Contains("30 FPS") == true && source == main,
+                "the real game window wins when it provides frame timing");
+            Check(HardwareHud.ReadFrameRate(main, int.MaxValue, ref source) == null && source == 0,
+                "a previous caption from another process cannot supply FPS");
+            game.Title = "Americas";
+            auxiliary.Title = "Unrelated statistics 90 fps 11.1 ms/frame";
+            Check(HardwareHud.ReadFrameRate(main, pid, ref source) == null,
+                "the HUD ignores unrelated auxiliary captions");
+        }
+        finally { auxiliary.Close(); game.Close(); }
     }
 
     internal static void Run(string home)

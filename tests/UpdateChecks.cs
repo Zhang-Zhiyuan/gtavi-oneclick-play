@@ -60,6 +60,27 @@ internal static class UpdateChecks
         try { await updates.Check(default); throw new Exception("offline unexpectedly succeeded"); } catch(HttpRequestException) { }
         Check(updates.Cached()==offer,"offline check preserves prior good metadata");
 
+        int requests = 0;
+        using var intermittent = new HttpClient(new Stub(r =>
+        {
+            if (++requests <= 2)
+                throw new HttpRequestException(HttpRequestError.SecureConnectionError, "TLS handshake interrupted", new IOException("EOF"));
+            return Body(LauncherRow("v9.12.2"));
+        }));
+        var recovered = await new LauncherUpdate(new Releases(home,intermittent)).Check(default);
+        Check(requests == 3 && recovered.Tag == "v9.12.2", "release metadata recovers from interrupted TLS handshakes");
+        using var cancel = new CancellationTokenSource();
+        int cancelledRequests = 0;
+        using var interrupted = new HttpClient(new Stub(r =>
+        {
+            cancelledRequests++;
+            cancel.Cancel();
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "interrupted");
+        }));
+        try { await new LauncherUpdate(new Releases(home,interrupted)).Check(cancel.Token); throw new Exception("cancelled check succeeded"); }
+        catch (OperationCanceledException) { }
+        Check(cancelledRequests == 1, "cancelling a release check prevents further transport attempts");
+
         object Entry(string t,string time)=>Row(t,true,time,Asset(RuntimeName(t),101,"sha256:"+Hash));
         var pages=new Stub(r=>{
             string path=r.RequestUri!.Query;

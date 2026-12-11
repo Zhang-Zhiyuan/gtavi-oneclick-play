@@ -13,7 +13,7 @@
 
 ## 检查和安装更新
 
-主窗口的「检查更新」会同时读取启动器和 LarpCity 的 GitHub Release。手动检查会立即联网。打开启动器和切换显卡或通道时，15 分钟内的成功检查结果可复用。GitHub API 受限时，程序会改读 GitHub 官方发布页和附件校验值。
+主窗口的「检查更新」会同时读取启动器和 LarpCity 的 GitHub Release。手动检查会立即联网。读取发布清单时遇到连接中断，程序会在本次检查的时限内重试。打开启动器和切换显卡或通道时，15 分钟内的成功检查结果可复用。GitHub API 受限时，程序会改读 GitHub 官方发布页和附件校验值。
 
 - **启动器**　有新正式版时，点击「更新并重启启动器」。请先保存需要保留的设置。程序校验 Windows x64 EXE 的大小、SHA-256 和产品版本，原位替换并重新打开，保留原文件名。新版启动失败退出时会还原上一版。
 - **LARP**　选择「稳定版」或「候选版」及对应显卡，然后点击「一键更新」。程序选择适用于该显卡的完整 ZIP。仅提供增量文件的试验构建可在「LARP 发布页」查看。组件升级保留个人设置和存档，并可通过「还原上一版」恢复。
@@ -37,7 +37,7 @@
 
 在「画面设置 → 插帧」选择「社区 DLSS-G 2×」，再点「保存并启动游戏」。需要 Windows 硬件加速 GPU 计划、NVIDIA R580 或更新驱动、支持 Streamline 的 NVIDIA 版 LARP，以及已启用的 DLSS 或 FSR 超分。完整启动器内置 DLSSG for SM86 0.4.3-bugfix2 和 NVIDIA Streamline 2.14.16，首次启用可离线部署。选择「关闭」或「FSR 2×」后，社区组件在下次启动时停用。[社区组件](https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2) · [NVIDIA Streamline](https://github.com/NVIDIAGameWorks/Streamline/releases/tag/v2.14.16) · [LARP 接入说明](https://github.com/larpcity/larp/blob/v1.3.0/docs/setup-and-quickstart.md#6-mfg-unlocker-and-streamline-dlss-frame-generation)
 
-2× 在相邻基础帧之间生成一帧。RTX 2080 Ti 在一次 1080p 剧情实测中，基础帧率约 19.5 FPS，显示帧率约 38.9 FPS，DLSS 超分同步工作。3× 至 6× 已验证运行库接受请求，实际送屏倍率仍待实测，在菜单中标记为实验选项。LARP 在使用 Streamline 插帧时会启用 Reflex。按 F9 可查看基础和显示帧率，运行日志会记录接受或拒绝的倍率、回退、显存警告和初始化失败。[LARP 帧生成实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/slfg.rs) · [LARP Reflex 实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/reflex.rs)
+2× 在相邻基础帧之间请求生成一帧，3× 到 6× 分别请求生成两到五帧，在菜单中标为实验选项。生成额外帧也会占用 GPU，实际显示帧率还受场景和显示器刷新率影响。使用键鼠可以先试 2×。LARP 在使用 Streamline 插帧时会启用 Reflex。运行日志会记录接受或拒绝的倍率、回退、显存警告和初始化失败。[LARP 帧生成实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/slfg.rs) · [LARP Reflex 实现](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/reflex.rs)
 
 | 设置 | 可调整的内容 |
 | --- | --- |
@@ -79,7 +79,7 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 紧凑硬件面板默认贴在游戏画面右侧中段，为顶部导航、通缉星和现金留出空间。在「启动与监控」的「硬件面板位置」可以切换到左侧中段，下次启动游戏时生效。游戏帧率和帧时间取自 LARP 游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存，Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
 
-要同时看基础帧率和插帧后的帧率，请选择「详细帧率（含插帧）+ 硬件」。F9 可在游戏内切换 LARP 的统计面板。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/overlay/perf.rs)
+紧凑面板显示游戏渲染的基础帧率。选择「详细帧率（含插帧）+ 硬件」或在游戏中按 F9，可查看 LARP 的插帧统计。Streamline 模式下，面板依据基础帧率和运行库报告的倍率计算数值。要测显示器实际收到的帧数，可用 PresentMon 的显示时间记录。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://github.com/larpcity/larp/blob/v1.3.0/crates/larp-gpu/src/overlay/perf.rs) · [PresentMon 指标定义](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
 
 ### 故事模式修改器
 
@@ -131,6 +131,6 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 启动器源码采用 MIT 许可证。内置的 LarpCity 完整 ZIP 保留上游文件和许可，LARP 源码采用 GPL-3.0-or-later。发布附件包含两个构建对应的源码归档、许可和 .NET 第三方声明。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [NVIDIA 构建源码](https://github.com/larpcity/larp/tree/f2d29fea48a920b608c2e750d25ebfe06e0288c2) · [AMD 构建源码](https://github.com/larpcity/larp/tree/5abf5e339654a07935ed4b27d3a696c1d3f61f0c)
 
-附带的两份键鼠运行程序以各自平台的 v1.3.0 源码构建，采用 GPL-3.0-or-later。两版均应用键帽补丁，NVIDIA 版还应用帧时钟补丁。发布附件提供对应源码和补丁，构建流程固定上游提交并运行键帽与输入测试。[键帽补丁](bundles/keyboard-prompts.patch) · [帧时钟补丁](bundles/high-fps.patch) · [Windows 构建步骤](.github/workflows/high-fps.yml)
+附带的两份键鼠运行程序以各自平台的 v1.3.0 源码构建，采用 GPL-3.0-or-later。两版均应用键帽和游戏窗口选择补丁，NVIDIA 版还应用帧时钟补丁。发布附件提供对应源码和补丁，构建流程固定上游提交并测试窗口选择、键帽与输入。[键帽补丁](bundles/keyboard-prompts.patch) · [窗口选择补丁](bundles/presentation-window.patch) · [帧时钟补丁](bundles/high-fps.patch) · [Windows 构建步骤](.github/workflows/high-fps.yml)
 
 社区 DLSS-G 组件包含 sdli1995 的适配程序、来自 NVIDIA 计算内核的二进制资源，以及 NVIDIA 的运行库和 Streamline 插件。各部分沿用上游许可。启用后，组件原始声明随文件部署在 LARP 安装目录的 `.larp-manager/dlssg` 下。[社区组件第三方声明](https://github.com/sdli1995/dlssg_for_sm86/blob/0.4.3-bugfix2/THIRD_PARTY_NOTICES.txt) · [Streamline 许可](https://github.com/NVIDIAGameWorks/Streamline/blob/v2.14.16/license.txt)

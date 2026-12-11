@@ -27,6 +27,7 @@ sealed class HardwareHud : Window
     readonly nint handle;
     static readonly Regex FrameTitle = new(@"\b(\d+(?:[.,]\d+)?)\s+fps\s+(\d+(?:[.,]\d+)?)\s+ms/frame\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    nint rateWindow;
     long nextSample;
 
     HardwareHud()
@@ -80,6 +81,37 @@ sealed class HardwareHud : Window
         return (onLeft ? inset : space - inset, Math.Max(0, (clientHeight - hudHeight) / 2));
     }
 
+    internal static string? ReadFrameRate(nint game, int gamePid, ref nint previous)
+    {
+        string? From(nint window)
+        {
+            if (window == 0) return null;
+            GetWindowThreadProcessId(window, out uint owner);
+            if (owner != gamePid) return null;
+            var title = new StringBuilder(512);
+            if (GetWindowTextW(window, title, title.Capacity) == 0) return null;
+            string caption = title.ToString();
+            if (window != game && !caption.Contains("LarpCity", StringComparison.OrdinalIgnoreCase)) return null;
+            var match = FrameTitle.Match(caption);
+            return match.Success ? $"基础帧率  {match.Groups[1].Value} FPS   {match.Groups[2].Value} ms" : null;
+        }
+
+        if (From(game) is string primary) { previous = game; return primary; }
+        if (previous != game && From(previous) is string cached) return cached;
+        // Some LARP versions write the title's rendering rate to a different top-level window.
+        nint found = 0;
+        string? rate = null;
+        EnumWindows((window, _) =>
+        {
+            if (window == game || From(window) is not string candidate) return true;
+            found = window;
+            rate = candidate;
+            return false;
+        }, 0);
+        previous = found;
+        return rate;
+    }
+
     void Update(nint game, int gamePid, HardwareSensors sensors, bool onLeft)
     {
         GetWindowThreadProcessId(game, out uint pid);
@@ -93,10 +125,7 @@ sealed class HardwareHud : Window
         long now = Environment.TickCount64;
         if (!IsVisible || now >= nextSample)
         {
-            var title = new StringBuilder(512);
-            GetWindowTextW(game, title, title.Capacity);
-            var rate = FrameTitle.Match(title.ToString());
-            string fps = rate.Success ? $"游戏帧率  {rate.Groups[1].Value} FPS   {rate.Groups[2].Value} ms" : "游戏帧率  等待数据 · F9 查看";
+            string fps = ReadFrameRate(game, gamePid, ref rateWindow) ?? "基础帧率  等待数据 · F9 查看";
             output.Text = fps + Environment.NewLine + sensors.Read();
             nextSample = now + 1000;
         }
@@ -118,6 +147,8 @@ sealed class HardwareHud : Window
     [StructLayout(LayoutKind.Sequential)] struct ScreenPoint { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    delegate bool WindowVisitor(nint window, nint parameter);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit, nint parameter);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out uint processId);
     [DllImport("user32.dll")] static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint window, out Rect rect);
