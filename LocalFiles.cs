@@ -75,9 +75,10 @@ public static class LocalFiles
     {
         var build = Path.Combine(root,"BUILD.txt");
         if (!File.Exists(build)) return null;
-        var first = File.ReadLines(build).Take(3);
+        var first = File.ReadLines(build).Take(3).ToArray();
         var match = Regex.Match(string.Join(" ", first), @"\bv\d+\.\d+\.\d+(?:[.-][0-9A-Za-z]+)*", RegexOptions.IgnoreCase);
-        return match.Success ? match.Value : null;
+        // The v1.3.1 Radeon package uses the shared release tag and names AMD only in the platform field.
+        return match.Success ? ReleaseInfo.PlatformTag(match.Value, GraphicsAdapters.FromBuildHeader(first[0])) : null;
     }
 
     public static bool HasInstallation(string root)
@@ -186,9 +187,10 @@ public sealed class Preferences
     public string Input {get;set;}="mnk";
     public string PerformanceHud {get;set;}="hardware";
     public bool HudOnLeft {get;set;}
+    internal static string FilePath(string? home) => Path.Combine(home ?? LocalFiles.UserFolder, "preferences.json");
     public static Preferences Load(string? home = null)
     {
-        var path=Path.Combine(home??LocalFiles.UserFolder,"preferences.json");
+        var path=FilePath(home);
         Preferences p=new();
         try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); }
         catch(Exception ex) when(ex is IOException or InvalidDataException or JsonException) { }
@@ -200,5 +202,5 @@ public sealed class Preferences
         try { if(!LocalFiles.GameExists(p.GameDir)) p.GameDir=LocalFiles.GameAt(p.InstallRoot) ?? p.GameDir; } catch(IOException) {}
         return p;
     }
-    public void Store(string? home=null) => LocalFiles.Save(Path.Combine(home??LocalFiles.UserFolder,"preferences.json"),this);
+    public void Store(string? home=null) => LocalFiles.Save(FilePath(home),this);
 }

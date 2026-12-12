@@ -38,11 +38,15 @@ public partial class MainWindow
                 for (int i = 2; i <= 4; i++) Set(VodkaFrameBox, ("community"+i, $"社区 DLSS {i}×"));
         }
         Choose(VodkaFrameBox, card == null ? "off" : VodkaRuntime.FrameMode(prefs.VodkaFrames, card));
-        VodkaFrameNote.Text = VodkaRuntime.Unsupported(card) ?? (limit > 0
+        string frameNote = VodkaRuntime.Unsupported(card) ?? (limit > 0
             ? "这块显卡使用 NVIDIA 官方 Streamline 插帧。开启插帧会同时启用 DLSS 超分和 Reflex。"
             : card != null && Hardware.SupportsCommunityDlssFg(card.Name)
                 ? "开启插帧会同时启用 DLSS 超分和 Reflex。社区 DLSS 使用 VODKA 上游的 MFG-Unlocker，实际可用倍率取决于显卡和驱动。"
                 : "此显卡可选择 FSR 2×。开启插帧会同时启用 DLSS 超分和 Reflex。");
+        void UpdateNote() => VodkaFrameNote.Text = AspectHint(Value(VodkaResolutionBox),
+            SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight) + frameNote;
+        VodkaResolutionBox.SelectionChanged += (_, _) => UpdateNote();
+        UpdateNote();
     }
     async void Engine_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -51,6 +55,7 @@ public partial class MainWindow
         Refresh();
         try { StorePreferences(); } catch (Exception ex) { Status(ex.Message, true); return; }
         Status(VodkaSelected ? "已切换至 VODKA。" : "已切换至 LarpCity。");
+        if (!VodkaSelected) RefreshAfterGame();
         if (Tabs.SelectedItem == SavesTab) await ReadSavesAsync();
         if (networkOnLoad) await CheckUpdates(automatic:true);
     }

@@ -47,6 +47,7 @@ public partial class MainWindow
 
     void ApplyPreset(GraphicsPreset preset)
     {
+        nvidiaSelection = null;
         changingPreset=true;
         try
         {

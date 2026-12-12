@@ -97,6 +97,42 @@ internal static class UpdateChecks
         Check(ReleaseInfo.CompareVersions("v1.4.0-rc.3-test10","v1.4.0-rc.10")<0 &&
             ReleaseInfo.CompareVersions("v1.4.0-rc.3-test10","v1.4.0-rc.3-test2")>0,"numbered test builds compare naturally");
 
+        string build = Path.Combine(home, "BUILD.txt");
+        File.WriteAllText(build, "LarpCity v1.3.1 - Windows AMD (FULL)");
+        Check(LocalFiles.BuildVersion(home) == "v1.3.1-amd" && GraphicsAdapters.Installed(home) == GpuPlatform.Amd,
+            "a shared release tag with an AMD build header identifies the Radeon package");
+        File.WriteAllText(build, "LarpCity v1.3.1-amd-rc.4 - Windows AMD (FULL)");
+        Check(LocalFiles.BuildVersion(home) == "v1.3.1-amd-rc.4", "an existing AMD version suffix is retained exactly once");
+        File.WriteAllText(build, "LarpCity v1.3.1 - Windows NVIDIA (FULL)");
+        Check(LocalFiles.BuildVersion(home) == "v1.3.1" && GraphicsAdapters.Installed(home) == GpuPlatform.Nvidia,
+            "the NVIDIA package keeps the shared version without the Radeon suffix");
+        const string notes = "### Shader cache impact\n- **Coming from `v1.3.1-rc.4` (any platform): NONE.**\n- **Coming from `v1.3.0` or older: FULL, once.**";
+        string amdFile = "larp-v1.3.1-amd-windows-amd-FULL.zip";
+        var combined = JsonSerializer.SerializeToElement(new {
+            tag_name="v1.3.1", draft=false, prerelease=false, published_at="2026-12-11T00:00:00Z", body=notes,
+            assets=new[] { Asset(amdFile,123,"sha256:"+Hash), Asset(RuntimeName("v1.3.1"),234,"sha256:"+Hash) }
+        });
+        var amd = Releases.SelectRelease(combined, false, GpuPlatform.Amd)!;
+        var nv = Releases.SelectRelease(combined, false, GpuPlatform.Nvidia)!;
+        Check(!amd.SeparateCache("v1.3.1-amd-rc.4") && !nv.SeparateCache("v1.3.1-rc.4") &&
+            amd.SeparateCache("v1.3.1-rc.4") && nv.SeparateCache("v1.3.1-amd-rc.4") &&
+            amd.SeparateCache("v1.3.0-amd") && nv.SeparateCache("v1.3.0") && nv.SeparateCache("v1.3.1-rc.3"),
+            "per-version cache reuse requires the exact compatible source and the same GPU platform");
+        string larpPrefix="/" + GitHubReleases.Larp + "/releases/";
+        using var website = new HttpClient(new Stub(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host=="api.github.com") return new(HttpStatusCode.Forbidden);
+            if (uri.AbsolutePath.EndsWith("/latest")) return new(HttpStatusCode.Found)
+                { Headers = { Location = new Uri("https://github.com" + larpPrefix + "tag/v1.3.1") } };
+            if (uri.AbsolutePath.Contains("expanded_assets"))
+                return Body($"<li><a href=\"{larpPrefix}download/v1.3.1/{amdFile}\">zip</a><span>sha256:{Hash}</span></li>");
+            if (request.Method==HttpMethod.Head) { var response=Body(""); response.Content.Headers.ContentLength=123; return response; }
+            return Body("<h3>Shader cache impact</h3><ul><li><strong>Coming from <code>v1.3.1-rc.4</code> (any platform): NONE.</strong></li></ul>");
+        }));
+        var fromWeb = await new Releases(home, website).Check("stable", default, GpuPlatform.Amd);
+        Check(fromWeb.CacheNote == amd.CacheNote, "website fallback preserves the per-version shader cache rule");
+
         string prefix="/"+GitHubReleases.Launcher+"/releases/";
         bool wrongSite=false;
         var web=new Stub(r=>{

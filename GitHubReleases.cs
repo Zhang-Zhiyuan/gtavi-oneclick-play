@@ -102,6 +102,27 @@ internal sealed class GitHubReleases
         obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
     static long Number(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long n) ? n : 0;
+
+    // Stable releases can list different cache impacts for different source
+    // versions. Only an explicit, exact source tagged NONE permits reuse.
+    static string CacheImpact(string[] lines)
+    {
+        int start = Array.FindIndex(lines, line => line.Contains("shader cache impact", StringComparison.OrdinalIgnoreCase));
+        if (start < 0) return "";
+        string header = lines[start].Trim();
+        if (!header.TrimStart('#', ' ').Equals("Shader cache impact", StringComparison.OrdinalIgnoreCase)) return header;
+        foreach (string line in lines.Skip(start + 1))
+        {
+            if (line.TrimStart().StartsWith('#')) break;
+            var rule = Regex.Match(line, @"^\s*-?\s*\**Coming from `?(v[\w.-]+)`?( \(any platform\))?: NONE\b", RegexOptions.IgnoreCase);
+            if (!rule.Success) continue;
+            string tag = rule.Groups[1].Value;
+            if (!ReleaseInfo.Supports(tag, GpuPlatform.Amd)) continue;
+            return rule.Groups[2].Success ? $"NONE from {tag} {ReleaseInfo.PlatformTag(tag, GpuPlatform.Amd)}" : $"NONE from {tag}";
+        }
+        return header;
+    }
+
     internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches)
     {
         GitHubAsset? best = null;
@@ -131,7 +152,7 @@ internal sealed class GitHubReleases
                     if (hashes.Length == 1) hash = hashes[0];
                 }
                 if (!ValidHash(hash)) continue;
-                string note = lines.FirstOrDefault(s => s.Contains("shader cache impact", StringComparison.OrdinalIgnoreCase))?.Trim() ?? "";
+                string note = CacheImpact(lines);
                 best = Newer(best, new(tag, preview, published, name, id, length, hash.ToLowerInvariant(), note));
             }
         }
@@ -196,7 +217,15 @@ internal sealed class GitHubReleases
                 if (supportsTag(tag))
                 {
                     var match = await WebAsset(repo, tag, false, DateTimeOffset.MinValue, matches, ct).ConfigureAwait(false);
-                    if (match != null) return match;
+                    if (match != null)
+                    {
+                        if (repo != Larp) return match;
+                        string html = await Text(latest, ct).ConfigureAwait(false);
+                        var section = Regex.Match(html, @"<h3>Shader cache impact</h3>\s*<ul>(.*?)</ul>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                        if (!section.Success) return match;
+                        var lines = Regex.Replace(section.Groups[1].Value, "<[^>]+>", "").Split('\n');
+                        return match with { CacheNote = CacheImpact(["Shader cache impact", ..lines]) };
+                    }
                 }
             }
             if (repo != Larp) return null;

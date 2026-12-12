@@ -56,7 +56,7 @@ internal static class CacheChecks
         Put(Path.Combine(dir, "shaders", "ab", "notes.txt"), "user notes"u8.ToArray());
     }
 
-    static void Deploy(Installer installer, string home, string version)
+    static void Deploy(Installer installer, string home, string version, string cacheNote = "FULL")
     {
         string asset="larp-"+version+"-windows-FULL.zip", path=Path.Combine(home,asset);
         if (!File.Exists(path))
@@ -73,7 +73,7 @@ internal static class CacheChecks
             FileIn("bin/shader-replace/example.dxil","fixture");
         }
         var info=new ReleaseInfo(version,false,DateTimeOffset.UtcNow,asset,1,new FileInfo(path).Length,
-            LocalFiles.Hash(path),"FULL",DateTimeOffset.UtcNow);
+            LocalFiles.Hash(path),cacheNote,DateTimeOffset.UtcNow);
         installer.Install(path,info,null,new Progress<WorkProgress>(),default).GetAwaiter().GetResult();
     }
     static void Junction(string path, string target)
@@ -93,6 +93,30 @@ internal static class CacheChecks
 
     internal static void Run(string home)
     {
+        var cold = new Installer(Path.Combine(home, "cold#1;install"));
+        string coldCache = Path.Combine(cold.Root, "cache");
+        Deploy(cold, home, "v1.0.0");
+        Deploy(cold, home, "v1.1.0");
+        cold.SetAutoCleanCache(false);
+        MakeCache(coldCache);
+        cold.Rollback();
+        Check(!Directory.Exists(coldCache) && cold.ScanArchivedCache(default).Count == 7,
+            "rollback isolates a newer incompatible cache even if the prior release had never run");
+        string retired = Directory.EnumerateDirectories(Path.Combine(cold.Root, LocalFiles.PrivateFolder, "snapshots"),
+            "later-cache-*", SearchOption.AllDirectories).Single();
+        string coldConfig = Path.Combine(cold.Root, LocalFiles.Picture);
+        LocalFiles.Text(coldConfig, $"pipeline_cache_dir = \"{Path.Combine(retired, "pipelines")}\" ; current path");
+        Check(cold.ScanArchivedCache(default).Count == 0,
+            "a quoted cache path containing # and ; stays protected across parser version changes");
+        File.Delete(coldConfig);
+        Check(cold.CleanScannedCache(cold.ScanArchivedCache(default), default).Count == 7 &&
+              File.ReadAllText(Path.Combine(retired, "mods", "note.txt")) == "keep",
+            "a retired cold-install cache obeys opt-out and only recognized files are eligible for manual cleanup");
+        Deploy(cold, home, "v1.1.0", "NONE from v1.0.0");
+        string shared = Shader(coldCache, '2');
+        cold.Rollback();
+        Check(File.Exists(shared), "a cache declared compatible stays active across a cold-install rollback");
+
         var root=Path.Combine(home,"install");
         var installer=new Installer(root);
         var data=Path.Combine(root,LocalFiles.PrivateFolder);
@@ -146,7 +170,18 @@ internal static class CacheChecks
             var config=Path.Combine(root,LocalFiles.Picture);
             LocalFiles.Text(config,"[layer]\npipeline_cache_dir = "+Path.Combine(old,"pipelines"));
             Check(installer.ScanArchivedCache(default).Count==0,"a configured active pipeline location is protected");
+            string relative=Path.GetRelativePath(root,Path.Combine(old,"pipelines"));
+            LocalFiles.Text(config,$"[layer]\npipeline_cache_dir = default\n[picture]\npipeline_cache_dir = \" {relative} \" ; active\nPIPELINE_CACHE_DIR = default");
+            Check(installer.ScanArchivedCache(default).Count==0 && installer.CleanScannedCache(plan,default).Count==0,
+                "a quoted active path in another section overrides an earlier default even after a manual preview");
             File.Delete(config);
+            string? previousOverride=Environment.GetEnvironmentVariable("LARP_PIPELINE_CACHE_DIR");
+            try
+            {
+                Environment.SetEnvironmentVariable("LARP_PIPELINE_CACHE_DIR",$"\"{relative}\"");
+                Check(installer.ScanArchivedCache(default).Count==0,"a quoted pipeline environment override protects a live archive");
+            }
+            finally { Environment.SetEnvironmentVariable("LARP_PIPELINE_CACHE_DIR",previousOverride); }
             var pending=Path.Combine(data,"pending.txt");
             LocalFiles.Text(pending,prevId);
             try { Blocked(()=>installer.CleanScannedCache(plan,default),"pending transaction prevents cleanup"); }

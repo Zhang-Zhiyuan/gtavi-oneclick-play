@@ -8,8 +8,10 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
     string Sha256, string CacheNote, DateTimeOffset Checked)
 {
     public GpuPlatform Platform => Asset.EndsWith("-windows-amd-FULL.zip",StringComparison.OrdinalIgnoreCase) ? GpuPlatform.Amd : GpuPlatform.Nvidia;
-    public string BuildTag => Platform == GpuPlatform.Amd && !Tag.Contains("-amd",StringComparison.OrdinalIgnoreCase)
-        ? Regex.Replace(Tag, @"^(v[\d.]+)", "$1-amd", RegexOptions.IgnoreCase) : Tag;
+    public string BuildTag => PlatformTag(Tag, Platform);
+    internal static string PlatformTag(string tag, GpuPlatform? platform) =>
+        platform == GpuPlatform.Amd && !tag.Contains("-amd",StringComparison.OrdinalIgnoreCase)
+            ? Regex.Replace(tag, @"^(v[\d.]+)", "$1-amd", RegexOptions.IgnoreCase) : tag;
     internal static bool Supports(string tag, GpuPlatform platform) =>
         tag.Length <= 80 && Regex.IsMatch(tag, @"\Av\d{1,8}\.\d{1,8}\.\d{1,8}(?:\.\d{1,8})?(?:-amd(?:\.\d+)?)?(?:-(?:rc|alpha|beta)(?:[.-][a-z0-9]+)*)?\z", RegexOptions.IgnoreCase) &&
         (platform == GpuPlatform.Amd || !tag.Contains("-amd",StringComparison.OrdinalIgnoreCase));
@@ -36,6 +38,7 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
     public bool SeparateCache(string? current)
     {
         if(current==null || current.Equals(BuildTag,StringComparison.OrdinalIgnoreCase)) return false;
+        if(current.Contains("-amd",StringComparison.OrdinalIgnoreCase) != (Platform==GpuPlatform.Amd)) return true;
         if(CacheNote.Contains("FULL",StringComparison.OrdinalIgnoreCase) || CacheNote.Contains("PARTIAL",StringComparison.OrdinalIgnoreCase)) return true;
         if(CacheNote.Contains("NONE",StringComparison.OrdinalIgnoreCase))
         {

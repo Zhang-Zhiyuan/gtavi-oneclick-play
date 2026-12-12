@@ -52,7 +52,7 @@ internal sealed record GraphicsPreset(GraphicsTier Tier, string Label, string Re
         string model = card.Name.ToUpperInvariant();
         if (card.Platform == GpuPlatform.Nvidia)
         {
-            var match = Regex.Match(model, @"\bRTX\s*([2-5])0([5-9])0(?=\b|TI|SUPER)");
+            var match = Regex.Match(model, @"\bRTX\s*([2-5])0([5-9])0(?=\b|TI|SUPER|D(?:\b|V2\b))");
             if (!match.Success) return model.Contains("GTX") ? GraphicsTier.Entry : null;
             int generation = match.Groups[1].Value[0]-'0', rank = match.Groups[2].Value[0]-'0';
             bool ti=Regex.IsMatch(model,@"(?:\d|\s)TI(?:\b|SUPER)");

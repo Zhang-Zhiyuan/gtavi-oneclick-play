@@ -14,6 +14,7 @@ public sealed class Snapshot
     public string AfterVersion {get;set;}="";
     public string? PriorSnapshot {get;set;}
     public bool SaveCache {get;set;}
+    public bool RestoreEmptyCache {get;set;}
     public string? RetiredCacheId {get;set;}
     public List<ChangeFile> Files {get;set;}=[];
     public Dictionary<string,string> BeforeOwned {get;set;}=new(StringComparer.OrdinalIgnoreCase);
@@ -172,8 +173,10 @@ public sealed partial class Installer
         if(prior!=null && ReleaseInfo.CompareVersions(release.BuildTag,prior)<0)throw new IOException("所选版本低于本机版本。可通过还原点回到以前的版本。");
         bool switchPlatform=GraphicsAdapters.Installed(Root) is {} installed && installed!=release.Platform;
         RecordVersion(prior);
+        bool separateCache=switchPlatform || release.SeparateCache(prior) || (existing && prior==null);
+        bool hadCache=Directory.Exists(Path.Combine(Root,"cache"));
         var snapshot=new Snapshot {Id=Guid.NewGuid().ToString("N"),BeforeVersion=prior,AfterVersion=release.BuildTag,PriorSnapshot=LastId(),
-            SaveCache=Directory.Exists(Path.Combine(Root,"cache")) && (switchPlatform || release.SeparateCache(prior) || (existing && prior==null))};
+            SaveCache=separateCache && hadCache, RestoreEmptyCache=separateCache && !hadCache};
         if(ReadOwned() is {} ownedFiles)snapshot.BeforeOwned=ownedFiles;
         var dir=SnapshotDir(snapshot.Id);var stage=Path.Combine(dir,"stage");LocalFiles.NoLinks(dir);Directory.CreateDirectory(stage);
         try
@@ -315,7 +318,9 @@ public sealed partial class Installer
             else if(File.Exists(dest))File.Delete(dest);
         }
         var previousCache=Path.Combine(dir,"previous-cache");
-        if(s.SaveCache && Directory.Exists(previousCache))
+        // A release installed before its first launch can have no cache to back up.
+        // Its successor's incompatible cache still needs to be retired on rollback.
+        if(s.RestoreEmptyCache || (s.SaveCache && Directory.Exists(previousCache)))
         {
             var live=Path.Combine(Root,"cache");LocalFiles.NoLinks(previousCache);LocalFiles.NoLinks(live);
             if(Directory.Exists(live))
@@ -326,7 +331,7 @@ public sealed partial class Installer
                 LocalFiles.Save(Path.Combine(dir,"snapshot.json"),s);
                 Directory.Move(live,newer);
             }
-            Directory.Move(previousCache,live);
+            if(!s.RestoreEmptyCache)Directory.Move(previousCache,live);
         }
         LocalFiles.Save(Owned,s.BeforeOwned);
         RecordVersion(s.BeforeVersion);

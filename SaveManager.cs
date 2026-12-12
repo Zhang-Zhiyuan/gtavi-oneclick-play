@@ -122,6 +122,38 @@ internal static class SaveManager
     static Dictionary<string, SaveSlot> ByName(SaveInventory inventory) =>
         inventory.Slots.ToDictionary(s => s.Name, StringComparer.Ordinal);
 
+    const string DamagedPrefix = "校验失败的原件-";
+    static string DamagedArchive(string path) => Path.Combine(Path.GetDirectoryName(path)!, DamagedPrefix + Path.GetFileName(path));
+
+    internal static string BackupMessage(string path)
+    {
+        if (Path.GetFileName(path).StartsWith(DamagedPrefix, StringComparison.Ordinal))
+            return "原存档校验失败，已保留原始文件至 " + path;
+        return "旧进度已备份至 " + path + (File.Exists(DamagedArchive(path)) ? "。校验失败的原件另存于同一目录。" : "");
+    }
+
+    static string BackupReplaced(string root, string label, List<SaveSlot> replaced, CancellationToken ct)
+    {
+        string id = Guid.NewGuid().ToString("N")[..8];
+        string archive = Path.Combine(BackupFolder(root), $"{label}-{DateTime.Now:yyyyMMdd-HHmmss}-{id}.zip");
+        // Import validates an entire archive before showing its slot picker.
+        // Keep bad originals outside the ZIP that players can restore.
+        var healthy = new List<SaveSlot>();
+        var damaged = new List<SaveSlot>();
+        foreach (var slot in replaced)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { NativeSaves.CheckGameData(slot, false, ct); }
+            catch (InvalidDataException) { damaged.Add(slot); continue; }
+            healthy.Add(slot);
+        }
+        if (damaged.Count > 0)
+            SavePackage.Write(DamagedArchive(archive), damaged, ct, checkGameData: false);
+        if (healthy.Count == 0) return DamagedArchive(archive);
+        SavePackage.Write(archive, healthy, ct, checkGameData: false);
+        return archive;
+    }
+
     internal static string? Import(string root, PreparedSaves package, IReadOnlyCollection<string> selection,
         SaveInventory preview, CancellationToken ct)
     {
@@ -162,12 +194,7 @@ internal static class SaveManager
                 if (staged?.Name != slot.Name) throw new InvalidDataException("无法校验暂存的槽位。");
                 NativeSaves.CheckGameData(staged, false, ct);
             }
-            if (replaced.Count > 0)
-            {
-                string id = Guid.NewGuid().ToString("N")[..8];
-                backup = Path.Combine(BackupFolder(root), $"{backupLabel}-{DateTime.Now:yyyyMMdd-HHmmss}-{id}.zip");
-                SavePackage.Write(backup, replaced, ct, checkGameData: false);
-            }
+            if (replaced.Count > 0) backup = BackupReplaced(root, backupLabel, replaced, ct);
             var latest = NativeSaves.Scan(profile);
             RequireComplete(latest);
             if (latest.Slots.Count != local.Count || latest.Slots.Any(s => local.GetValueOrDefault(s.Name)?.Stamp != s.Stamp))

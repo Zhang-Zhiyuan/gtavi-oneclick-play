@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text;
 using LarpManager;
 
@@ -57,6 +58,12 @@ internal static class SharedSaveChecks
                     "a transactional import through the manager remains visible through the same junction");
             }
             Directory.Delete(link,false);
+            GameTextLanguage.Apply(root,"en");
+            var settingsSlot = SaveManager.Read(root).Slots.Single(s => s.Name == "SettingsProfileSettings");
+            SavePackage.CopyVersion(settingsSlot, Path.Combine(link,NativeSaves.FolderName(settingsSlot.Name),"v1"),default);
+            var broken = File.ReadAllBytes(settingsSlot.Files[0]);
+            broken[^1] ^= 1;
+            File.WriteAllBytes(settingsSlot.Files[0],broken);
             Slot(link,"FromVodka","new VODKA",1,time.AddDays(1));
             Slot(link,"FromLarp","older VODKA",1,time.AddDays(-1));
             Slot(link,"NewSlot","both",1,time);
@@ -66,10 +73,25 @@ internal static class SharedSaveChecks
             Reject(()=>SharedSaves.Connect(root,runtime,game,new CancellationToken(true)),"cancelling before migration preserves independent progress");
             Check(new DirectoryInfo(link).LinkTarget==null && Read(root,"Tie")=="larp" && Read(v,"Tie")=="vodka","both original slots survive cancellation");
             Connect();
+            Check(GameTextLanguage.Read(root) == "en" && File.ReadAllBytes(settingsSlot.Files[0]).SequenceEqual(broken),
+                "an intact save wins a timestamp tie with a damaged local copy while retaining the original revision");
             Check(Read(root,"NewSlot")=="both" && Read(root,"FromVodka")=="new VODKA" && Read(root,"FromLarp")=="l" && Read(root,"Tie")=="larp",
                 "first migration merges independent slots, checks game time and consistently resolves ties");
             Check(SaveManager.Read(root).Slots.Single(s=>s.Name=="Same").Highest==2,"identical content across different save revisions is reused");
             string backups=SaveManager.BackupFolder(root);
+            string previous = Directory.GetFiles(backups,"共享前-LarpCity-*.zip").Single();
+            using (var restorable = new PreparedSaves(previous, false, default))
+                Check(restorable.Slots.Single().Name == "FromVodka" && File.ReadAllText(restorable.Slots[0].Files[0]) == "v",
+                    "a damaged slot cannot prevent restoring healthy slots backed up in the same migration");
+            string damaged = Directory.GetFiles(backups,"校验失败的原件-*.zip").Single();
+            using (var archive = ZipFile.OpenRead(damaged))
+            using (var input = archive.GetEntry("slots/0/0")!.Open())
+            using (var original = new MemoryStream())
+            {
+                input.CopyTo(original);
+                Check(original.ToArray().SequenceEqual(broken) && SaveManager.BackupMessage(previous).Contains("另存"),
+                    "the separate damaged archive preserves the original bytes and the import message reports it");
+            }
             var archived=Directory.GetFiles(Path.Combine(v,"backups","shared-saves"),"extra.personal",SearchOption.AllDirectories).Single();
             Check(File.ReadAllText(archived)=="custom" && Directory.GetFiles(backups,"*.zip").Length>=3,"old native folders and both directions of conflicting saves remain recoverable");
             int count=Directory.GetFiles(backups,"*.zip").Length;
@@ -82,7 +104,11 @@ internal static class SharedSaveChecks
             Connect();
             Check(!Directory.Exists(transaction) && Read(root,"NewSlot")=="both" && Directory.Exists(link),"a shared profile recovers an interrupted native import before reconnecting");
             string renamed=Path.Combine(home,"new LARP");
+            Directory.CreateDirectory(Path.Combine(transaction,"ready"));
+            Directory.Move(canonical,Path.Combine(transaction,"before"));
             Connect(renamed);
+            Check(!Directory.Exists(transaction) && Directory.Exists(canonical),
+                "moving shared progress recovers the interrupted import at the previous LARP location");
             Check(Read(renamed,"FromVodka")=="new VODKA" && Read(root,"FromVodka")=="new VODKA" && new DirectoryInfo(link).LinkTarget==NativeSaves.Profile(renamed),
                 "changing the selected LARP folder carries shared progress and retains the old physical profile");
             Connect();

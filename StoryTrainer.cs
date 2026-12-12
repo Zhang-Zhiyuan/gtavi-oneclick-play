@@ -20,6 +20,7 @@ internal static class StoryTrainer
         internal bool Healthy => HostHealthy && QuickTools is not (TrainerQuickTools.Status.Damaged or TrainerQuickTools.Status.Conflict);
     }
     internal static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
+    internal static bool Supports(string? version) => version is "v1.3.0" or "v1.3.0-amd";
     internal static bool Enabled(string root) => File.Exists(Path.Combine(Folder(root), "enabled"));
 
     static bool FilesMatch(string dir)

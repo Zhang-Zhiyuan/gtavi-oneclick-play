@@ -28,6 +28,10 @@ public partial class MainWindow : Window
     readonly string? preferencesFolder;
     ReleaseInfo? release;
     Picture loadedPicture = Picture.Recommended;
+    Picture? savedPicture;
+    Picture? nvidiaSelection;
+    GpuPlatform? displayedPlatform;
+    string? settingsError;
     readonly Dictionary<string, ComboBox> detailBoxes = new();
     readonly Dictionary<string, string> loadedDetails = new();
     string loadedTextLanguage = "keep";
@@ -86,14 +90,13 @@ public partial class MainWindow : Window
         FrameGen.SelectionChanged += (_, _) => UpdateRenderNote();
         Fps.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_,_)=>UpdateFrameRateNote()));
         ConsoleMode.SelectionChanged += (_, _) => UpdateConsoleNote();
+        StreamBudget.SelectionChanged += (_, _) => UpdateConsoleNote();
         Channel.SelectionChanged += Channel_Changed;
         PlatformBox.SelectionChanged += Channel_Changed;
         Activated += (_,_) =>
         {
             if (!initialized || busy || VodkaSelected) return;
-            if (Value(TextLanguage)==loadedTextLanguage) ShowGameLanguage();
-            LoadTrainerState(keepChoice: true);
-            RefreshTrainer();
+            RefreshAfterGame();
         };
         Loaded += async (_, _) => { if (networkOnLoad) await CheckUpdates(automatic: true); };
         Closing += OnClosing;
@@ -113,9 +116,6 @@ public partial class MainWindow : Window
     void SetupChoices()
     {
         SetupPresets();
-        Set(Resolution, ("default","游戏默认"));
-        foreach (var res in new[]{"1280x720","1664x936","1920x1080","2560x1440","3440x1440","3840x2160","5120x1440"})
-            Set(Resolution,(res,res.Replace("x"," × ")));
         Set(Quality,("native","原生抗锯齿"),("ultra quality","超高质量"),("quality","质量"),("balanced","平衡"),("performance","性能"),("ultra performance","极致性能"),("default","游戏默认"));
         Set(Sharp,("default","游戏默认"),("off","关闭"));
         for(int i=1;i<=10;i++){ string v=(i/10m).ToString("0.#",CultureInfo.InvariantCulture);Set(Sharp,(v,v)); }
@@ -160,18 +160,16 @@ public partial class MainWindow : Window
         { release=pin;bundledOffer=true; }
         else cachedOnly=release!=null;
     }
-    void ShowDetails(string root)
+    void ShowDetails(string root, bool keepEdits = false)
     {
-        string file = Path.Combine(root, LocalFiles.Picture);
-        foreach (var group in GraphicsDetail.Options.GroupBy(option => option.Section))
+        var values = Picture.ReadSettings(root);
+        foreach (var option in GraphicsDetail.Options)
         {
-            var values = IniFile.Read(file, group.Key);
-            foreach (var option in group)
-            {
-                string current = values.GetValueOrDefault(option.Key, "default");
-                loadedDetails[option.Key] = current;
-                Choose(detailBoxes[option.Key], current);
-            }
+            string current = values.GetValueOrDefault(option.Key, "default");
+            var box = detailBoxes[option.Key];
+            if (!keepEdits || Value(box) == loadedDetails.GetValueOrDefault(option.Key, "default"))
+                Choose(box, current);
+            loadedDetails[option.Key] = current;
         }
     }
     Dictionary<string, string> DetailEdits() => detailBoxes
@@ -214,20 +212,92 @@ public partial class MainWindow : Window
         }
         Choose(TextLanguage,loadedTextLanguage);
     }
-    void SaveGameLanguage(string root)
+    void StoreLaunchSettings(string root, Picture picture)
     {
-        string selection=Value(TextLanguage);
-        if(selection!="keep" && selection!=loadedTextLanguage)
-            GameTextLanguage.Apply(root,selection);
+        var next = ReadPreferences(saveLaunch: true);
+        string gamePath = Path.Combine(root, "game-dir.txt");
+        var writes = new List<(string Path, string? Text)>();
+        if (LocalFiles.GameExists(next.GameDir) && (!File.Exists(gamePath) ||
+            !File.ReadAllText(gamePath).Trim().Equals(next.GameDir, StringComparison.OrdinalIgnoreCase)))
+            writes.Add((gamePath, next.GameDir + Environment.NewLine));
+        writes.Add((Preferences.FilePath(preferencesFolder), System.Text.Json.JsonSerializer.Serialize(next, LocalFiles.Json)));
+        string selection = Value(TextLanguage);
+        picture.Store(root, DetailEdits(), () =>
+        {
+            if (selection != "keep" && selection != loadedTextLanguage)
+                GameTextLanguage.Apply(root, selection);
+        }, writes);
+        prefs = next;
+        loadedPicture = picture;
+        savedPicture = picture;
+        ShowDetails(root);
         ShowGameLanguage();
     }
-    void ShowPicture(Picture p)
+    bool CommunityAvailable => TargetCard is { Platform: GpuPlatform.Nvidia } nvidia &&
+        Hardware.SupportsCommunityDlssFg(nvidia.Name) && (currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
+
+    Picture ForDisplay(Picture p)
     {
         p=p.ForPlatform(TargetPlatform,TargetCard);
-        bool communityAvailable = TargetCard is { Platform: GpuPlatform.Nvidia } nvidia &&
-            Hardware.SupportsCommunityDlssFg(nvidia.Name) && (currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
-        if (p.Generator == CommunityDlssg.Provider && !communityAvailable)
+        if (p.Generator == CommunityDlssg.Provider && !CommunityAvailable)
             p = p with { Generator = "fsr", FrameGeneration = p.FrameGeneration is "default" or "off" ? p.FrameGeneration : "2x" };
+        return p;
+    }
+
+    void RefreshAfterGame()
+    {
+        if (settingsError != null) { LoadInstallation(); return; }
+        if (Value(TextLanguage) == loadedTextLanguage) ShowGameLanguage();
+        LoadTrainerState(keepChoice: true);
+        RefreshTrainer();
+        if (currentVersion == null || recovery || needsRepair || Switching) return;
+        try { RefreshGameSettings(RootBox.Text); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { Status("暂时无法刷新画面设置。" + ex.Message, true); }
+    }
+
+    // F10 can save new values while the launcher is open. Only overlay the
+    // player's unsaved edits on the latest settings, including on a direct launch.
+    void RefreshGameSettings(string root)
+    {
+        if (savedPicture is not { } before) return;
+        var disk = ForDisplay(Picture.Load(root));
+        if (disk != before)
+        {
+            ShowPicture(MergePicture(before, ReadPicture(false), disk));
+            savedPicture = disk;
+        }
+        ShowDetails(root, keepEdits: true);
+        MatchPreset();
+    }
+
+    static Picture MergePicture(Picture before, Picture edit, Picture latest)
+    {
+        bool keepFrames = edit.FrameGeneration != before.FrameGeneration || edit.Generator != before.Generator;
+        return new(
+            edit.Resolution == before.Resolution ? latest.Resolution : edit.Resolution,
+            edit.Upscaler == before.Upscaler ? latest.Upscaler : edit.Upscaler,
+            edit.Quality == before.Quality ? latest.Quality : edit.Quality,
+            keepFrames ? edit.FrameGeneration : latest.FrameGeneration,
+            keepFrames ? edit.Generator : latest.Generator,
+            edit.Sharpening == before.Sharpening ? latest.Sharpening : edit.Sharpening,
+            edit.Reflex == before.Reflex ? latest.Reflex : edit.Reflex,
+            edit.Blur == before.Blur ? latest.Blur : edit.Blur,
+            edit.Fps == before.Fps ? latest.Fps : edit.Fps,
+            edit.StreamBudget == before.StreamBudget ? latest.StreamBudget : edit.StreamBudget);
+    }
+
+    void ShowPicture(Picture p)
+    {
+        p = ForDisplay(p);
+        displayedPlatform = TargetPlatform;
+        Resolution.Items.Clear();
+        Set(Resolution, ("default","游戏默认"));
+        foreach (var res in Picture.Resolutions)
+        {
+            if (res == "3840x1200" && (currentVersion == null || ReleaseInfo.CompareVersions(currentVersion, "v1.3.1") < 0)) continue;
+            Set(Resolution,(res,res.Replace("x"," × ")));
+        }
         Upscaler.Items.Clear();FrameGen.Items.Clear();
         if(TargetPlatform==GpuPlatform.Nvidia && (TargetCard==null || Hardware.SupportsDlss(TargetCard.Name))) Set(Upscaler,("dlss","NVIDIA DLSS"));
         Set(Upscaler,("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
@@ -237,7 +307,7 @@ public partial class MainWindow : Window
             for (int multiplier = 2; multiplier <= nativeLimit; multiplier++)
                 Set(FrameGen, ($"{multiplier}x|dlss", $"NVIDIA 官方 DLSS {multiplier}×"));
         else Set(FrameGen,("2x|fsr","FSR 2×"));
-        if (communityAvailable)
+        if (CommunityAvailable)
             foreach (string mode in CommunityDlssg.Modes)
                 Set(FrameGen, (mode + "|" + CommunityDlssg.Provider, $"社区 DLSS-G {mode[0]}×" + (mode == "2x" ? "" : "（实验）")));
         Set(FrameGen,("default","游戏默认"));
@@ -250,12 +320,16 @@ public partial class MainWindow : Window
         UpdateRenderNote();
         UpdateFrameRateNote();
     }
-    Picture ReadPicture(bool validate=true)
+    Picture PictureFromControls()
     {
         var fg=Value(FrameGen).Split('|',2);
         var generator = fg.Length == 2 ? fg[1] : loadedPicture.Generator == CommunityDlssg.Provider ? "fsr" : loadedPicture.Generator;
-        var pic=new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
-            generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim(),Value(StreamBudget)).ForPlatform(TargetPlatform,TargetCard);
+        return new Picture(Value(Resolution),Value(Upscaler),Value(Quality),fg[0],
+            generator,Value(Sharp),Value(Reflex),Value(Blur),Fps.Text.Trim(),Value(StreamBudget));
+    }
+    Picture ReadPicture(bool validate=true)
+    {
+        var pic=PictureFromControls().ForPlatform(TargetPlatform,TargetCard);
         if(validate)pic.Validate();return pic;
     }
     void UpdateRenderNote()
@@ -282,14 +356,28 @@ public partial class MainWindow : Window
                 ? " 键鼠可从 2× 开始，按 F9 查看游戏的插帧统计。"
                 : " 高倍率会占用更多 GPU 时间。接近显示器刷新率时，可选能达到目标的最低倍率。";
         }
-        RenderNote.Text=message;
+        RenderNote.Text=AspectHint(Value(Resolution), SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight) + message;
+    }
+
+    internal static string AspectHint(string resolution, double screenWidth, double screenHeight)
+    {
+        if (screenWidth <= 0 || screenHeight <= 0 || resolution.Split('x') is not [var w, var h] ||
+            !int.TryParse(w, out int width) || !int.TryParse(h, out int height) || width <= 0 || height <= 0) return "";
+        double ratio = width * screenHeight / (height * screenWidth);
+        if (Math.Abs(ratio - 1) < 0.02) return "";
+        return ratio > 1 ? "所选分辨率比主屏更宽，等比显示时上下可能出现黑边。" :
+            "所选分辨率比主屏更窄，等比显示时左右可能出现黑边。";
     }
 
     void UpdateConsoleNote()
     {
-        ConsoleNote.Text=Value(ConsoleMode)=="series-x"
+        bool seriesX = Value(ConsoleMode) == "series-x";
+        int limit = seriesX ? 6236 : 3977;
+        ConsoleNote.Text=seriesX
             ? "Series X 默认输出 4K，纹理和几何流送预算约 6236 MiB，适合显存充裕时保留更多细节。手选分辨率优先。"
             : "Series S 默认输出 1080p，纹理和几何流送预算约 3977 MiB，适合降低显存压力。手选分辨率优先。";
+        if (int.TryParse(Value(StreamBudget), out int budget) && budget > limit)
+            ConsoleNote.Text += $" 当前流送预算 {budget} MiB 超过主机默认值，游戏仍按约 {limit} MiB 流送。";
     }
 
     void UpdateFrameRateNote()
@@ -308,6 +396,7 @@ public partial class MainWindow : Window
         try
         {
             var installer=new Installer(RootBox.Text);
+            var beforeVersion = currentVersion;
             installedPlatform=GraphicsAdapters.Installed(installer.Root);
             currentVersion=LocalFiles.VersionAt(installer.Root);
             needsRepair=currentVersion==null ? LocalFiles.HasInstallation(installer.Root) : installer.MissingRuntimeFiles();
@@ -316,27 +405,27 @@ public partial class MainWindow : Window
             previousVersion=installer.RollbackVersion();
             AutoCleanCache.IsChecked=installer.AutoCleanCache;
             ShowRecommendation();
-            if(readPicture)
+            if(readPicture || settingsError != null)
             {
-                bool fresh=currentVersion==null && !needsRepair && !File.Exists(Path.Combine(installer.Root,LocalFiles.Picture))
-                    && !File.Exists(Path.Combine(installer.Root,"options.ini")) && !File.Exists(FrameRates.OverridePath(installer.Root));
-                var picture=Picture.Load(installer.Root);
-                if(fresh && recommendedPreset==null && TargetCard==null)
-                    picture=picture with { Upscaler="fsr", Reflex="off" };
-                ShowPicture(picture);
-                ShowDetails(installer.Root);
-                if(fresh && recommendedPreset!=null)
+                settingsError = null;
+                try { LoadPicture(installer.Root); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
-                    Fps.Text=recommendedPreset.Tier==GraphicsTier.Entry ? "30" : "60";
-                    ApplyPreset(recommendedPreset);
+                    savedPicture = null;
+                    settingsError = "无法读取画面设置，解除文件占用后切回启动器即可重试。" + ex.Message;
                 }
-                else MatchPreset();
                 ShowGameLanguage();
+            }
+            else if (beforeVersion != currentVersion)
+            {
+                ShowPicture(PictureFromControls());
+                MatchPreset();
             }
             string? game=LocalFiles.GameAt(installer.Root);
             if(!LocalFiles.GameExists(GameBox.Text)&&game!=null) GameBox.Text=game;
             if(recovery) Status("上次操作中断。点击「恢复安装」即可回到操作前的状态。",true);
             else if(needsRepair) Status("运行文件不完整，请先修复。",true);
+            else if(settingsError!=null) Status(settingsError,true);
             else if(currentVersion==null) Status("选择 LARP 目录后，点击「一键部署」。");
             else if(!LocalFiles.GameExists(GameBox.Text)) Status("请在「安装与恢复」选择游戏本体目录。");
             else Status("已读取本机设置，保存后将在下次启动时生效。");
@@ -344,6 +433,24 @@ public partial class MainWindow : Window
         catch(Exception ex){currentVersion=null; previousVersion=null; installedPlatform=null;recovery=false;needsRepair=false;Status(ex.Message,true);}
         LoadTrainerState();
         Refresh();
+    }
+    void LoadPicture(string root)
+    {
+        bool fresh = currentVersion == null && !needsRepair && !File.Exists(Path.Combine(root,LocalFiles.Picture))
+            && !File.Exists(Path.Combine(root,"options.ini")) && !File.Exists(FrameRates.OverridePath(root));
+        var picture = Picture.Load(root);
+        nvidiaSelection = TargetPlatform == GpuPlatform.Amd && installedPlatform == GpuPlatform.Nvidia ? picture : null;
+        if (fresh && recommendedPreset == null && TargetCard == null)
+            picture = picture with { Upscaler = "fsr", Reflex = "off" };
+        ShowPicture(picture);
+        savedPicture = loadedPicture;
+        ShowDetails(root);
+        if (fresh && recommendedPreset != null)
+        {
+            Fps.Text = recommendedPreset.Tier == GraphicsTier.Entry ? "30" : "60";
+            ApplyPreset(recommendedPreset);
+        }
+        else MatchPreset();
     }
     void LoadTrainerState(bool keepChoice = false)
     {
@@ -394,6 +501,13 @@ public partial class MainWindow : Window
             currentVersion==null?"部署 Windows "+TargetPlatform.Value.Label()+" 组件，首次启动会编译着色器。":
             compare==0?"当前版本一致，可以校验和修复运行文件。":
             compare<0?"当前通道发布的版本早于本机版本。":"更新会保留现有设置、键位和存档。";
+        if (!recovery && canDeploy && compare > 0 && !StoryTrainer.Supports(release!.BuildTag))
+        {
+            if (trainer.Enabled && StoryTrainer.Supports(currentVersion))
+                ReleaseNote.Text += " 更新后将暂停加载故事模式修改器。要继续使用，请保留当前版或在「安装与恢复」还原。";
+            else if (currentVersion == null)
+                ReleaseNote.Text += " 如需故事模式修改器，请在「安装与恢复」部署内置 v1.3.0。";
+        }
         if(cachedOnly && release!=null) ReleaseNote.Text+=" 版本信息来自上次检查。";
         RollbackNote.Text=previousVersion==null?"首次升级后，这里会显示可还原的版本。":"可还原至 "+previousVersion+"，保留个人存档与设置。";
         if(checking!=null) NetworkNote.Text="正在检查 LarpCity 官方发布…";
@@ -404,18 +518,19 @@ public partial class MainWindow : Window
         if(ChannelValue=="preview" && checking==null && checkError==null) NetworkNote.Text+=" 候选通道显示对应显卡的最新完整包。";
         RefreshLauncher();
         CheckButton.IsEnabled=!busy && checking==null && launcherChecking==null;
-        InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null);
+        bool canConfigure = currentVersion != null || needsRepair || settingsError == null;
+        InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null && canConfigure);
         var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
         bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
-        OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged;
-        ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery;
+        OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged && canConfigure;
+        ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery && canConfigure;
         RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
         CacheFields.IsEnabled=!busy && currentVersion!=null && !needsRepair && !recovery;
         PathFields.IsEnabled=!busy;
         ReleaseFields.IsEnabled=!busy;
-        GraphicsFields.IsEnabled=!busy;
+        GraphicsFields.IsEnabled=!busy && settingsError==null;
         LaunchFields.IsEnabled=!busy;
-        SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching;
+        SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching && settingsError==null;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
         LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
         RefreshTrainer();
@@ -423,7 +538,7 @@ public partial class MainWindow : Window
     }
     void RefreshTrainer()
     {
-        bool trainerSupported = currentVersion is "v1.3.0" or "v1.3.0-amd";
+        bool trainerSupported = StoryTrainer.Supports(currentVersion);
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? "请先部署内置 NVIDIA 或 AMD 版 LARP v1.3.0。" :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
@@ -476,9 +591,9 @@ public partial class MainWindow : Window
         StatusText.Text=text;
         StatusText.Foreground=error?Brushes.Firebrick:new SolidColorBrush(Color.FromRgb(48,87,67));
     }
-    void StorePreferences(bool saveLaunch=false, bool saveVodka=false)
+    Preferences ReadPreferences(bool saveLaunch=false, bool saveVodka=false)
     {
-        var next=new Preferences
+        return new Preferences
         {
             InstallRoot=RootBox.Text, GameDir=GameBox.Text, Channel=ChannelValue, Platform=Value(PlatformBox),
             Engine=VodkaSelected ? "vodka" : "larp", VodkaRoot=VodkaRootBox.Text,
@@ -490,6 +605,10 @@ public partial class MainWindow : Window
             PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud,
             HudOnLeft=saveLaunch ? Value(MonitorSide) == "left" : prefs.HudOnLeft
         };
+    }
+    void StorePreferences(bool saveVodka=false)
+    {
+        var next = ReadPreferences(saveVodka:saveVodka);
         next.Store(preferencesFolder);
         prefs=next;
     }
@@ -497,7 +616,7 @@ public partial class MainWindow : Window
     {
         checking?.Cancel();
         if(TargetPlatform is not {} platform){checking=null;Refresh();return;}
-        if(automatic && release!=null && cachedOnly && LauncherUpdate.Recent(release.Checked)){checking=null;Refresh();return;}
+        if(automatic && release!=null && !bundledOffer && checkError==null && LauncherUpdate.Recent(release.Checked)){checking=null;Refresh();return;}
         using var operation=new CancellationTokenSource();
         checking=operation;
         string channel=ChannelValue;
@@ -572,12 +691,23 @@ public partial class MainWindow : Window
     async void Channel_Changed(object sender,SelectionChangedEventArgs e)
     {
         if(!initialized)return;
-        if(sender==PlatformBox)
+        if(sender==PlatformBox && settingsError==null)
         {
             var preset=SelectedPreset;
             ShowRecommendation();
-            if(preset!=null) ApplyPreset(preset);
-            else { ShowPicture(ReadPicture(false)); MatchPreset(); }
+            // PlatformBox already points to the new GPU. Capture the displayed
+            // values before mapping a custom NVIDIA configuration to Radeon.
+            var controls = PictureFromControls();
+            if (displayedPlatform == GpuPlatform.Nvidia && TargetPlatform == GpuPlatform.Amd)
+                nvidiaSelection = preset == null ? controls : null;
+            if (displayedPlatform == GpuPlatform.Amd && TargetPlatform == GpuPlatform.Nvidia && nvidiaSelection != null)
+            {
+                ShowPicture(MergePicture(nvidiaSelection.ForPlatform(GpuPlatform.Amd), controls, nvidiaSelection));
+                nvidiaSelection = null;
+                MatchPreset();
+            }
+            else if(preset!=null) ApplyPreset(preset);
+            else { ShowPicture(controls); MatchPreset(); }
         }
         LoadOffer();Refresh();
         try{StorePreferences();}catch(Exception ex){Status(ex.Message,true);}
@@ -614,7 +744,6 @@ public partial class MainWindow : Window
     void SaveSettings()
     {
         var root=LocalFiles.BasePath(RootBox.Text);
-        var pic=ReadPicture();
         var installer = new Installer(root);
         if(installer.NeedsRecovery)throw new IOException("请先恢复中断的安装。");
         using var guard=LocalFiles.Lock(root);
@@ -622,15 +751,8 @@ public partial class MainWindow : Window
         if(LocalFiles.VersionAt(root)==null)throw new IOException("请先部署 LARP。");
         if(installer.MissingRuntimeFiles())throw new IOException("LARP 运行文件不完整，请先校验并修复。");
         if(GraphicsAdapters.Installed(root) is {} edition && edition!=TargetPlatform)throw new IOException("请先切换安装版本或选回当前显卡版本。");
-        pic.Store(root, DetailEdits(), () => { SaveGameLanguage(root); StorePreferences(true); });
-        ShowDetails(root);
-        if(LocalFiles.GameExists(GameBox.Text))
-        {
-            string file=Path.Combine(root,"game-dir.txt");
-            if(!File.Exists(file)||!File.ReadAllText(file).Trim().Equals(GameBox.Text,StringComparison.OrdinalIgnoreCase))
-                LocalFiles.Text(file,GameBox.Text+Environment.NewLine);
-        }
-        loadedPicture=pic;
+        RefreshGameSettings(root);
+        StoreLaunchSettings(root, ReadPicture());
     }
     async void Save_Click(object sender,RoutedEventArgs e)
     {
@@ -730,8 +852,7 @@ public partial class MainWindow : Window
             {
                 using var guard=LocalFiles.Lock(installer.Root);
                 LocalFiles.RequireStopped(installer.Root);
-                initial.Store(installer.Root, DetailEdits(), () => { SaveGameLanguage(installer.Root); StorePreferences(true); });
-                ShowDetails(installer.Root);
+                StoreLaunchSettings(installer.Root, initial);
                 ShowPicture(initial);
             }
         },success,true,()=>success+installer.CleanupMessage);

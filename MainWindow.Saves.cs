@@ -119,7 +119,7 @@ public partial class MainWindow
             var selected = preview.SelectedNames;
             progress.Report(new("正在备份同名存档并导入所选槽位…"));
             var backup = await Task.Run(() => SaveManager.Import(root, prepared, selected, local, ct));
-            message = $"已导入 {selected.Count} 项。" + (backup == null ? "" : "旧进度已备份至 " + backup);
+            message = $"已导入 {selected.Count} 项。" + (backup == null ? "" : SaveManager.BackupMessage(backup));
             if (selected.Contains("SettingsProfileSettings")) ShowGameLanguage();
         }, "", true, () => message);
         if (!closing && Tabs.SelectedItem == SavesTab) await ReadSavesAsync();

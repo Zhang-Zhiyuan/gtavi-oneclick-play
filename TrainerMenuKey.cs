@@ -39,11 +39,12 @@ internal static class TrainerMenuKey
     internal const string GuardKey = "oneclick_visual_ini_guard";
     internal const string Defaults = GuardKey + "=1\nlanguage=zh-CN\nmenu_key=Home\n";
     static readonly Regex FirstSetting = new(@"^(?<indent>[ \t]*)(?<key>[^#;\[ \t\r\n=][^\r\n=]*?)[ \t]*=", RegexOptions.Multiline);
+    static bool UnsupportedEncoding(string text) => text.Contains('\0') ||
+        text.StartsWith("\u00ff\u00fe", StringComparison.Ordinal) || text.StartsWith("\u00fe\u00ff", StringComparison.Ordinal);
     static string RecoverVisualHeader(string text, bool protect)
     {
         // ViceHook accepts single-byte encodings and UTF-8. Leave an unsupported wide-character file intact.
-        if (text.Contains('\0') || text.StartsWith("\u00ff\u00fe", StringComparison.Ordinal) ||
-            text.StartsWith("\u00fe\u00ff", StringComparison.Ordinal)) return text;
+        if (UnsupportedEncoding(text)) return text;
         var first = FirstSetting.Match(text);
         var key = first.Groups["key"];
         string name = key.Value;
@@ -61,12 +62,15 @@ internal static class TrainerMenuKey
     }
     // Kerosene reads bytes, strips an optional UTF-8 BOM and compares ASCII keys.
     // Map each byte to one char so editing a key also preserves comments in legacy encodings.
-    static string Contents(string path, out bool bom)
+    static string Contents(string path, out bool bom, bool requireReadable = true)
     {
         LocalFiles.NoLinks(path);
         byte[] bytes = File.Exists(path) ? File.ReadAllBytes(path) : [];
         bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-        return Encoding.Latin1.GetString(bytes.AsSpan(bom ? Encoding.UTF8.Preamble.Length : 0));
+        string text = Encoding.Latin1.GetString(bytes.AsSpan(bom ? Encoding.UTF8.Preamble.Length : 0));
+        if (requireReadable && UnsupportedEncoding(text))
+            throw new InvalidDataException("无法读取修改器呼出键，请将 Kerosene 的 settings.ini 保存为 UTF-8 后重试。");
+        return text;
     }
     static void Write(string path, string text, bool bom) => LocalFiles.AtomicWrite(path, file =>
     {
@@ -76,7 +80,7 @@ internal static class TrainerMenuKey
     internal static void PrepareForLaunch(string root)
     {
         string path = Settings(root);
-        var original = Contents(path, out bool bom);
+        var original = Contents(path, out bool bom, requireReadable: false);
         var repaired = RecoverVisualHeader(original, protect: true);
         if (original != repaired) Write(path, repaired, bom);
     }

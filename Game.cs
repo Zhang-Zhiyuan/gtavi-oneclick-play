@@ -77,7 +77,7 @@ public static class Game
             env["LARP_MFG_UNLOCKER"] = "0";
             env["LARP_FG_BACKEND"] = "ngx";
             env["LARP_FRAME_GENERATOR"] = "dlss";
-            var savedMode = IniFile.Read(Path.Combine(root, LocalFiles.Picture), "picture").GetValueOrDefault("frame_generation", "default");
+            var savedMode = Picture.ReadSettings(root).GetValueOrDefault("frame_generation", "default");
             var mode = Hardware.NativeDlssMode(savedMode, nativeLimit);
             if (mode != savedMode) env["LARP_FRAME_GENERATION"] = mode;
         }

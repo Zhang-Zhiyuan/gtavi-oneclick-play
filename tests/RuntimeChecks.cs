@@ -228,6 +228,23 @@ internal static class RuntimeChecks
             "the RTX 2080 Ti graphics menu saves and restores the community provider");
         restored.Close();
         var oldPicture = Picture.Load(olderGpuRoot);
+        var custom = Path.Combine(olderGpuRoot, LocalFiles.Picture);
+        File.AppendAllText(custom, "\n[custom]\nresolution = 1440P\nupscaler = DLSS\nframe_generator = 1\nframe_generation = 2\n" +
+            "reflection_quality = 2  ; my reflection\ntexture_detail = FULL\nFrame_Generation = off\n");
+        var legacy = new MainWindow(olderPrefs, service, false, home, olderCards);
+        Check(((ComboBox)legacy.FindName("FrameGen")).Text.StartsWith("社区 DLSS-G 3×") &&
+            ((ComboBox)legacy.FindName("Resolution")).Text == "2560 × 1440" &&
+            ((ComboBox)legacy.FindName("Upscaler")).Text == "NVIDIA DLSS",
+            "custom F10 settings reopen with the effective multiplier, resolution and provider");
+        var legacyPreset = (ComboBox)legacy.FindName("PresetBox");
+        legacyPreset.SelectedItem = legacyPreset.Items.Cast<object>().Single(o => o.ToString() == GraphicsPreset.All[0].Label);
+        ((Button)legacy.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        legacy.Close();
+        var legacySettings = IniFile.Read(custom, "custom");
+        Check(legacySettings["resolution"] == "1920x1080" && legacySettings["reflection_quality"] == "low" &&
+            legacySettings["texture_detail"] == "2 levels down" && File.ReadAllText(custom).Contains("reflection_quality = low  ; my reflection") &&
+            File.ReadAllText(custom).Contains("Frame_Generation = off"),
+            "applying a preset updates the effective entries outside standard sections and preserves comments and unrelated keys");
         (oldPicture with { FrameGeneration="6x" }).Store(olderGpuRoot);
         foreach (var (gpu, limit) in new[] { ("RTX 4070 Ti SUPER", 2), ("GeForce RTX 5090 D V2", 6) })
         {
@@ -250,6 +267,51 @@ internal static class RuntimeChecks
         return false;
     }
 
+    static void GameSettingsChecks(string root)
+    {
+        string path = Path.Combine(root, LocalFiles.Picture);
+        string build = Path.Combine(root, "BUILD.txt");
+        const string folder = @"D:\My #1 games; cache\pipelines";
+        const string cacheLine = "pipeline_cache_dir = \"" + folder + "\" ; my path";
+        LocalFiles.Text(path, "[picture]\nupscaler = fsr\nupscaler = \"DLSS\" ; after \"old\"\n" +
+            "frame_generation = \"2\"\nframe_generator = \"1\"\nresolution = \"1440P\"\n" +
+            "upscaler_sharpening = \"0\"\nreflex = \"2\"\nmotion_blur = \"off\"\n" +
+            "upscaler_mode = \"0.6666667\"\n[layer]\n" + cacheLine + "\n");
+        foreach (var version in new[] { "v1.3.0", "v1.3.1-rc.3" })
+        {
+            LocalFiles.Text(build, $"LarpCity {version} - Windows NVIDIA");
+            Check(Picture.Load(root).Upscaler == "fsr" && !IniFile.SupportsQuotedSettings(root),
+                version + " uses the original plain syntax and ignores a quoted override");
+        }
+        foreach (var version in new[] { "v1.3.1-rc.4", "v1.3.1", "v1.3.1-amd" })
+        {
+            LocalFiles.Text(build, $"LarpCity {version}");
+            Check(Picture.Load(root) is { Upscaler:"dlss", FrameGeneration:"3x", Generator:"dlss",
+                Resolution:"2560x1440", Quality:"quality", Sharpening:"off", Reflex:"boost", Blur:"off" },
+                version + " parses quoted choices and numeric aliases from the game settings");
+        }
+        var picture = Picture.Load(root);
+        picture.Store(root);
+        Check(Picture.Load(root) == picture && File.ReadAllText(path).Contains("upscaler = dlss ; after \"old\"") &&
+            File.ReadAllText(path).Contains(cacheLine) && IniFile.ReadGameSettings(path, true)["pipeline_cache_dir"] == folder,
+            "saving aliases preserves the effective values, inline comment and quoted custom cache path");
+        string replacement = @"E:\#2; alternate";
+        string updated = IniFile.RenderGameSettings(path, true, ("layer", new() { ["pipeline_cache_dir"] = replacement }))!;
+        File.WriteAllText(path, updated + "broken = \"a\"junk ; note\npadded = \" a \"#note\n");
+        var settings = IniFile.ReadGameSettings(path, true);
+        Check(settings["pipeline_cache_dir"] == replacement && updated.Contains("\" ; my path") &&
+            settings["broken"] == "\"a\"junk" && settings["padded"] == " a ",
+            "quoted paths retain literal delimiters, malformed quotes fall back to plain syntax");
+        foreach (var (value, mode) in new[] { ("0","off"), ("off","off"), ("1","2x"), ("5","6x"), ("default","default") })
+        {
+            File.AppendAllText(path, $"frame_generation = {value}\n");
+            var loaded = Picture.Load(root);
+            loaded.Store(root);
+            Check(loaded.FrameGeneration == mode && Picture.Load(root) == loaded,
+                "game frame setting survives a full read and save: " + value);
+        }
+    }
+
     static void Presets()
     {
         GraphicsCard Card(string name, GpuPlatform vendor, int gb) => new(name,vendor,(ulong)gb<<30);
@@ -257,7 +319,8 @@ internal static class RuntimeChecks
         foreach(var (card,tier) in new[] {
             (Card("GeForce RTX 3050",nv,6), GraphicsTier.Entry), (Card("GeForce RTX 3060",nv,12),GraphicsTier.Balanced),
             (Card("GeForce RTX 2080 Ti",nv,22), GraphicsTier.Quality), (Card("RTX 4090 Laptop GPU",nv,16),GraphicsTier.Quality),
-            (Card("GeForce RTX 4080",nv,16),GraphicsTier.Ultra), (Card("Radeon RX 6500 XT",amd,4),GraphicsTier.Entry),
+            (Card("GeForce RTX 4080",nv,16),GraphicsTier.Ultra), (Card("RTX4090D",nv,24),GraphicsTier.Ultra),
+            (Card("GeForce RTX 5090DV2",nv,24),GraphicsTier.Ultra), (Card("Radeon RX 6500 XT",amd,4),GraphicsTier.Entry),
             (Card("Radeon RX 6600 XT",amd,8),GraphicsTier.Balanced), (Card("Radeon RX 6700 XT",amd,12),GraphicsTier.Quality),
             (Card("Radeon RX 7900 XTX",amd,24),GraphicsTier.Ultra), (Card("Radeon RX 9070 XT",amd,16),GraphicsTier.Ultra),
             (Card("Radeon 780M",amd,0),GraphicsTier.Entry), (Card("Unknown GPU",amd,24),GraphicsTier.Balanced)})
@@ -526,6 +589,20 @@ internal static class RuntimeChecks
             !Hardware.SupportsCommunityDlssFg("GTX 1660"), "community hardware selection includes consumer Turing/Ampere");
         Check(!Start().Environment.ContainsKey(variable) && !Directory.Exists(folder), "existing installations do not activate or deploy the community provider");
         picture.Store(root);
+        var originalSettings = File.ReadAllText(settings);
+        File.AppendAllText(settings, "\n[custom]\nresolution = 4K\nupscaler = DLSS\nframe_generator = 1\n" +
+            "frame_generation = 2\nframe_generation = invalid\nFRAME_GENERATION = off\nupscaler_mode = 0.58\n");
+        var custom = Picture.Load(root);
+        Check(custom is {Resolution:"3840x2160",Upscaler:"dlss",Generator:CommunityDlssg.Provider,FrameGeneration:"3x",Quality:"balanced"} &&
+            Start().Environment.ContainsKey(variable) && Start("RTX 4080").Environment["LARP_FRAME_GENERATION"]=="2x" &&
+            !Start("RTX 5090").Environment.ContainsKey(variable),
+            "LARP file numbers count generated frames, independent of the native multiplier override");
+        Check(custom.ForPlatform(GpuPlatform.Amd) is {Upscaler:"fsr",Generator:"fsr",FrameGeneration:"2x",Reflex:"off"},
+            "Radeon converts custom DLSS aliases when switching from a community profile");
+        Check((custom with { Generator = "fsr" }).ForPlatform(GpuPlatform.Amd).FrameGeneration == "2x" &&
+            (custom with { Generator = "fsr", FrameGeneration = "off" }).ForPlatform(GpuPlatform.Amd).FrameGeneration == "off",
+            "the FSR launcher choice reflects the engine's single generated frame and preserves disabled mode");
+        File.WriteAllText(settings, originalSettings);
         Directory.CreateDirectory(folder);
         string interrupted = Path.Combine(folder, $"oneclick-package.txt.lm-{Guid.NewGuid():N}.tmp");
         File.WriteAllText(interrupted, CommunityDlssg.Version[..2]);
@@ -655,6 +732,7 @@ internal static class RuntimeChecks
         Check(HardwareHud.SideOffset(300, 140, 295, 110, 18, false) == (3, 15),
             "a narrow window keeps the HUD inside its client");
         Presets();
+        GameSettingsChecks(Path.Combine(home, "game-settings"));
         var service=new Releases(Path.Combine(home,"cache"));
         var amd=Releases.BuiltIn(GpuPlatform.Amd);var nv=Releases.BuiltIn(GpuPlatform.Nvidia);
         Check(Releases.Packaged && amd.BuildTag=="v1.3.0-amd" && nv.BuildTag=="v1.3.0","both built-in catalog entries");

@@ -13,9 +13,14 @@ internal static class GraphicsAdapters
     {
         var path = Path.Combine(root, "BUILD.txt");
         if (!File.Exists(path)) return null;
-        var header = File.ReadLines(path).FirstOrDefault() ?? "";
+        return FromBuildHeader(File.ReadLines(path).FirstOrDefault() ?? "");
+    }
+
+    internal static GpuPlatform? FromBuildHeader(string header)
+    {
+        if (header.Contains("Windows NVIDIA", StringComparison.OrdinalIgnoreCase)) return GpuPlatform.Nvidia;
         if (Regex.IsMatch(header, @"\b(?:AMD|Radeon)\b", RegexOptions.IgnoreCase)) return GpuPlatform.Amd;
-        return header.Contains("Windows NVIDIA", StringComparison.OrdinalIgnoreCase) ? GpuPlatform.Nvidia : null;
+        return null;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

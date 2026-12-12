@@ -44,7 +44,7 @@ internal static class CommunityDlssg
     internal static void ConfigureLaunch(string root, string gpu, ProcessStartInfo start)
     {
         if (!Selected(root)) return;
-        var settings = IniFile.Read(Path.Combine(root, LocalFiles.Picture), "picture");
+        var settings = Picture.ReadSettings(root);
         if (settings.GetValueOrDefault("frame_generator") != "dlss" ||
             settings.GetValueOrDefault("frame_generation", "off") is "default" or "off") return;
         if (!Modes.Contains(settings.GetValueOrDefault("frame_generation")) ||
@@ -110,7 +110,7 @@ internal static class CommunityDlssg
             LocalFiles.AtomicWrite(file, output => payload.CopyTo(output));
             if (LocalFiles.Hash(file) != digest) throw new IOException("社区 DLSS 插帧组件校验失败。\n" + file);
         }
-        string mode = IniFile.Read(Path.Combine(root, LocalFiles.Picture), "picture")["frame_generation"];
+        string mode = Picture.ReadSettings(root)["frame_generation"];
         int generated = Array.IndexOf(Modes, mode) + 1;
         if (generated == 0) throw new IOException("社区 DLSS 插帧倍率无效。");
         string ini = Path.Combine(folder, "dlssg_sm86.ini");

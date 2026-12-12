@@ -125,7 +125,7 @@ public sealed partial class Installer
                 using var pinned = ArchivedCache.PinDirectory(dir);
                 if (pinned == null) continue;
                 var s = Load(id);
-                if (s.SaveCache && s.BeforeVersion != null && Guid.TryParseExact(s.RetiredCacheId, "N", out _))
+                if ((s.SaveCache || s.RestoreEmptyCache) && s.BeforeVersion != null && Guid.TryParseExact(s.RetiredCacheId, "N", out _))
                     archives.Add((dir, "later-cache-" + s.RetiredCacheId));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -138,11 +138,16 @@ public sealed partial class Installer
             var live = Path.Combine(Root, "cache");
             var settings = Path.Combine(Root, LocalFiles.Picture);
             LocalFiles.NoLinks(settings);
-            var custom = new[] { IniFile.Read(settings, "layer").GetValueOrDefault("pipeline_cache_dir"),
+            // A rollback can change whether an inline '#' or ';' is part of a
+            // quoted path. Protect both interpretations when considering deletion.
+            var custom = new[] { IniFile.ReadGameSettings(settings, false).GetValueOrDefault("pipeline_cache_dir"),
+                IniFile.ReadGameSettings(settings, true).GetValueOrDefault("pipeline_cache_dir"),
                 Environment.GetEnvironmentVariable("LARP_PIPELINE_CACHE_DIR"), Environment.GetEnvironmentVariable("LARP_CACHE_DIR") };
             var overrides = new List<string>();
-            foreach (var value in custom)
+            foreach (var raw in custom)
             {
+                // Match LARP's path parsing, including quoted values inherited from cmd.
+                var value = raw?.Trim().Trim('"').Trim();
                 if (string.IsNullOrWhiteSpace(value) || value.Equals("default", StringComparison.OrdinalIgnoreCase)) continue;
                 string path;
                 try { path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(value, Root)); }

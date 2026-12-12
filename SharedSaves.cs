@@ -85,12 +85,16 @@ internal static class SharedSaves
             if (File.Exists(Active(vodka.Root))) previous = LocalFiles.BasePath(File.ReadAllText(Active(vodka.Root)));
             if (previous == null || !Same(current, NativeSaves.Profile(previous)) || !HasStore(previous))
                 throw new IOException("VODKA 存档已有指向其他位置的连接，请先核对原存档位置。");
-            CheckTarget(previous);
         }
         else LocalFiles.NoLinks(link);
         if (File.Exists(link)) throw new IOException("存档路径被普通文件占用，请检查 " + link);
         using var previousLock = previous == null ? null : LocalFiles.Lock(previous);
-        if (previous != null) LocalFiles.RequireStopped(previous);
+        if (previous != null)
+        {
+            // Lock recovers a profile moved aside by an interrupted import.
+            CheckTarget(previous);
+            LocalFiles.RequireStopped(previous);
+        }
         if (!HasStore(root)) LocalFiles.Text(StoreFile(root), StoreId);
         Directory.CreateDirectory(target);
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
@@ -170,8 +174,12 @@ internal static class SharedSaves
             if (!byName.TryGetValue(slot.Name, out var other)) { take.Add(slot.Name); continue; }
             if (slot.Manifest.AsSpan().SequenceEqual(other.Manifest) &&
                 slot.Files.Select(LocalFiles.Hash).SequenceEqual(other.Files.Select(LocalFiles.Hash))) continue;
-            if (slot.ModifiedUtc > other.ModifiedUtc) take.Add(slot.Name);
-            else keepBackup.Add(slot);
+            if (slot.ModifiedUtc > other.ModifiedUtc) { take.Add(slot.Name); continue; }
+            // Only let a healthy local revision win by date. ImportLocked retains
+            // the damaged revision and backs it up before adding the intact copy.
+            try { NativeSaves.CheckGameData(other, false, ct); }
+            catch (InvalidDataException) { take.Add(slot.Name); continue; }
+            keepBackup.Add(slot);
         }
         if (keepBackup.Count != 0)
         {
