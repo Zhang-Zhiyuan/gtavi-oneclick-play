@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using LarpManager;
 
 internal static class VodkaChecks
@@ -21,12 +22,15 @@ internal static class VodkaChecks
         public byte[] Zip = Package();
         public string Digest => Convert.ToHexString(SHA256.HashData(Zip)).ToLowerInvariant();
         public bool Corrupt;
+        public bool Offline;
         public int Requests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             Requests++;
             var uri = req.RequestUri!;
+            if (Offline || uri.AbsolutePath.Contains("/"+GitHubReleases.Launcher+"/"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             if (uri.Host == "api.github.com" && uri.AbsolutePath == "/repos/skuza-oss/vodka/releases/latest")
             {
                 var assets = new[]{ new { name="vodka-win64.zip",size=Zip.Length,id=1,digest="sha256:"+Digest } };
@@ -93,6 +97,31 @@ internal static class VodkaChecks
         Reject(()=>VodkaRuntime.Extract(unsafeZip,root,default),"archive traversal rejected");
         var offer=runtime.Latest(default).GetAwaiter().GetResult();
         Check(offer.Sha256==source.Digest && offer.Tag==source.Tag,"official platform asset and digest");
+        if (Releases.BundledVodka is {} pin)
+        {
+            int initialRequests=source.Requests;
+            var future=offer with {Tag="v9.0.0"};
+            Check(pin.Tag=="v0.6.3" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
+                VodkaRuntime.PreferredOffer(null)==pin && VodkaRuntime.PreferredOffer(offer)==pin,
+                "offline and stale feeds prefer the bundled stable VODKA");
+            Check(VodkaRuntime.PreferredOffer(future)==future &&
+                VodkaRuntime.PreferredOffer(pin with {Id=0, Published=default, Sha256=pin.Sha256.ToUpperInvariant()})==pin,
+                "newer online VODKA wins and matching web metadata uses the embedded archive");
+            var zip=Path.Combine(home,"embedded-vodka.zip");
+            Check(!Releases.CopyBundledVodka(pin with {Sha256=source.Digest},zip,default).GetAwaiter().GetResult() &&
+                !Releases.CopyBundledVodka(pin with {Bytes=pin.Bytes-1},zip,default).GetAwaiter().GetResult() && !File.Exists(zip),
+                "same VODKA tag cannot substitute a different hash or size");
+            Reject(()=>Releases.CopyBundledVodka(pin,zip,new CancellationToken(true)).GetAwaiter().GetResult(),
+                "cancelled embedded archive extraction");
+            Check(!File.Exists(zip) && Releases.CopyBundledVodka(pin,zip,default).GetAwaiter().GetResult() &&
+                LocalFiles.Hash(zip)==pin.Sha256.ToLowerInvariant() && new FileInfo(zip).Length==pin.Bytes,
+                "embedded VODKA roundtrip matches release SHA-256 and length");
+            var extracted=Path.Combine(home,"embedded-vodka");
+            VodkaRuntime.Extract(zip,extracted,default);
+            Check(File.Exists(Path.Combine(extracted,"vodka.exe")) && File.Exists(Path.Combine(extracted,"scripts","get-runtimes.ps1")) &&
+                Directory.EnumerateFiles(Path.Combine(extracted,"shader-replace"),"*.dxil").Any() && source.Requests==initialRequests,
+                "real embedded VODKA core, verifier and shaders extract without a release request");
+        }
         runtime.Install(offer,larp,game,Old,quiet,default).GetAwaiter().GetResult();
         var first=runtime.Installed()!;
         Check(runtime.Ready(first) && first.LegacyFrames && File.Exists(Path.Combine(runtime.BuildPath(first),"mfg","MFGUnlocker.dll")),"complete RTX 20 deployment");
@@ -118,7 +147,7 @@ internal static class VodkaChecks
         File.Delete(dependency);
         Check(!runtime.Ready(first),"missing Streamline dependency blocks launch");
         File.WriteAllText(dependency,"xxxx");
-        runtime.Install(null,larp,game,Old,quiet,default).GetAwaiter().GetResult();
+        runtime.Install(offer,larp,game,Old,quiet,default).GetAwaiter().GetResult();
         first=runtime.Installed()!;
         Check(source.Requests>requests && runtime.Ready(first) && File.ReadAllText(Path.Combine(runtime.BuildPath(first),"streamline","sl.common.dll"))=="test","same-size damaged dependency triggers verified repair");
         string inventory=Path.Combine(runtime.BuildPath(first),".oneclick-files.json");
@@ -156,6 +185,11 @@ internal static class VodkaChecks
         Check(File.ReadAllText(userSave)=="progress" && File.ReadAllText(cache)=="compiled" && File.Exists(sentinel) && File.ReadAllText(customized)=="custom shader" &&
             File.ReadAllText(Path.Combine(runtime.BuildPath(second),"ultrawide","uw-options.ini"))=="custom fov","save, cache, custom files and ultrawide settings survive update");
         Reject(()=>runtime.Install(offer,larp,game,Ada,quiet,default).GetAwaiter().GetResult(),"older release cannot replace active build");
+        int beforeConflict=source.Requests;
+        Reject(()=>runtime.Install(updated with {Sha256=new string('1',64)},larp,game,Ada,quiet,default).GetAwaiter().GetResult(),
+            "same-tag VODKA with a different archive cannot replace the active build");
+        Check(source.Requests==beforeConflict && runtime.Installed()==second,
+            "same-tag conflict does not download or change the activation receipt");
         string? inherited=Environment.GetEnvironmentVariable("LARP_MFG_UNLOCKER");
         try
         {
@@ -189,6 +223,45 @@ internal static class VodkaChecks
         Check(saved.Engine=="vodka" && saved.Console=="series-x" && saved.Input=="auto" && tabs.SelectedItem==window.FindName("VodkaTab") &&
             ((TabItem)window.FindName("SavesTab")).Visibility==Visibility.Visible &&
             ((Button)window.FindName("PlayButton")).IsEnabled,"engine switch persists without touching LARP settings and selects playable runtime");
+        if (Releases.BundledVodka is {} bundled)
+        {
+            var action=(Button)window.FindName("InstallButton");
+            var check=(Button)window.FindName("CheckButton");
+            var version=(TextBlock)window.FindName("OnlineVersion");
+            var note=(TextBlock)window.FindName("ReleaseNote");
+            void CheckUpdates()
+            {
+                check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var stop=DateTime.UtcNow.AddSeconds(10);
+                while (!check.IsEnabled && DateTime.UtcNow<stop)
+                    app.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+                if(!check.IsEnabled)throw new TimeoutException("VODKA update check did not finish");
+            }
+            Check(((TextBlock)window.FindName("ChannelCaption")).Text.Contains("内置") &&
+                version.Text==bundled.Tag && action.IsEnabled && (string)action.Content=="一键更新" && note.Text.Contains("运行库"),
+                "offline VODKA UI offers an upgrade and distinguishes required runtime downloads");
+            CheckUpdates();
+            Check(version.Text==bundled.Tag && action.IsEnabled,"older official index cannot hide the bundled VODKA");
+            source.Tag="v9.0.0";
+            CheckUpdates();
+            Check(version.Text==source.Tag && action.IsEnabled,"newer official VODKA overrides the bundle");
+            source.Offline=true;
+            CheckUpdates();
+            Check(version.Text==bundled.Tag && action.IsEnabled && note.Text.Contains("失败"),
+                "failed refresh returns to the embedded VODKA offer instead of a stale network download");
+            source.Offline=false;
+            source.Tag=updated.Tag;
+            foreach (var tag in new[]{bundled.Tag,"v9.0.0"})
+            {
+                combo.SelectedIndex=0;
+                LocalFiles.Save(Path.Combine(root,"active.json"),second with {Tag=tag});
+                combo.SelectedIndex=1;
+                Check(!action.IsEnabled && ((Button)window.FindName("PlayButton")).IsEnabled &&
+                    (string)action.Content==(tag==bundled.Tag ? "校验值不同" : "本机版本较新"),
+                    "offline VODKA UI preserves a different active archive at "+tag);
+            }
+            LocalFiles.Save(Path.Combine(root,"active.json"),second);
+        }
         combo.SelectedIndex=0;
         Check(tabs.Visibility==Visibility.Visible && LocalFiles.Read<Preferences>(prefsFile).Engine=="larp","switch back restores LARP UI");
         window.Close();

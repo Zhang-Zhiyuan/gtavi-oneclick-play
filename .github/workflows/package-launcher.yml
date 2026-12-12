@@ -51,6 +51,6 @@ jobs:
           $draft = gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft
           if ($LASTEXITCODE -or $draft -ne 'true') { throw 'Expected a draft release for this tag' }
           gh release upload $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --clobber `
-            "$env:RUNNER_TEMP/GTAVI-OneClick-Play-win-x64.exe#GTAVI 一键玩.exe（Windows x64 离线版）" `
+            "$env:RUNNER_TEMP/GTAVI-OneClick-Play-win-x64.exe#GTAVI 一键玩.exe（Windows x64，内置 LARP 和 VODKA）" `
             'artifacts/bundles/larp-keycaps-v1.3.0-nvidia.exe#NVIDIA 键鼠及高帧率组件（已内置）' `
             'artifacts/bundles/larp-keycaps-v1.3.0-amd.exe#AMD 键鼠组件（已内置）'

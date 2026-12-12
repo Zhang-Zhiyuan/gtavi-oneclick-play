@@ -162,15 +162,21 @@ public sealed partial class Installer
         if(hash.Success&&!LocalFiles.Hash(Path.Combine(stage,"bin","larp.exe")).Equals(hash.Groups[1].Value,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("larp.exe 与发布包中的构建清单不一致。");
     }
-    public Task Install(string zip,ReleaseInfo release,string? game,IProgress<WorkProgress> progress,CancellationToken ct)
-        =>Task.Run(()=>InstallCore(zip,release,game,progress,ct),ct);
-    void InstallCore(string zip,ReleaseInfo release,string? game,IProgress<WorkProgress> progress,CancellationToken ct)
+    public Task Install(string zip,ReleaseInfo release,string? game,IProgress<WorkProgress> progress,CancellationToken ct,
+        bool allowCompatibilitySwitch=false)
+        =>Task.Run(()=>InstallCore(zip,release,game,progress,ct,allowCompatibilitySwitch),ct);
+    void InstallCore(string zip,ReleaseInfo release,string? game,IProgress<WorkProgress> progress,CancellationToken ct,
+        bool allowCompatibilitySwitch)
     {
         using var guard=LocalFiles.Lock(Root);LocalFiles.RequireStopped(Root);RecoverLocked();
         bool existing=LocalFiles.HasInstallation(Root);
         var completeVersion=LocalFiles.VersionAt(Root);
         var prior=completeVersion??KnownVersion();
-        if(prior!=null && ReleaseInfo.CompareVersions(release.BuildTag,prior)<0)throw new IOException("所选版本低于本机版本。可通过还原点回到以前的版本。");
+        // Only a deliberate switch to the pinned trainer build can cross the downgrade guard.
+        // Extract still verifies the entire archive before changing any runtime files.
+        if(prior!=null && ReleaseInfo.CompareVersions(release.BuildTag,prior)<0 &&
+            !(allowCompatibilitySwitch && Releases.Packaged && release==Releases.Compatible(release.Platform)))
+            throw new IOException("所选版本低于本机版本。请使用还原点，或在「安装与恢复」中选择内置兼容版。");
         bool switchPlatform=GraphicsAdapters.Installed(Root) is {} installed && installed!=release.Platform;
         RecordVersion(prior);
         bool separateCache=switchPlatform || release.SeparateCache(prior) || (existing && prior==null);
@@ -185,7 +191,7 @@ public sealed partial class Installer
             if(game!=null && LocalFiles.GameExists(game) && !File.Exists(Path.Combine(stage,"game-dir.txt")))
                 File.WriteAllText(Path.Combine(stage,"game-dir.txt"),game+Environment.NewLine);
             var defaults = new List<string>();
-            if (release.Sha256.Equals(Releases.BuiltIn(release.Platform).Sha256, StringComparison.OrdinalIgnoreCase))
+            if (Releases.IsBundled(release))
                 defaults.Add(Path.Combine(stage, "controls.example.ini"));
             if (!File.Exists(Path.Combine(Root, "controls.ini")) && !File.Exists(Path.Combine(stage, "controls.ini")))
                 defaults.Add(Path.Combine(stage, "controls.ini"));

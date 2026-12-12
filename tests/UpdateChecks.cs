@@ -285,7 +285,7 @@ internal static class UpdateChecks
         }
         var root=Path.Combine(home,"runtime");
         var installer=new Installer(root);
-        var stable=Releases.BuiltIn(GpuPlatform.Nvidia);
+        var stable=Releases.Compatible(GpuPlatform.Nvidia);
         var preview=api.Cached("preview",GpuPlatform.Nvidia)!;
         await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
         string controls=Path.Combine(root,"controls.ini");

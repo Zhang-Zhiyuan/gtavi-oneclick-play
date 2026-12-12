@@ -4,14 +4,15 @@
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildThisFileDirectory)../artifacts/bundles</BundleDirectory>
-    <IncludeBundles Condition="Exists('$(BundleDirectory)/larp-v1.3.0-windows-FULL.zip') and Exists('$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip')">true</IncludeBundles>
+    <IncludeBundles Condition="Exists('$(BundleDirectory)/larp.bin') and Exists('$(BundleDirectory)/larp-index.json') and Exists('$(BundleDirectory)/vodka-v0.6.3-win64.zip')">true</IncludeBundles>
     <DefineConstants Condition="'$(IncludeBundles)' == 'true'">$(DefineConstants);LARP_OFFLINE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Content.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(IncludeBundles)' == 'true'">
-    <EmbeddedResource Include="$(BundleDirectory)/larp-v1.3.0-windows-FULL.zip" LogicalName="larp-v1.3.0-windows-FULL.zip" />
-    <EmbeddedResource Include="$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip" LogicalName="larp-v1.3.0-amd-windows-amd-FULL.zip" />
+    <EmbeddedResource Include="$(BundleDirectory)/larp.bin" LogicalName="larp.bin" />
+    <EmbeddedResource Include="$(BundleDirectory)/larp-index.json" LogicalName="larp-index.json" />
+    <EmbeddedResource Include="$(BundleDirectory)/vodka-v0.6.3-win64.zip" LogicalName="vodka-win64.zip" />
   </ItemGroup>
 </Project>

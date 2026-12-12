@@ -41,6 +41,18 @@ internal sealed class VodkaRuntime
     internal Task<GitHubAsset> Latest(CancellationToken ct) => feed.Find(GitHubReleases.Vodka, false, ValidTag,
         (tag, name) => ValidTag(tag) && name == AssetName, ct);
 
+    internal static GitHubAsset? PreferredOffer(GitHubAsset? online)
+    {
+        var pin = Releases.BundledVodka;
+        if (pin == null) return online;
+        if (online == null || ReleaseInfo.CompareVersions(online.Tag, pin.Tag) < 0 || Releases.IsBundledVodka(online)) return pin;
+        return online;
+    }
+
+    internal static bool DifferentArchive(VodkaBuild current, GitHubAsset offer) =>
+        ReleaseInfo.CompareVersions(current.Tag, offer.Tag) == 0 &&
+        !current.ArchiveHash.Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase);
+
     internal static GraphicsCard? Card(IReadOnlyList<GraphicsCard> cards) => cards
         .Where(c => c.Platform == GpuPlatform.Nvidia && Regex.IsMatch(c.Name, @"\bGeForce\s+RTX", RegexOptions.IgnoreCase))
         // A mixed RTX system must never enable a community provider on a 40/50 series card.
@@ -244,10 +256,18 @@ internal sealed class VodkaRuntime
         }
         if (offer == null)
         {
-            progress.Report(new("正在获取 VODKA 官方稳定版以补齐运行文件…"));
-            offer = await Latest(ct).ConfigureAwait(false);
+            var pin = Releases.BundledVodka;
+            if (pin != null && (old == null || ReleaseInfo.CompareVersions(old.Tag, pin.Tag) <= 0 && !DifferentArchive(old, pin)))
+                offer = pin;
+            else
+            {
+                progress.Report(new("正在获取 VODKA 官方稳定版以补齐运行文件…"));
+                offer = await Latest(ct).ConfigureAwait(false);
+            }
         }
         if (old != null && ReleaseInfo.CompareVersions(old.Tag, offer.Tag) > 0) throw new IOException("已安装更新的 VODKA。");
+        if (old != null && DifferentArchive(old, offer))
+            throw new IOException("VODKA 同版本安装包的校验值发生变化，已保留本机版本。");
         var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, legacy);
         string stage = BuildPath(build);
         string archive = stage + ".zip";
@@ -256,7 +276,10 @@ internal sealed class VodkaRuntime
         bool activated = false;
         try
         {
-            await feed.Download(GitHubReleases.Vodka, offer, archive, progress, ct).ConfigureAwait(false);
+            if (await Releases.CopyBundledVodka(offer, archive, ct).ConfigureAwait(false))
+                progress.Report(new($"已校验内置 VODKA {offer.Tag}。"));
+            else
+                await feed.Download(GitHubReleases.Vodka, offer, archive, progress, ct).ConfigureAwait(false);
             progress.Report(new("正在解压 VODKA，并核验厂商运行库…"));
             await Task.Run(() => Extract(archive, stage, ct), ct).ConfigureAwait(false);
             if (old != null) SeedVerifiedDependencies(BuildPath(old), stage, build.LegacyFrames, ct);

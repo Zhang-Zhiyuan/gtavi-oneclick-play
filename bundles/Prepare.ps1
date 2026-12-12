@@ -11,10 +11,17 @@ $neededArchives = @($community.Project.ItemGroup.CommunityArchive | Where-Object
     $source = $_.Include
     $community.Project.ItemGroup.CommunityPart | Where-Object { $_.Archive -eq $source -and !(Test-Part $_) } | Select-Object -First 1
 })
+$larp = @(
+    foreach ($catalog in 'stable.json','compatible.json') {
+        Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $catalog) | ConvertFrom-Json
+    }
+)
+$vodka = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'vodka.json') | ConvertFrom-Json
 $pins = @(
-    foreach ($item in (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'stable.json') | ConvertFrom-Json)) {
+    foreach ($item in $larp) {
         [PSCustomObject]@{ Asset=$item.Asset; Sha256=$item.Sha256; Bytes=$item.Bytes; Url="https://github.com/larpcity/larp/releases/download/$($item.Tag)/$($item.Asset)" }
     }
+    [PSCustomObject]@{ Asset="vodka-$($vodka.Tag)-win64.zip"; Original=$vodka.Name; Sha256=$vodka.Sha256; Bytes=$vodka.Bytes; Url="https://github.com/skuza-oss/vodka/releases/download/$($vodka.Tag)/$($vodka.Name)" }
     foreach ($vendor in 'nvidia','amd') {
         $asset = "larp-keycaps-v1.3.0-$vendor.exe"
         $digest = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "keycaps-$vendor.sha256")).Trim()
@@ -29,6 +36,7 @@ foreach ($item in $pins) {
     try {
         if ($SourceDirectory) {
             $from = Join-Path $SourceDirectory $item.Asset
+            if ($item.Original -and !(Test-Path -LiteralPath $from)) { $from = Join-Path $SourceDirectory $item.Original }
             if (!(Test-Path -LiteralPath $from)) { $from = Join-Path $SourceDirectory ($item.Sha256 + '-' + $item.Asset) }
             Copy-Item -LiteralPath $from -Destination $part
         }
@@ -40,6 +48,7 @@ foreach ($item in $pins) {
     } finally { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } }
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+& (Join-Path $PSScriptRoot 'Pack.ps1') -Directory $Destination -Archives $larp.Asset
 foreach ($source in $neededArchives) {
     $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $Destination $source.Asset))
     try {

@@ -9,21 +9,21 @@
 | | LarpCity | VODKA |
 | --- | --- | --- |
 | 显卡 | NVIDIA、AMD Radeon 各有对应版本 | 上游支持 NVIDIA GeForce RTX，处理器需支持 x86-64-v3 |
-| 首次部署 | 启动器内置双平台 v1.3.0，可离线安装 | 联网下载 VODKA 官方稳定版，校验 ZIP 的 SHA-256，再由随包脚本下载、校验厂商运行库 |
+| 首次部署 | 内置 NVIDIA、AMD 版 v1.3.1，另有 v1.3.0 修改器兼容版，均可离线安装 | 内置 v0.6.3 引擎。首次部署或缺少厂商运行库时需联网补齐 |
 | 画面与操作 | 启动器提供显卡预设、光追、游戏语言、键鼠配置和硬件监控 | 启动器可选输出分辨率、插帧和 Series S/X。游戏内按 F10 调画面与键位，F9 切换性能面板，支持 16:10 和超宽屏 |
 | RTX 40 / 50 系插帧 | NVIDIA 官方，40 系 2×，50 系可请求至 6× | NVIDIA 官方 Streamline，40 系 2×，50 系可请求至 4×。实际倍率由显卡和驱动决定 |
 | RTX 20 / 30 系插帧 | 可选内置的 DLSSG for SM86 或 FSR | 可选上游 MFG-Unlocker 的社区 DLSS 2× 至 4×，或 FSR 2× |
-| 存档与工具 | 共享存档管理、剧情修改器、硬件监控 | 同一份共享存档管理，游戏内用 F9 查看性能 |
+| 存档与工具 | 共享存档管理、硬件监控，v1.3.0 兼容版支持故事模式修改器 | 同一份共享存档管理，游戏内用 F9 查看性能 |
 
-两套引擎共用游戏本体和剧情进度。在一边保存并退出游戏，到顶部选择另一套引擎即可继续。两边各自保留画面设置、键位和缓存，首次使用另一套引擎时会单独编译着色器。[LarpCity 发布页](https://github.com/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://github.com/skuza-oss/vodka/blob/v0.5.5/README.md)
+两套引擎共用游戏本体和剧情进度。在一边保存并退出游戏，到顶部选择另一套引擎即可继续。两边各自保留画面设置、键位和缓存，首次使用另一套引擎时会单独编译着色器。[LarpCity 发布页](https://github.com/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://github.com/skuza-oss/vodka/blob/v0.6.3/README.md)
 
 **使用 VODKA**　顶部选择「VODKA」，指定游戏本体目录和单独的 VODKA 目录，点「一键部署」。完成后选择启动设置，点「保存并启动游戏」。首次游玩可先关闭插帧查看基础帧率。[VODKA 官方稳定版](https://github.com/skuza-oss/vodka/releases/latest)
 
 ## 使用 LarpCity
 
-1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时及 LarpCity v1.3.0 的 NVIDIA、AMD Radeon 两份官方完整包。游戏本体需单独准备。
+1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时、LarpCity 双平台稳定版与兼容版，以及 VODKA 引擎包。游戏本体需单独准备。
 2. 在「安装与恢复」选择游戏本体目录，里面应有 `game_scarlett_master.exe`。首次部署时，再为 LARP 组件选一个空目录。已有 LARP 的玩家可直接选择现有组件目录。
-3. 首次使用点击「一键部署」。若要完全离线，在「安装与恢复」点「部署内置 v1.3.0」。启动器按 Windows 的高性能显卡顺序识别 AMD 和 NVIDIA，也可手动指定。两份内置包各自核验 SHA-256；联网时可以检查同平台的新版本。发布列表为空或连接失败时仍可部署内置版。[上游 v1.3.0 的包与校验值](https://github.com/larpcity/larp/releases/tag/v1.3.0)
+3. 首次使用点击「一键部署」。要离线安装，在「安装与恢复」点「部署内置 v1.3.1」。如需故事模式修改器，在同一页点「修改器兼容版 v1.3.0」。启动器自动识别 AMD 和 NVIDIA，也可手动指定。切换版本会保留进度和个人设置。每个官方包都按文件长度和 SHA-256 校验。[v1.3.1 稳定版](https://github.com/larpcity/larp/releases/tag/v1.3.1) · [v1.3.0 兼容版](https://github.com/larpcity/larp/releases/tag/v1.3.0)
 4. 在「画面设置」选择显卡预设或手动调整。「启动与监控」中可以设置键鼠、手柄、游戏语言和监控面板。点击「保存并启动游戏」后生效。首次启动游戏时，LARP 可能需要编译着色器。
 
 两套引擎启动后，启动器会等待主窗口报告第一帧绘制。如果游戏提前退出，启动器会提示异常。等待约一分钟仍未检测到画面时，会显示进程仍在运行。点击「停止等待」或关闭启动器都不会结束已启动的游戏。LARP 的编译和退出记录可在「启动与监控」中点「打开运行日志」查看。
@@ -39,8 +39,8 @@
 主窗口的「检查更新」会同时读取启动器和当前引擎的 GitHub Release。手动检查会立即联网。读取发布清单时遇到连接中断，程序会在本次检查的时限内重试。打开启动器和切换显卡或通道时，15 分钟内的成功检查结果可复用。GitHub API 受限时，程序会改读 GitHub 官方发布页和附件校验值。
 
 - **启动器**　有新正式版时，点击「更新并重启启动器」。请先保存需要保留的设置。程序校验 Windows x64 EXE 的大小、SHA-256 和产品版本，原位替换并重新打开，保留原文件名。新版启动失败退出时会还原上一版。
-- **LARP**　选择「稳定版」或「候选版」及对应显卡，然后点击「一键更新」。程序选择适用于该显卡的完整 ZIP。仅提供增量文件的试验构建可在「LARP 发布页」查看。组件升级保留个人设置和存档，并可通过「还原上一版」恢复。已启用的故事模式修改器若与目标版本不兼容，启动器会提前提示。需要继续使用修改器时，请保留内置 v1.3.0。
-- **VODKA**　点击「校验并修复」会按安装清单检查本地文件。文件完整时可离线完成校验。缺少文件、内容损坏或选择了新版本时，程序从官方发布补齐组件，校验通过后才切换。游戏本体、存档和缓存均独立于版本文件。
+- **LARP**　选择显卡和更新通道，点击「一键更新」。从 v1.3.0 升至 v1.3.1 后，首次启动会完整重编译着色器。若已启用故事模式修改器，升级前会询问是否暂停加载。若想继续使用修改器，可保留 v1.3.0，或在「安装与恢复」点「还原上一版」找回原版本及其缓存。没有还原点也可以手动部署兼容版。
+- **VODKA**　联网检查后可安装更新的正式版。检查失败或仍在等待时，可直接使用[内置 v0.6.3](https://github.com/skuza-oss/vodka/releases/tag/v0.6.3)。本机版本较新或同版本安装包校验值不同时，启动器保留现有版本。点击「校验并修复」会按安装清单核对文件，尽量复用已校验的运行库，缺失的组件由上游脚本联网补齐。游戏本体、存档和缓存均独立于版本文件。
 
 下载启动器或引擎发布包时，连接中断后会在本次操作内自动重试。服务器支持续传时会从中断位置继续。写入目标文件前会核对完整长度与 SHA-256。
 
@@ -175,7 +175,7 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 ## 从源码构建
 
-在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 准备两份 LARP 官方 ZIP、两份键鼠运行组件、DLSSG for SM86 与 Streamline 的固定版本发布包。脚本校验原始包和内置的每个插帧文件。可用 `-SourceDirectory` 指定含这六个文件的本地目录以离线构建。[插帧组件清单与 SHA-256](bundles/community-dlssg.props)
+在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 7 运行下列命令。准备脚本校验四份 LARP 官方 ZIP、VODKA 便携包、两份键鼠运行组件及 DLSSG for SM86 与 Streamline 组件。可用 `-SourceDirectory` 指定含这九个文件的本地目录以离线构建。VODKA 包可使用上游文件名 `vodka-win64.zip`。四份 LARP ZIP 的相同数据只存一次，部署时还原原始 ZIP 并重新校验。[稳定版](bundles/stable.json) · [兼容版](bundles/compatible.json) · [VODKA](bundles/vodka.json) · [插帧组件](bundles/community-dlssg.props)
 
 ```powershell
 .\bundles\Prepare.ps1
@@ -189,7 +189,7 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 ## 许可证
 
-启动器源码采用 MIT 许可证。内置的 LarpCity 完整 ZIP 保留上游文件和许可，LARP 源码采用 GPL-3.0-or-later。发布附件包含两个构建对应的源码归档、许可和 .NET 第三方声明。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [NVIDIA 构建源码](https://github.com/larpcity/larp/tree/f2d29fea48a920b608c2e750d25ebfe06e0288c2) · [AMD 构建源码](https://github.com/larpcity/larp/tree/5abf5e339654a07935ed4b27d3a696c1d3f61f0c)
+启动器源码采用 MIT 许可证。内置的 LarpCity 和 VODKA 引擎采用 GPL-3.0-or-later，保留原包和许可。发布附件提供五份构建对应的源码归档、许可和第三方声明。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [LARP 1.3.1 NVIDIA](https://github.com/larpcity/larp/tree/01a5913403c77f5f86823079791e963f92998daf) · [LARP 1.3.1 AMD](https://github.com/larpcity/larp/tree/87f901788e88df0760a3dc486fed022a2755e2e5) · [LARP 1.3.0 NVIDIA](https://github.com/larpcity/larp/tree/f2d29fea48a920b608c2e750d25ebfe06e0288c2) · [LARP 1.3.0 AMD](https://github.com/larpcity/larp/tree/5abf5e339654a07935ed4b27d3a696c1d3f61f0c) · [VODKA 0.6.3](https://github.com/skuza-oss/vodka/tree/b41937665944205050d39aca516887a53b2796c9)
 
 附带的两份键鼠运行程序以各自平台的 v1.3.0 源码构建，采用 GPL-3.0-or-later。两版均应用键帽和游戏窗口选择补丁，NVIDIA 版还应用帧时钟补丁。发布附件提供对应源码和补丁，构建流程固定上游提交并测试窗口选择、键帽与输入。[键帽补丁](bundles/keyboard-prompts.patch) · [窗口选择补丁](bundles/presentation-window.patch) · [帧时钟补丁](bundles/high-fps.patch) · [Windows 构建步骤](.github/workflows/high-fps.yml)
 

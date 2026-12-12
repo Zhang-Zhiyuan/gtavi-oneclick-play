@@ -1,20 +1,20 @@
 [
   {
-    "Tag": "v1.3.0",
-    "Asset": "larp-v1.3.0-windows-FULL.zip",
-    "AssetId": 853095854,
-    "Bytes": 132928911,
-    "Sha256": "4b8e5aa91feb90ff199679624efef402dc9864d11773533fc7d075d734873be7",
-    "Published": "2026-12-09T01:12:27Z",
-    "CacheNote": "FULL from v1.2.x"
+    "Tag": "v1.3.1",
+    "Asset": "larp-v1.3.1-windows-FULL.zip",
+    "AssetId": 867031183,
+    "Bytes": 133940605,
+    "Sha256": "646510d49837cad8b7efc6adb5b48a7e1abcad36da95a07bee05cde66e6dd7a8",
+    "Published": "2026-12-11T20:04:54Z",
+    "CacheNote": "NONE from v1.3.1-rc.4"
   },
   {
-    "Tag": "v1.3.0",
-    "Asset": "larp-v1.3.0-amd-windows-amd-FULL.zip",
-    "AssetId": 853095860,
-    "Bytes": 133425194,
-    "Sha256": "e767d83f171e1fbbe5526382f6fc766b973d24fcb01e4c45d59fa1bdea256f73",
-    "Published": "2026-12-09T01:12:27Z",
-    "CacheNote": "FULL from v1.2.x"
+    "Tag": "v1.3.1",
+    "Asset": "larp-v1.3.1-amd-windows-amd-FULL.zip",
+    "AssetId": 867031177,
+    "Bytes": 134476888,
+    "Sha256": "cc0a6fc2a5e7551d432a38a36b60c4f24f2aca9f9630ce2b7064aab55f50fa50",
+    "Published": "2026-12-11T20:04:54Z",
+    "CacheNote": "NONE from v1.3.1-amd-rc.4"
   }
 ]

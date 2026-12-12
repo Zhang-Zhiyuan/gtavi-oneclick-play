@@ -66,11 +66,13 @@ internal static class RuntimeChecks
         }
         var scale=Field<ComboBox>("Upscaler");var framegen=Field<ComboBox>("FrameGen");var choice=Field<ComboBox>("PlatformBox");
         var offline=Field<Button>("OfflineButton");
+        var compatibility=Field<Button>("CompatibilityButton");
         var presets=Field<ComboBox>("PresetBox");
         var recommended=Field<Button>("RecommendButton");
         Check(presets.SelectedItem?.ToString()=="均衡 · 1080p" && Field<TextBlock>("PresetNote").Text.Contains("均衡") &&
             Field<ComboBox>("Fps").Text=="60","new 8 GiB Radeon stages its recommended preset");
-        Check(offline.IsEnabled && Field<TextBlock>("ChannelCaption").Text=="内置稳定版" &&
+        Check(offline.IsEnabled && compatibility.IsEnabled && Field<TextBlock>("ChannelCaption").Text=="内置稳定版" &&
+            Field<TextBlock>("OnlineVersion").Text=="v1.3.1-amd" &&
             scale.SelectedItem?.ToString()=="AMD FSR" && !Has(scale,"DLSS") && Has(framegen,"FSR") && !Has(framegen,"DLSS") &&
             !Field<ComboBox>("Reflex").IsEnabled,"offline first-run UI and Radeon graphics");
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="NVIDIA");
@@ -81,11 +83,11 @@ internal static class RuntimeChecks
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="自动识别");
         Check(framegen.SelectedItem?.ToString()=="FSR 2×" && !Has(framegen,"DLSS"),"staged tier adapts to the newly selected vendor");
         recommended.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        offline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        compatibility.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitUntil(()=>offline.IsEnabled);
         var status=Field<TextBlock>("StatusText").Text;
         Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.3.0-amd" && Picture.Load(root).Upscaler=="fsr" &&
-            Field<Button>("PlayButton").IsEnabled,"actual offline button deploys AMD and saves FSR defaults ("+status+")");
+            Field<Button>("PlayButton").IsEnabled,"compatibility button deploys the offline AMD trainer build and saves FSR defaults ("+status+")");
         Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
             "the AMD install exposes the optional story trainer through the launch tab");
         if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string zip)
@@ -206,6 +208,34 @@ internal static class RuntimeChecks
             Inside((DependencyObject)reopened.FindName("TextLanguage"),(DependencyObject)reopened.FindName("LaunchTab")),
             "graphics, advanced tracing and launch/monitoring controls belong to their intended tabs");
         reopened.Close();
+        foreach (var card in cards)
+        {
+            var freshRoot = Path.Combine(home, "ui-stable-" + card.Platform);
+            var fresh = new MainWindow(new Preferences {InstallRoot = freshRoot, GameDir = game}, service, false, home, [card]);
+            var deploy = (Button)fresh.FindName("OfflineButton");
+            var expected = Releases.BuiltIn(card.Platform).BuildTag;
+            Check(deploy.IsEnabled && ((TextBlock)fresh.FindName("OnlineVersion")).Text == expected,
+                $"offline first launch offers {expected} even when the release cache is empty or stale");
+            deploy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitUntil(() => deploy.IsEnabled);
+            Check(LocalFiles.VersionAt(freshRoot) == expected && ((Button)fresh.FindName("PlayButton")).IsEnabled &&
+                !((Button)fresh.FindName("TrainerInstall")).IsEnabled && ((Button)fresh.FindName("CompatibilityButton")).IsEnabled &&
+                File.ReadAllText(Path.Combine(freshRoot, "controls.example.ini")) == File.ReadAllText(Path.Combine(freshRoot, "controls.ini")),
+                $"the stable button installs {expected} defaults with a separate path back to trainer support");
+            fresh.Close();
+            if (card.Platform == GpuPlatform.Nvidia)
+            {
+                (Picture.Load(freshRoot) with { Generator = CommunityDlssg.Provider, Upscaler = "dlss", FrameGeneration = "2x" }).Store(freshRoot);
+                foreach (var gpu in new[] { "RTX 2080 Ti", "RTX 4080", "RTX 5090" })
+                {
+                    var vars = Game.Engine(freshRoot,game,"series-s","mnk",gpu).Environment;
+                    bool useCommunity = gpu == "RTX 2080 Ti";
+                    Check(vars["LARP_FG_BACKEND"] == (useCommunity ? "streamline" : "ngx") &&
+                        vars["LARP_MFG_UNLOCKER"] == (useCommunity ? "1" : "0") && vars.ContainsKey("LARP_MFG_UNLOCKER_DLL") == useCommunity,
+                        $"{expected} uses the correct frame generation backend for {gpu} with a saved community profile");
+                }
+            }
+        }
         var olderGpuRoot = Path.Combine(home, "ui-community");
         Directory.CreateDirectory(Path.Combine(olderGpuRoot, "bin"));
         File.WriteAllText(Path.Combine(olderGpuRoot, "bin", "larp.exe"), "fixture");
@@ -773,6 +803,66 @@ internal static class RuntimeChecks
         finally { auxiliary.Close(); game.Close(); }
     }
 
+    static void StableUpgrade(Installer installer, Releases service, string game, ReleaseInfo compatible, string previousZip)
+    {
+        var root = installer.Root;
+        var platform = compatible.Platform;
+        var stable = Releases.BuiltIn(platform);
+        bool amd = platform == GpuPlatform.Amd;
+        string zip = service.Package(stable, Progress, Token).GetAwaiter().GetResult();
+        Check(stable.BuildTag == (amd ? "v1.3.1-amd" : "v1.3.1") &&
+            LocalFiles.Hash(zip) == stable.Sha256 && stable.SeparateCache(compatible.BuildTag),
+            $"offline {platform} stable archive matches the release and requires a separate cache");
+        string engine = Path.Combine(root, "bin", "larp.exe");
+        string oldHash = LocalFiles.Hash(engine);
+        string newHash = amd ? "a50d13ed91163236030e2c72ccb65831ed09431790933973930877d6afb95b96"
+            : "8e0461e4868939d031b71e47aa9490d1a5b1c22535f41941280db9664ea2da96";
+        string marker = Path.Combine(root, "cache", "runtime-check.txt");
+        LocalFiles.Text(marker, compatible.BuildTag);
+        LocalFiles.Text(Path.Combine(root, "data", "progress-check"), "progress");
+        LocalFiles.Text(Path.Combine(root, "user.ps1"), "# Keep custom launch settings");
+        var personal = new[] { "controls.ini", "options.ini", "user.ps1", "game-dir.txt", LocalFiles.Picture, "data/progress-check" }
+            .Select(name => Path.Combine(root, name)).Where(File.Exists).ToDictionary(path => path, LocalFiles.Hash);
+        bool Unchanged() => personal.All(pair => LocalFiles.Hash(pair.Key) == pair.Value);
+        bool trainer = StoryTrainer.Read(root).Healthy;
+        if (trainer) StoryTrainer.SetEnabled(root, true);
+        ProcessStartInfo Launch() => Game.Engine(root, game, "series-s", "mnk", amd ? "AMD Radeon" : "GeForce RTX 2080 Ti");
+
+        installer.Install(zip, stable, game, Progress, Token).GetAwaiter().GetResult();
+        var start = Launch();
+        Check(installer.KnownVersion() == stable.BuildTag && GraphicsAdapters.Installed(root) == platform &&
+            installer.RollbackVersion() == compatible.BuildTag && !File.Exists(marker) && Unchanged() &&
+            LocalFiles.Hash(engine) == newHash && start.FileName == engine && !start.Environment.ContainsKey(StoryTrainer.LaunchVariable),
+            $"{platform} upgrades to the official stable engine, preserving inputs and saves without loading an older companion");
+        LocalFiles.Text(marker, stable.BuildTag);
+        void Reject(ReleaseInfo release, bool allow)
+        {
+            try
+            {
+                installer.Install(previousZip, release, game, Progress, Token, allowCompatibilitySwitch: allow).GetAwaiter().GetResult();
+                throw new Exception("Unexpected downgrade");
+            }
+            catch (IOException ex) when (ex.Message.Contains("低于本机版本")) { }
+        }
+        Reject(compatible, false);
+        Reject(compatible with { Sha256 = new string('0', 64) }, true);
+        Check(installer.KnownVersion() == stable.BuildTag && File.ReadAllText(marker) == stable.BuildTag && Unchanged(),
+            $"{platform} refuses implicit downgrades and unpinned compatibility offers");
+        installer.Install(previousZip, compatible, game, Progress, Token, allowCompatibilitySwitch: true).GetAwaiter().GetResult();
+        var switched = Launch();
+        Check(installer.RollbackVersion() == stable.BuildTag && !File.Exists(marker) && Unchanged() &&
+            LocalFiles.Hash(engine) == oldHash && ManagedRuntime.IsEngine(root, switched.FileName) &&
+            switched.Environment.ContainsKey(StoryTrainer.LaunchVariable) == trainer,
+            $"{platform} explicitly switching to compatibility restores the companion and respects trainer state");
+        installer.Rollback();
+        Check(LocalFiles.Hash(engine) == newHash && File.ReadAllText(marker) == stable.BuildTag && Unchanged(),
+            $"{platform} undoing the compatibility switch restores stable runtime and cache");
+        installer.Rollback();
+        Check(LocalFiles.Hash(engine) == oldHash && File.ReadAllText(marker) == compatible.BuildTag && Unchanged(),
+            $"{platform} undoing the upgrade restores the original runtime and cache");
+        if (trainer) StoryTrainer.SetEnabled(root, false);
+    }
+
     internal static void Run(string home)
     {
         TrainerSettingsChecks(Path.Combine(home, "trainer-visual-settings"));
@@ -791,9 +881,10 @@ internal static class RuntimeChecks
             "a narrow window keeps the HUD inside its client");
         Presets();
         GameSettingsChecks(Path.Combine(home, "game-settings"));
-        var service=new Releases(Path.Combine(home,"cache"));
-        var amd=Releases.BuiltIn(GpuPlatform.Amd);var nv=Releases.BuiltIn(GpuPlatform.Nvidia);
-        Check(Releases.Packaged && amd.BuildTag=="v1.3.0-amd" && nv.BuildTag=="v1.3.0","both built-in catalog entries");
+        using var offline = new HttpClient(new ArchiveResponse([]));
+        var service=new Releases(Path.Combine(home,"cache"), offline);
+        var amd=Releases.Compatible(GpuPlatform.Amd);var nv=Releases.Compatible(GpuPlatform.Nvidia);
+        Check(Releases.Packaged && amd.BuildTag=="v1.3.0-amd" && nv.BuildTag=="v1.3.0","both built-in compatibility catalog entries");
         var combined=Release("v1.3.0",false,nv,amd);
         Check(Releases.SelectRelease(combined,false,GpuPlatform.Amd)?.Sha256==amd.Sha256 &&
             Releases.SelectRelease(combined,false,GpuPlatform.Nvidia)?.Sha256==nv.Sha256,"platform selection from combined upstream release");
@@ -838,6 +929,7 @@ internal static class RuntimeChecks
         string amdComponent=LocalFiles.Hash(launch.FileName);
         TrainerChecks(root, game);
         Check(amdComponent!=engineHash && LocalFiles.Hash(engine)==engineHash,"AMD key-cap component alongside the original engine");
+        StableUpgrade(installer, service, game, amd, a);
         LocalFiles.Text(Path.Combine(root,"cache","before.txt"),"AMD cache");
         LocalFiles.Text(Path.Combine(root,"data","user-file"),"user data");
         installer.Install(n,nv,game,Progress,Token).GetAwaiter().GetResult();
@@ -876,6 +968,7 @@ internal static class RuntimeChecks
             IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="40","keyboard prompts also reach the low-rate engine, with the stock .cmd cap");
         Check(auto.FileName==highPath && auto.Environment["LARP_PROMPTS"]=="auto" && !auto.Environment.ContainsKey("LARP_CONTROLS"),
             "automatic controller detection retains its native prompt style");
+        StableUpgrade(installer, service, game, nv, n);
         installer.Rollback();
         ManagedRuntime.Prepare(root);
         Check(LocalFiles.Hash(highPath)==amdComponent,"rollback reselects the Radeon component");

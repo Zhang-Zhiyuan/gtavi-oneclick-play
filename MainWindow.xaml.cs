@@ -263,13 +263,17 @@ public partial class MainWindow : Window
 
     // F10 can save new values while the launcher is open. Only overlay the
     // player's unsaved edits on the latest settings, including on a direct launch.
-    void RefreshGameSettings(string root)
+    bool WideResolutionSupported => currentVersion != null && ReleaseInfo.CompareVersions(currentVersion, "v1.3.1") >= 0;
+    void RefreshGameSettings(string root, bool versionChanged = false)
     {
         if (savedPicture is not { } before) return;
         var disk = ForDisplay(Picture.Load(root));
-        if (disk != before)
+        if (disk != before || versionChanged)
         {
-            ShowPicture(MergePicture(before, ReadPicture(false), disk));
+            var merged = MergePicture(before, ReadPicture(false), disk);
+            if (!WideResolutionSupported && merged.Resolution == "3840x1200")
+                merged = merged with { Resolution = disk.Resolution };
+            ShowPicture(merged);
             savedPicture = disk;
         }
         ShowDetails(root, keepEdits: true);
@@ -300,7 +304,7 @@ public partial class MainWindow : Window
         Set(Resolution, ("default","游戏默认"));
         foreach (var res in Picture.Resolutions)
         {
-            if (res == "3840x1200" && (currentVersion == null || ReleaseInfo.CompareVersions(currentVersion, "v1.3.1") < 0)) continue;
+            if (res == "3840x1200" && !WideResolutionSupported) continue;
             Set(Resolution,(res,res.Replace("x"," × ")));
         }
         Upscaler.Items.Clear();FrameGen.Items.Clear();
@@ -392,6 +396,7 @@ public partial class MainWindow : Window
         FrameRateNote.Text=high
             ? $"基础渲染目标为 {rate} FPS。"
                 +(TargetPlatform==GpuPlatform.Nvidia && currentVersion=="v1.3.0" ? "官方 NVIDIA v1.3.0 将使用启动器内置的高帧率时钟。" :
+                  currentVersion is "v1.3.1" or "v1.3.1-amd" ? "LARP v1.3.1 原生支持高帧率。" :
                   TargetPlatform==GpuPlatform.Amd && currentVersion=="v1.3.0-amd" ? "内置 Radeon 版原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
             : "可选择常用帧率，或输入 61–1000 FPS。此上限用于插帧前的基础渲染。";
     }
@@ -410,21 +415,22 @@ public partial class MainWindow : Window
             previousVersion=installer.RollbackVersion();
             AutoCleanCache.IsChecked=installer.AutoCleanCache;
             ShowRecommendation();
-            if(readPicture || settingsError != null)
+            bool versionChanged = beforeVersion != currentVersion;
+            if(readPicture || settingsError != null || versionChanged)
             {
+                bool merge = !readPicture && settingsError == null && savedPicture != null && beforeVersion != null;
                 settingsError = null;
-                try { LoadPicture(installer.Root); }
+                try
+                {
+                    if (merge) RefreshGameSettings(installer.Root, versionChanged:true);
+                    else LoadPicture(installer.Root);
+                }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
                     savedPicture = null;
                     settingsError = "无法读取画面设置，解除文件占用后切回启动器即可重试。" + ex.Message;
                 }
-                ShowGameLanguage();
-            }
-            else if (beforeVersion != currentVersion)
-            {
-                ShowPicture(PictureFromControls());
-                MatchPreset();
+                if (!merge || Value(TextLanguage) == loadedTextLanguage) ShowGameLanguage();
             }
             string? game=LocalFiles.GameAt(installer.Root);
             if(!LocalFiles.GameExists(GameBox.Text)&&game!=null) GameBox.Text=game;
@@ -511,7 +517,7 @@ public partial class MainWindow : Window
             if (trainer.Enabled && StoryTrainer.Supports(currentVersion))
                 ReleaseNote.Text += " 更新后将暂停加载故事模式修改器。要继续使用，请保留当前版或在「安装与恢复」还原。";
             else if (currentVersion == null)
-                ReleaseNote.Text += " 如需故事模式修改器，请在「安装与恢复」部署内置 v1.3.0。";
+                ReleaseNote.Text += " 如需故事模式修改器，请在「安装与恢复」选择修改器兼容版。";
         }
         if(cachedOnly && release!=null) ReleaseNote.Text+=" 版本信息来自上次检查。";
         RollbackNote.Text=previousVersion==null?"首次升级后，这里会显示可还原的版本。":"可还原至 "+previousVersion+"，保留个人存档与设置。";
@@ -527,7 +533,10 @@ public partial class MainWindow : Window
         InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null && canConfigure);
         var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
         bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
+        OfflineButton.Content="部署内置 "+Releases.BuiltIn(TargetPlatform??GpuPlatform.Nvidia).Tag;
+        CompatibilityButton.Content="修改器兼容版 "+Releases.Compatible(TargetPlatform??GpuPlatform.Nvidia).Tag;
         OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged && canConfigure;
+        CompatibilityButton.IsEnabled=!busy && !recovery && pin!=null && Releases.Packaged && canConfigure;
         ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery && canConfigure;
         RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
         CacheFields.IsEnabled=!busy && currentVersion!=null && !needsRepair && !recovery;
@@ -545,7 +554,7 @@ public partial class MainWindow : Window
     {
         bool trainerSupported = StoryTrainer.Supports(currentVersion);
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
-        TrainerNote.Text = trainerError ?? (!trainerSupported ? "请先部署内置 NVIDIA 或 AMD 版 LARP v1.3.0。" :
+        TrainerNote.Text = trainerError ?? (!trainerSupported ? "请在「安装与恢复」选择「修改器兼容版 v1.3.0」。" :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
             !trainer.HostHealthy ? "修改器主文件待修复。" :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
@@ -632,7 +641,9 @@ public partial class MainWindow : Window
             var fresh=await releases.Check(channel,operation.Token,platform);
             if(checking==operation && !closing && !VodkaSelected)
             {
-                release=fresh;cachedOnly=false;bundledOffer=false;checkError=null;
+                var pin=Releases.BuiltIn(platform);
+                bundledOffer=channel=="stable" && Releases.Packaged && ReleaseInfo.CompareVersions(fresh.BuildTag,pin.BuildTag)<0;
+                release=bundledOffer?pin:fresh;cachedOnly=false;checkError=null;
                 if(!busy) Status("已检查 LARP 官方发布。");
             }
         }
@@ -882,7 +893,7 @@ public partial class MainWindow : Window
             if(quitAfterWork)Close();
         }
     }
-    async Task Deploy(string? local,ReleaseInfo? specific=null)
+    async Task Deploy(string? local,ReleaseInfo? specific=null,bool compatibility=false)
     {
         Installer installer;
         try{installer=new Installer(RootBox.Text);}catch(Exception ex){Status(ex.Message,true);return;}
@@ -894,6 +905,13 @@ public partial class MainWindow : Window
         var target=specific??release;
         if(target==null){Status("请选择显卡版本或检查官方发布。",true);return;}
         if(target.Platform!=TargetPlatform){Status("完整包与所选显卡版本不匹配。",true);return;}
+        bool downgrade = compatibility && currentVersion!=null && ReleaseInfo.CompareVersions(target.BuildTag,currentVersion)<0;
+        if (downgrade &&
+            MessageBox.Show(this,$"将从 {currentVersion} 切换至修改器兼容版 {target.BuildTag}，保留存档与设置。首次启动可能重新编译着色器。继续吗？",
+                "切换至修改器兼容版",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if (trainer.Enabled && StoryTrainer.Supports(currentVersion) && !StoryTrainer.Supports(target.BuildTag) &&
+            MessageBox.Show(this,$"安装 {target.BuildTag} 后将暂停加载故事模式修改器。可在「安装与恢复」切回兼容版。继续更新吗？",
+                "修改器兼容性",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         if(Switching && MessageBox.Show(this,"将此目录切换到 "+target.Platform.Label()+" 版，并备份原有运行文件和着色器缓存。继续吗？",
             "切换显卡版本",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         bool fresh=currentVersion==null && !needsRepair;
@@ -906,7 +924,7 @@ public partial class MainWindow : Window
         await Work(async(progress,ct)=>
         {
             var zip=await releases.Package(target,progress,ct,local);
-            await installer.Install(zip,target,game,progress,ct);
+            await installer.Install(zip,target,game,progress,ct,allowCompatibilitySwitch:downgrade);
             if(initial!=null)
             {
                 using var guard=LocalFiles.Lock(installer.Root);
@@ -923,6 +941,10 @@ public partial class MainWindow : Window
     async void Offline_Click(object sender,RoutedEventArgs e)
     {
         if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform));
+    }
+    async void Compatibility_Click(object sender,RoutedEventArgs e)
+    {
+        if(TargetPlatform is {} platform)await Deploy(null,Releases.Compatible(platform),compatibility:true);
     }
     async void Zip_Click(object sender,RoutedEventArgs e)
     {

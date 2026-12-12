@@ -61,9 +61,11 @@ public partial class MainWindow
     }
     void RefreshVodka()
     {
+        var offer = VodkaRuntime.PreferredOffer(vodkaOffer);
+        bool bundled = offer != null && offer == Releases.BundledVodka;
         EngineCaption.Text = "本机 VODKA";
-        ChannelCaption.Text = "官方稳定版";
-        OnlineVersion.Text = vodkaOffer?.Tag ?? (vodkaChecking != null ? "检查中…" : "待检查");
+        ChannelCaption.Text = bundled ? "内置稳定版" : "官方稳定版";
+        OnlineVersion.Text = offer?.Tag ?? (vodkaChecking != null ? "检查中…" : "待检查");
         CheckButton.ToolTip = "检查启动器和 VODKA 官方稳定版";
         string? issue = null;
         VodkaBuild? build = null;
@@ -71,15 +73,22 @@ public partial class MainWindow
         try { var runtime = Vodka; runtime.ValidateLocation(RootBox.Text, GameBox.Text); build = runtime.ReadInstalled(out damaged); ready = runtime.Ready(build); }
         catch (Exception ex) { issue = ex.Message; }
         var unsupported = VodkaRuntime.Unsupported(VodkaCard);
-        int compare = vodkaOffer != null && build != null ? ReleaseInfo.CompareVersions(vodkaOffer.Tag, build.Tag) : 0;
+        int compare = offer != null && build != null ? ReleaseInfo.CompareVersions(offer.Tag, build.Tag) : 0;
+        bool conflict = offer != null && build != null && VodkaRuntime.DifferentArchive(build, offer);
         LocalVersion.Text = build?.Tag ?? (damaged ? "待修复" : "未安装");
-        InstallButton.Content = damaged ? "校验并修复" : build == null ? "一键部署" : compare > 0 ? "一键更新" : compare < 0 ? "本机版本较新" : "校验并修复";
-        ReleaseNote.Text = issue ?? unsupported ?? vodkaError ?? (vodkaChecking != null ? "正在检查 VODKA 官方发布…" :
-            damaged ? "安装记录损坏，可校验并修复。" : build == null ? "首次部署会从 VODKA 官方 Release 下载 Windows x64 版。" : !ready ? "运行文件不完整，请先校验并修复。" :
-            compare > 0 ? "可以更新 VODKA。共享进度和本引擎的键位会保留。" : "已就绪。使用此引擎可继续共享存档中的进度。");
+        InstallButton.Content = conflict ? "校验值不同" : damaged ? "校验并修复" : build == null ? "一键部署" : compare > 0 ? "一键更新" : compare < 0 ? "本机版本较新" : "校验并修复";
+        string note = conflict ? "同版本安装包的校验值不同，已保留本机版本。" :
+            compare < 0 ? "保留本机较新的版本，可联网检查更新。" :
+            damaged ? "安装记录损坏，可校验并修复。" :
+            build == null ? (bundled ? "可部署内置引擎。" : "首次部署将下载 VODKA 官方稳定版。") :
+            compare > 0 ? "更新将保留共享进度与 VODKA 键位。" :
+            !ready ? "运行文件不完整，请先校验并修复。" : "已就绪。使用此引擎可继续共享存档中的进度。";
+        if (!conflict && compare >= 0 && (!ready || compare > 0)) note += "缺少的运行库需联网下载。";
+        string? checkStatus = vodkaChecking != null ? "正在检查 VODKA 官方发布。 " : vodkaError;
+        ReleaseNote.Text = issue ?? unsupported ?? checkStatus + note;
         VodkaPanel.IsEnabled = !busy;
         CheckButton.IsEnabled = !busy && vodkaChecking == null && launcherChecking == null;
-        InstallButton.IsEnabled = !busy && vodkaChecking == null && issue == null && unsupported == null && compare >= 0;
+        InstallButton.IsEnabled = !busy && (vodkaChecking == null || bundled) && issue == null && unsupported == null && compare >= 0 && !conflict;
         SaveButton.IsEnabled = !busy && unsupported == null;
         PlayButton.IsEnabled = SaveButton.IsEnabled && issue == null && ready && LocalFiles.GameExists(GameBox.Text);
         RefreshLauncher();
@@ -100,18 +109,33 @@ public partial class MainWindow
             { vodkaOffer = found; vodkaChecked = DateTimeOffset.UtcNow; if (!busy) Status("已检查 VODKA 官方发布。"); }
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
-        catch (Exception ex) { if (vodkaChecking == operation && !closing && VodkaSelected) vodkaError = "检查 VODKA 失败。" + ex.Message; }
+        catch (Exception ex)
+        {
+            if (vodkaChecking == operation && !closing && VodkaSelected)
+            {
+                vodkaOffer = null;
+                vodkaChecked = default;
+                vodkaError = "检查 VODKA 失败。" + ex.Message + " ";
+            }
+        }
         finally { if (vodkaChecking == operation) { vodkaChecking = null; if (!closing) Refresh(); } }
     }
     async Task DeployVodka()
     {
         if (VodkaRuntime.Unsupported(VodkaCard) is {} error) { Status(error, true); return; }
+        // Pin the version displayed when clicked, even if GitHub is still responding.
+        var known = VodkaRuntime.PreferredOffer(vodkaOffer);
+        if (vodkaChecking is {} pending)
+        {
+            if (known == null || known != Releases.BundledVodka) return;
+            vodkaChecking = null;
+            pending.Cancel();
+        }
         await Work(async (progress, ct) => {
             var runtime = Vodka;
             string larp = RootBox.Text, game = GameBox.Text;
             var card = VodkaCard!;
             StorePreferences(saveVodka:true);
-            var known = vodkaOffer;
             var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct), ct);
             if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
             progress.Report(new("正在连接两套引擎的存档…"));

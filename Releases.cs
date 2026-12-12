@@ -87,16 +87,47 @@ public sealed class Releases
         Feed=new GitHubReleases(client);
     }
     internal string Home => home;
-    static readonly IReadOnlyList<ReleaseInfo> pins = LoadPins();
-    static IReadOnlyList<ReleaseInfo> LoadPins()
+    static readonly IReadOnlyList<ReleaseInfo> pins = LoadPins("stable");
+    static readonly IReadOnlyList<ReleaseInfo> compatibility = LoadPins("compatible");
+    static T Catalog<T>(string name) where T : class
     {
-        using var data=typeof(Releases).Assembly.GetManifestResourceStream("LarpManager.stable.json")!;
-        var rows=JsonSerializer.Deserialize<List<ReleaseInfo>>(data) ?? throw new InvalidDataException("缺少内置版本清单。");
+        using var data=typeof(Releases).Assembly.GetManifestResourceStream($"LarpManager.{name}.json")!;
+        return JsonSerializer.Deserialize<T>(data) ?? throw new InvalidDataException("缺少内置版本清单。");
+    }
+    static IReadOnlyList<ReleaseInfo> LoadPins(string name)
+    {
+        var rows=Catalog<List<ReleaseInfo>>(name);
         foreach(var r in rows) r.Validate();
         return rows;
     }
     public static ReleaseInfo BuiltIn(GpuPlatform platform) => pins.Single(r=>r.Platform==platform);
+    internal static ReleaseInfo Compatible(GpuPlatform platform) => compatibility.Single(r=>r.Platform==platform);
+    internal static bool IsBundled(ReleaseInfo release) => !release.Preview && pins.Concat(compatibility).Any(pin =>
+        pin.Tag == release.Tag && pin.Asset == release.Asset && pin.Bytes == release.Bytes &&
+        pin.Sha256.Equals(release.Sha256,StringComparison.OrdinalIgnoreCase));
     public static bool Packaged => LarpRuntimeBundles.Content.Included;
+    internal static GitHubAsset? BundledVodka { get; } = Packaged ? Catalog<GitHubAsset>("vodka") : null;
+    internal static bool IsBundledVodka(GitHubAsset offer) =>
+        BundledVodka is {} pin && !offer.Preview && !pin.Preview && pin.Name == VodkaRuntime.AssetName &&
+        offer.Tag == pin.Tag && offer.Name == pin.Name && offer.Bytes == pin.Bytes &&
+        pin.Sha256.Equals(offer.Sha256,StringComparison.OrdinalIgnoreCase);
+    internal static async Task<bool> CopyBundledVodka(GitHubAsset offer,string destination,CancellationToken ct)
+    {
+        if (!IsBundledVodka(offer)) return false;
+        ct.ThrowIfCancellationRequested();
+        string part=destination+"."+Guid.NewGuid().ToString("N")+".partial";
+        try
+        {
+            using var input=LarpRuntimeBundles.Content.Open(offer.Name);
+            using(var output=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
+                await input.CopyToAsync(output,131072,ct).ConfigureAwait(false);
+            await VerifyFile(part,offer.Bytes,offer.Sha256,ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            File.Move(part,destination);
+            return true;
+        }
+        finally { if(File.Exists(part))File.Delete(part); }
+    }
     string Index(string channel,GpuPlatform platform)=>Path.Combine(home,(channel=="preview"?"preview":"stable")+(platform==GpuPlatform.Amd?"-amd":"")+".json");
     public ReleaseInfo? Cached(string channel,GpuPlatform platform=GpuPlatform.Nvidia)
     {
@@ -131,8 +162,7 @@ public sealed class Releases
             progress.Report(new("正在校验已下载的安装包"));
             try{await Verify(dest,release,ct);return dest;}catch(InvalidDataException){/* Re-download a damaged cache entry. */}
         }
-        var pin=BuiltIn(release.Platform);
-        if(Packaged && release.Asset.Equals(pin.Asset,StringComparison.OrdinalIgnoreCase) && release.Sha256.Equals(pin.Sha256,StringComparison.OrdinalIgnoreCase))
+        if(Packaged && IsBundled(release))
         {
             progress.Report(new("正在读取并核验内置 "+release.Platform.Label()+" 完整包"));
             return await Task.Run(async () =>
@@ -140,9 +170,8 @@ public sealed class Releases
                 string part=dest+"."+Guid.NewGuid().ToString("N")+".partial";
                 try
                 {
-                    using var input=LarpRuntimeBundles.Content.Open(pin.Asset) ?? throw new InvalidDataException("启动器缺少内置完整包。");
                     using(var output=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
-                        await input.CopyToAsync(output,131072,ct).ConfigureAwait(false);
+                        await LarpRuntimeBundles.Content.CopyLarp(release.Asset,release.Bytes,output,ct).ConfigureAwait(false);
                     await Verify(part,release,ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested(); File.Move(part,dest,true); return dest;
                 }
@@ -152,11 +181,12 @@ public sealed class Releases
         var asset = new GitHubAsset(release.Tag,release.Preview,release.Published,release.Asset,release.AssetId,release.Bytes,release.Sha256,release.CacheNote);
         return await Feed.Download(GitHubReleases.Larp,asset,dest,progress,ct).ConfigureAwait(false);
     }
-    public static async Task Verify(string path,ReleaseInfo r,CancellationToken ct)
+    public static Task Verify(string path,ReleaseInfo r,CancellationToken ct) => VerifyFile(path,r.Bytes,r.Sha256,ct);
+    static async Task VerifyFile(string path,long bytes,string digest,CancellationToken ct)
     {
-        if(new FileInfo(path).Length!=r.Bytes)throw new InvalidDataException("ZIP 大小与所选官方完整包不一致。");
+        if(new FileInfo(path).Length!=bytes)throw new InvalidDataException("ZIP 大小与所选官方完整包不一致。");
         using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
-        if(!Convert.ToHexString(await SHA256.HashDataAsync(f,ct).ConfigureAwait(false)).Equals(r.Sha256,StringComparison.OrdinalIgnoreCase))
+        if(!Convert.ToHexString(await SHA256.HashDataAsync(f,ct).ConfigureAwait(false)).Equals(digest,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("ZIP 的 SHA-256 与官方发布记录不一致。");
     }
     internal static async Task<ReleaseInfo> IdentifyZip(string path, ReleaseInfo? selected, ReleaseInfo pin, CancellationToken ct)
