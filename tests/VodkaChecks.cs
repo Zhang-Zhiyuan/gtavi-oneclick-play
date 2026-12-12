@@ -178,15 +178,15 @@ internal static class VodkaChecks
         mixed.Close();
         using (var observer=Process.GetCurrentProcess())
         {
-            Check(!VodkaWindow.HasRenderedFrame("Americas 60 fps 0 draws/frame") && VodkaWindow.HasRenderedFrame("Americas 54 fps 1,024 draws/frame"),
+            Check(!GameWindow.HasRenderedFrame("Americas 60 fps 0 draws/frame") && GameWindow.HasRenderedFrame("Americas 54 fps 1,024 draws/frame"),
                 "zero draw frames do not announce a rendered game window");
-            Check(!VodkaWindow.WaitForGame(observer,default,TimeSpan.Zero).GetAwaiter().GetResult(),"a live process without a rendered window is reported as waiting");
-            Reject(()=>VodkaWindow.WaitForGame(observer,new CancellationToken(true)).GetAwaiter().GetResult(),"closing launcher cancels observation without stopping the game");
+            Check(!GameWindow.WaitForGame(observer,default,TimeSpan.Zero).GetAwaiter().GetResult(),"a live process without a rendered window is reported as waiting");
+            Reject(()=>GameWindow.WaitForGame(observer,new CancellationToken(true)).GetAwaiter().GetResult(),"closing launcher cancels observation without stopping the game");
         }
         using (var exited=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"/c exit 7") { UseShellExecute=false, CreateNoWindow=true })!)
         {
             exited.WaitForExit();
-            try { VodkaWindow.WaitForGame(exited).GetAwaiter().GetResult(); throw new Exception("early exit accepted"); }
+            try { GameWindow.WaitForGame(exited).GetAwaiter().GetResult(); throw new Exception("early exit accepted"); }
             catch(IOException ex) { Check(ex.Message.Contains("7"),"early exit reports the actual process exit code"); }
         }
         prefs.Engine="vodka";var amdWindow=new MainWindow(prefs,service,false,home,[Radeon]);

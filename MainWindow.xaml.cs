@@ -771,28 +771,47 @@ public partial class MainWindow : Window
     {
         if(busy)return;
         busy=true;Refresh();
+        using var watch = new CancellationTokenSource();
+        activeWork = watch;
+        void Observe()
+        {
+            Status("正在等待游戏画面，首次启动可能需要编译着色器。停止等待不会关闭游戏。");
+            StopWaitingButton.Visibility = Visibility.Visible;
+        }
         try
         {
             await PrepareSharedSaves();
+            watch.Token.ThrowIfCancellationRequested();
+            bool rendered;
             if (VodkaSelected)
             {
                 StorePreferences(saveVodka:true);
                 if (VodkaRuntime.Unsupported(VodkaCard) is {} error) throw new IOException(error);
                 Status("正在启动 VODKA…");
-                using var watch = new CancellationTokenSource();
-                activeWork = watch;
-                bool presented = await Vodka.Start(RootBox.Text, GameBox.Text, prefs.VodkaConsole, prefs.VodkaResolution, prefs.VodkaFrames, VodkaCard!, watch.Token);
-                Status(presented ? "VODKA 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
-                    "VODKA 进程仍在运行，尚未检测到主窗口出画面。首次启动可能仍在编译着色器。");
-                return;
+                rendered = await Vodka.Start(RootBox.Text, GameBox.Text, prefs.VodkaConsole, prefs.VodkaResolution,
+                    prefs.VodkaFrames, VodkaCard!, watch.Token, Observe);
             }
-            SaveSettings();Status("正在启动游戏…");
-            await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode),prefs.HudOnLeft);
-            Status("游戏进程已启动。运行日志保存在 LARP 目录的 logs 文件夹。");
+            else
+            {
+                SaveSettings();
+                Status("正在启动 LARP…");
+                rendered = await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode),
+                    prefs.HudOnLeft,watch.Token,Observe);
+            }
+            string engine = VodkaSelected ? "VODKA" : "LARP";
+            Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
+                $"{engine} 仍在运行，尚未检测到主窗口出画面。" +
+                (VodkaSelected ? "首次启动可能仍在编译着色器。" : "可打开运行日志查看着色器编译进度。"));
         }
+        catch(OperationCanceledException) when(watch.IsCancellationRequested) { Status("已停止等待。游戏进程会继续运行。"); }
         catch(Exception ex){Status(ex.Message,true);}
-        finally{activeWork=null;busy=false;Refresh();if(quitAfterWork)Close();}
+        finally
+        {
+            StopWaitingButton.Visibility = Visibility.Collapsed;
+            activeWork=null;busy=false;Refresh();if(quitAfterWork)Close();
+        }
     }
+    void StopWaiting_Click(object sender, RoutedEventArgs e) => activeWork?.Cancel();
     async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel,Func<string>? completed=null)
     {
         if(busy)return;

@@ -162,7 +162,7 @@ internal static class NativeSaves
         if (file.Contains('.') || Regex.IsMatch(file, "%(?![0-9a-fA-F]{2})")) return null;
         return Uri.UnescapeDataString(file);
     }
-    static SaveSlot? ReadLegacy(string folder)
+    internal static SaveSlot? ReadLegacy(string folder)
     {
         LocalFiles.NoLinks(folder);
         string? name = DecodeLegacy(Path.GetFileName(folder));
@@ -219,6 +219,19 @@ internal static class NativeSaves
     {
         string path = LocalFiles.BasePath(source);
         LocalFiles.NoLinks(path);
+        // A backup folder can itself be named v2 or contain a tilde. Its native
+        // profile layout is stronger evidence than the name of the outer folder.
+        string[] parts = RelativeProfile.Split(Path.DirectorySeparatorChar);
+        string? profile = ByPath.Equals(Path.GetFileName(path), parts[^1]) ? path :
+            Enumerable.Range(0, parts.Length).Select(i => Path.Combine(path, Path.Combine(parts[i..]))).FirstOrDefault(Directory.Exists);
+        if (profile != null)
+        {
+            standalone = false;
+            var inventory = Scan(profile);
+            if (inventory.Issues.Count != 0) throw new InvalidDataException("有存档无法读取：" + inventory.Issues[0]);
+            if (inventory.Slots.Count == 0) throw new InvalidDataException("所选文件夹内没有可导入的存档。");
+            return inventory.Slots;
+        }
         standalone = true;
         if (VersionNumber(Path.GetFileName(path), out ulong version))
             return [ReadVersion(path, null, version) ?? throw new InvalidDataException("此版本的存档不完整。")];
@@ -229,15 +242,7 @@ internal static class NativeSaves
             var old = ReadLegacy(path);
             if (old != null && ManifestNames(old.Manifest)!.Skip(2).Contains("Save Game Data")) return [old];
         }
-        string[] parts = RelativeProfile.Split(Path.DirectorySeparatorChar);
-        string? profile = ByPath.Equals(Path.GetFileName(path), parts[^1]) ? path :
-            Enumerable.Range(0, parts.Length).Select(i => Path.Combine(path, Path.Combine(parts[i..]))).FirstOrDefault(Directory.Exists);
-        if (profile == null) throw new InvalidDataException("请选择含本游戏存档的 saves 文件夹、游戏存档配置文件夹或单个槽位。");
-        standalone = false;
-        var inventory = Scan(profile);
-        if (inventory.Issues.Count != 0) throw new InvalidDataException("有存档无法读取：" + inventory.Issues[0]);
-        if (inventory.Slots.Count == 0) throw new InvalidDataException("所选文件夹内没有可导入的存档。");
-        return inventory.Slots;
+        throw new InvalidDataException("请选择含本游戏存档的 saves 文件夹、游戏存档配置文件夹或单个槽位。");
     }
 
     internal static void CheckGameData(SaveSlot slot, bool requireGameHeader, CancellationToken ct)

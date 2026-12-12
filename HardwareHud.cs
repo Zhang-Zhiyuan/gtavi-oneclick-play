@@ -24,6 +24,7 @@ sealed class HardwareHud : Window
     {
         Foreground = Brushes.White, FontSize = 14, FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
     };
+    readonly Viewbox panel;
     readonly nint handle;
     static readonly Regex FrameTitle = new(@"\b(\d+(?:[.,]\d+)?)\s+fps\s+(\d+(?:[.,]\d+)?)\s+ms/frame\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -37,24 +38,43 @@ sealed class HardwareHud : Window
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
-        Width = 246;
-        SizeToContent = SizeToContent.Height;
+        SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.Manual;
         ShowInTaskbar = false;
         ShowActivated = false;
         Focusable = false;
         IsHitTestVisible = false;
         Topmost = true;
-        Content = new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(214, 14, 24, 25)),
-            CornerRadius = new CornerRadius(5), Padding = new Thickness(11, 7, 11, 8), Child = output
-        };
+        Content = panel = CreatePanel(output);
         handle = new WindowInteropHelper(this).EnsureHandle();
         const int extendedStyle = -20;
         const long transparent = 0x20, toolWindow = 0x80, noActivate = 0x08000000;
         var style = GetWindowLongPtrW(handle, extendedStyle).ToInt64();
         SetWindowLongPtrW(handle, extendedStyle, (nint)(style | transparent | toolWindow | noActivate));
+    }
+
+    internal static Viewbox CreatePanel(TextBlock text)
+    {
+        text.TextWrapping = TextWrapping.Wrap;
+        return new Viewbox
+        {
+            Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            Child = new Border
+            {
+                Width = 246, Background = new SolidColorBrush(Color.FromArgb(214, 14, 24, 25)),
+                CornerRadius = new CornerRadius(5), Padding = new Thickness(11, 7, 11, 8), Child = text
+            }
+        };
+    }
+
+    internal static int FitPanel(Viewbox panel, int width, int height, uint dpi)
+    {
+        // Client bounds are pixels, WPF sizes are DIPs. Keep the top and bottom quarters clear.
+        double scale = dpi == 0 ? 1 : dpi / 96.0;
+        int margin = (int)Math.Round(12 * scale);
+        panel.MaxWidth = Math.Max(1, width - 2 * margin) / scale;
+        panel.MaxHeight = Math.Floor(height / 2.0) / scale;
+        return margin;
     }
 
     public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform, bool onLeft)
@@ -121,7 +141,7 @@ sealed class HardwareHud : Window
             return;
         }
         var origin = new ScreenPoint();
-        if (!ClientToScreen(game, ref origin)) return;
+        if (!ClientToScreen(game, ref origin)) { if (IsVisible) Hide(); return; }
         long now = Environment.TickCount64;
         if (!IsVisible || now >= nextSample)
         {
@@ -129,17 +149,17 @@ sealed class HardwareHud : Window
             output.Text = fps + Environment.NewLine + sensors.Read();
             nextSample = now + 1000;
         }
+        int margin = FitPanel(panel, rect.Right, rect.Bottom, GetDpiForWindow(handle));
         if (!IsVisible) { Opacity = 0; Show(); }
-        if (!GetWindowRect(handle, out var bounds)) return;
-        uint dpi = GetDpiForWindow(handle);
-        int margin = (int)Math.Round(12 * (dpi == 0 ? 1 : dpi / 96.0));
+        if (!panel.IsMeasureValid || !output.IsMeasureValid) UpdateLayout();
+        if (!GetWindowRect(handle, out var bounds)) { Hide(); return; }
         int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
         var (dx, dy) = SideOffset(rect.Right, rect.Bottom, width, height, margin, onLeft);
         int x = origin.X + dx, y = origin.Y + dy;
         if (bounds.Left != x || bounds.Top != y)
         {
             const uint noSize = 1, noActivate = 0x10;
-            if (!SetWindowPos(handle, (nint)(-1), x, y, 0, 0, noSize | noActivate)) return;
+            if (!SetWindowPos(handle, (nint)(-1), x, y, 0, 0, noSize | noActivate)) { Hide(); return; }
         }
         Opacity = width <= rect.Right && height <= rect.Bottom ? 1 : 0;
     }

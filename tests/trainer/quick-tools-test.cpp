@@ -107,8 +107,16 @@ int main() {
         e.type = type; events.at(type)(nullptr, &e);
         assert(lastLog == (type == KEROSENE_EVENT_MENU_OPENED ? "In-game menu opened" : "In-game menu closed"));
     }
+    events.at(KEROSENE_EVENT_MENU_OPENED)(nullptr, nullptr);
+    assert(lastLog == "In-game menu closed");
     for (size_t limit = 8; limit <= 13; ++limit) {
         kerosene_addon_shutdown();
+        lastLog.clear();
+        for (auto type : {KEROSENE_EVENT_MENU_OPENED, KEROSENE_EVENT_MENU_CLOSED}) {
+            e.type = type;
+            events.at(type)(nullptr, &e);
+        }
+        assert(lastLog.empty());
         actions.clear(); rows.clear(); pickers.clear(); pageLimit = limit;
         assert(kerosene_addon_init(&api) == KEROSENE_OK && rows.size() <= limit);
         assert(actions.count("领取所选武器") && actions.count("生成所选载具") && pickers.count("武器") && pickers.count("车型"));
@@ -121,5 +129,5 @@ int main() {
         } else assert(actions.size() == 11 && pickers.size() == 2);
     }
     kerosene_addon_shutdown();
-    std::puts("Story tools, weapon and vehicle controls, page limits 8-13, and menu events passed.");
+    std::puts("Story tools, weapon and vehicle controls, page limits 8-13, menu events and late callbacks after shutdown passed.");
 }

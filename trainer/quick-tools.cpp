@@ -163,11 +163,14 @@ bool addExistingTools(const KeroseneApiV1* api, KeroMenu page) {
     return true;
 }
 void tick(void*, double dt) {
+    if (!host) return;
     if (quickRequest::reportError()) quickWeapons::shutdown();
     else quickWeapons::tick(dt);
     quickVehicles::tick(dt);
 }
 void menuEvent(void*, const KeroEventV1* event) {
+    // The host can deliver a queued menu notification after shutdown.
+    if (!host || !event) return;
     if (event->type == KEROSENE_EVENT_MENU_OPENED) host->log(host->context, 0, "In-game menu opened");
     if (event->type == KEROSENE_EVENT_MENU_CLOSED) host->log(host->context, 0, "In-game menu closed");
 }
@@ -179,7 +182,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.4");
+    std::snprintf(info->version, sizeof(info->version), "1.4.1");
     return KEROSENE_OK;
 }
 

@@ -22,7 +22,7 @@ public static class GameTextLanguage
     const int DescriptorSize = 0x128;
     static readonly string[] LanguagePath = ["$0x8c1c3948", "$0x6b34fe60", "$0x4b62d3b2", "$data"];
 
-    sealed record Revision(string Directory, ulong Highest, byte[] Manifest, int BlobCount, int DataIndex, int HeaderIndex);
+    sealed record Revision(string Directory, ulong Highest, byte[] Manifest, string[] Files, int DataIndex, int HeaderIndex);
     sealed record Profile(byte[] Data, byte[] Header, int ValueOffset, uint Language);
 
     static InvalidDataException Invalid() => new("游戏语言配置的格式或校验值异常，原配置已保留。");
@@ -88,10 +88,22 @@ public static class GameTextLanguage
         return bytes;
     }
     static string BlobPath(string directory, int i) => Path.Combine(directory, i.ToString(CultureInfo.InvariantCulture));
+    static Revision? Legacy(string container)
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(container)!, ContainerName);
+        LocalFiles.NoLinks(folder);
+        if (!Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any()) return null;
+        var slot = NativeSaves.ReadLegacy(folder) ?? throw Invalid();
+        var names = NativeSaves.ManifestNames(slot.Manifest) ?? throw Invalid();
+        int data = names.IndexOf(DataBlob, 2) - 2, header = names.IndexOf(HeaderBlob, 2) - 2;
+        if (data < 0 || header < 0) throw Invalid();
+        return new(folder, 0, slot.Manifest, slot.Files, data, header);
+    }
+
     static Revision? Latest(string container)
     {
         LocalFiles.NoLinks(container);
-        if (!Directory.Exists(container)) return null;
+        if (!Directory.Exists(container)) return Legacy(container);
         var versions = new SortedDictionary<ulong, string>();
         foreach (string path in Directory.EnumerateDirectories(container, "v*"))
         {
@@ -104,21 +116,22 @@ public static class GameTextLanguage
             if (Directory.EnumerateFileSystemEntries(container).Select(Path.GetFileName)
                 .Any(n => n != null && !n.StartsWith(".language-", StringComparison.Ordinal) &&
                     !(n.StartsWith('v') && n.EndsWith(".new", StringComparison.Ordinal)))) throw Invalid();
-            return null;
+            return Legacy(container);
         }
         ulong highest = versions.Keys.Last();
         foreach (var path in versions.Values.Reverse())
         {
             var file = Path.Combine(path, "manifest");
             if (!File.Exists(file)) continue;
-            var manifest = ReadLimited(file, 65536);
-            var names = NativeSaves.ManifestNames(manifest, 256);
+            var manifest = ReadLimited(file, NativeSaves.ManifestLimit);
+            var names = NativeSaves.ManifestNames(manifest);
             if (names == null || names.Count<2 || names[0]!=ContainerName) continue;
             var blobs = names.Skip(2).ToList();
-            if (!Enumerable.Range(0, blobs.Count).All(i => File.Exists(BlobPath(path, i)))) continue;
+            var files = Enumerable.Range(0, blobs.Count).Select(i => BlobPath(path, i)).ToArray();
+            if (!files.All(File.Exists)) continue;
             int data = blobs.IndexOf(DataBlob), header = blobs.IndexOf(HeaderBlob);
             if (data<0 || header<0 || blobs.Distinct(StringComparer.Ordinal).Count()!=blobs.Count) throw Invalid();
-            return new(path, highest, manifest, blobs.Count, data, header);
+            return new(path, highest, manifest, files, data, header);
         }
         throw Invalid();
     }
@@ -155,8 +168,8 @@ public static class GameTextLanguage
         }
         catch (JsonException) { throw Invalid(); }
     }
-    static Profile ReadProfile(Revision r) => Decode(ReadLimited(BlobPath(r.Directory,r.DataIndex), 16<<20),
-        ReadLimited(BlobPath(r.Directory,r.HeaderIndex), DescriptorSize));
+    static Profile ReadProfile(Revision r) => Decode(ReadLimited(r.Files[r.DataIndex], 16<<20),
+        ReadLimited(r.Files[r.HeaderIndex], DescriptorSize));
     public static string? Read(string root)
     {
         var revision = Latest(Path.Combine(root, RelativeContainer));
@@ -201,9 +214,9 @@ public static class GameTextLanguage
 
     static void CopyRevision(Revision r,string destination)
     {
-        for (int i = 0; i < r.BlobCount; i++)
+        for (int i = 0; i < r.Files.Length; i++)
         {
-            string source = BlobPath(r.Directory, i);
+            string source = r.Files[i];
             LocalFiles.NoLinks(source);
             LocalFiles.CopyAtomic(source, BlobPath(destination, i));
         }
@@ -240,7 +253,8 @@ public static class GameTextLanguage
         {
             if(current!=null)
             {
-                string backup=Path.Combine(root,"backups","game-language-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+id[..8],Path.GetFileName(current.Directory));
+                string revision = current.Highest == 0 ? "v1" : Path.GetFileName(current.Directory);
+                string backup=Path.Combine(root,"backups","game-language-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+id[..8],revision);
                 CopyRevision(current,backup);
                 CopyRevision(current,stage);
             }

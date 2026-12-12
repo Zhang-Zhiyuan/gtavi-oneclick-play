@@ -426,10 +426,12 @@ internal static class RuntimeChecks
         StoryTrainer.SetEnabled(root, true); Prepare(); Prepare();
         Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
             "an enabled legacy install migrates offline on the normal preparation path and can retry");
-        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_PREVIOUS") is string previous)
+        foreach (string variable in new[] { "LARP_MANAGER_TEST_TRAINER_PREVIOUS", "LARP_MANAGER_TEST_TRAINER_14" })
         {
+            if (Environment.GetEnvironmentVariable(variable) is not string previous) continue;
             File.Copy(previous, addon, true); File.Delete(receipt);
-            Check(StoryTrainer.Read(root).QuickTools == TrainerQuickTools.Status.Outdated, "the released 1.8.0 payload is identified from its own SHA-256");
+            Check(StoryTrainer.Read(root).QuickTools == TrainerQuickTools.Status.Outdated,
+                $"the prior payload {Path.GetFileName(previous)} is identified from its own SHA-256");
             Prepare();
             Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
                 "the previous release upgrades offline even after losing just its receipt");
@@ -689,6 +691,29 @@ internal static class RuntimeChecks
 
     static void HudRateChecks()
     {
+        static Viewbox Panel(string label) => HardwareHud.CreatePanel(new TextBlock { Text = label, FontSize = 14 });
+        const string longName = "GPU 1 · GeForce RTX 5090 Laptop GPU (Laptop Display)";
+        var shortPanel = Panel("GeForce RTX 2080 Ti");
+        var longPanel = Panel(longName);
+        var unrestricted = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        shortPanel.Measure(unrestricted);
+        longPanel.Measure(unrestricted);
+        Check(longPanel.DesiredSize.Width == 246 && longPanel.DesiredSize.Height > shortPanel.DesiredSize.Height,
+            "long graphics adapter names wrap instead of being clipped inside the HUD");
+        var panel = Panel($"基础帧率  55 FPS   18.2 ms\n{longName}\nGPU  75 W   40 °C   99%\n显存  2.3 / 22.0 GiB");
+        foreach (uint dpi in new uint[] { 96, 120, 144, 192, 240 })
+        {
+            int margin = HardwareHud.FitPanel(panel, 323, 192, dpi);
+            panel.Measure(unrestricted);
+            double scale = dpi / 96.0;
+            Check(margin == 12 * scale && panel.DesiredSize.Width * scale + 2 * margin <= 323.01 &&
+                panel.DesiredSize.Height * scale is > 40 and <= 96.01,
+                $"HUD fits a narrow client with navigation and map space at {dpi} DPI");
+        }
+        HardwareHud.FitPanel(panel, 3840, 2160, 144);
+        panel.Measure(unrestricted);
+        Check(panel.DesiredSize.Width == 246, "HUD returns to its normal width after the game window grows");
+
         var game = new Window { Title = "Americas" };
         var auxiliary = new Window { Title = " | LarpCity v1.3.0 22 fps 45.2 ms/frame 6300 draws/frame" };
         nint main = new WindowInteropHelper(game).EnsureHandle();

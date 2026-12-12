@@ -27,6 +27,26 @@ internal static class SharedSaveChecks
     }
     static string Read(string canonical, string name) =>
         File.ReadAllText(SaveManager.Read(canonical).Slots.Single(s=>s.Name==name).Files[0]);
+    static void LegacyLanguage(string home, SaveSlot original)
+    {
+        string root = Path.Combine(home, "legacy language");
+        string folder = Directory.CreateDirectory(Path.Combine(NativeSaves.Profile(root), original.Name)).FullName;
+        string data = Path.Combine(folder, "Save%20Game%20Data");
+        File.Copy(original.Files[0], data);
+        File.WriteAllText(Path.Combine(folder, "Other%20Settings"), "preserve");
+        Reject(() => GameTextLanguage.Apply(root, "zh-hans"), "incomplete legacy language settings cannot be silently replaced");
+        File.Copy(original.Files[1], Path.Combine(folder, "Save%20Game%20Header"));
+        Check(GameTextLanguage.Read(root) == "en", "language picker reads the existing legacy game preference");
+        GameTextLanguage.Apply(root, "zh-hant");
+        var updated = SaveManager.Read(root).Slots.Single();
+        Check(GameTextLanguage.Read(root) == "zh-hant" && updated.Files.Length == 3 &&
+            File.ReadAllText(updated.Files[0]) == "preserve" && LocalFiles.Hash(data) == LocalFiles.Hash(original.Files[0]),
+            "changing a legacy language preserves sibling settings and the original files");
+        string backup = Directory.EnumerateDirectories(Path.Combine(root,"backups"),"game-language-*").Single();
+        using var package = new PreparedSaves(Path.Combine(backup,"v1"), true, default);
+        Check(LocalFiles.Hash(package.Slots.Single().Files[1]) == LocalFiles.Hash(data),
+            "legacy language backup is importable through the native revision picker");
+    }
     internal static void Run(string home)
     {
         string root=Path.Combine(home,"Larp 中文 & [test]"), v=Path.Combine(home,"VODKA (1)"), game=Path.Combine(home,"game");
@@ -60,6 +80,16 @@ internal static class SharedSaveChecks
             Directory.Delete(link,false);
             GameTextLanguage.Apply(root,"en");
             var settingsSlot = SaveManager.Read(root).Slots.Single(s => s.Name == "SettingsProfileSettings");
+            LegacyLanguage(home, settingsSlot);
+            foreach (string folderName in new[] { "v2", "备份~上周" })
+            {
+                string backupRoot = Path.Combine(home, folderName);
+                SavePackage.CopyVersion(settingsSlot, Path.Combine(NativeSaves.Profile(backupRoot),
+                    NativeSaves.FolderName(settingsSlot.Name), "v1"), default);
+                using var backup = new PreparedSaves(backupRoot, true, default);
+                Check(backup.Slots.Single().Name == settingsSlot.Name,
+                    $"native backup structure takes priority over ambiguous folder name {folderName}");
+            }
             SavePackage.CopyVersion(settingsSlot, Path.Combine(link,NativeSaves.FolderName(settingsSlot.Name),"v1"),default);
             var broken = File.ReadAllBytes(settingsSlot.Files[0]);
             broken[^1] ^= 1;
@@ -111,6 +141,22 @@ internal static class SharedSaveChecks
                 "moving shared progress recovers the interrupted import at the previous LARP location");
             Check(Read(renamed,"FromVodka")=="new VODKA" && Read(root,"FromVodka")=="new VODKA" && new DirectoryInfo(link).LinkTarget==NativeSaves.Profile(renamed),
                 "changing the selected LARP folder carries shared progress and retains the old physical profile");
+            Slot(link,"Latest","last synced save",1,time);
+            Directory.Delete(link,false);
+            Connect();
+            Check(Read(root,"Latest")=="last synced save" && new DirectoryInfo(link).LinkTarget==canonical,
+                "a lost junction cannot strand progress in the previous LARP location");
+            Directory.Delete(link,false);
+            string offline = Path.Combine(home, "offline profile");
+            Directory.Move(canonical,offline);
+            Reject(() => Connect(), "missing junction and offline original cannot silently become a fresh profile");
+            Check(!Directory.Exists(canonical) && !Directory.Exists(link), "unavailable profile is not recreated");
+            Directory.Move(offline,canonical);
+            Slot(canonical,"OnlyLarp","older path",1,time);
+            Slot(link,"OnlyVodka","standalone",1,time);
+            Connect(renamed);
+            Check(Read(renamed,"OnlyLarp")=="older path" && Read(renamed,"OnlyVodka")=="standalone",
+                "a restored physical VODKA directory and the prior shared location both contribute their saves");
             Connect();
             var id=Guid.NewGuid().ToString("N");
             // Simulate loss of power after moving the original folder but before publishing the staged junction.

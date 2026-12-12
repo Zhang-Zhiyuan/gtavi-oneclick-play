@@ -238,6 +238,11 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--run-game", ..])
+        {
+            Environment.ExitCode = Game.RunWorker(args);
+            return;
+        }
         if (args is ["--cache-preview", var installRoot])
         {
             var result = new Installer(installRoot).ScanArchivedCache(Token);
@@ -255,6 +260,7 @@ internal static class Program
             if(args is ["--trainer-settings"]){RuntimeChecks.TrainerSettingsChecks(home);return;}
             if(args is ["--trainer-spawns"]){TrainerSpawnChecks.Run(home);return;}
             if(args is ["--settings"]){LauncherSettingsChecks.Run(home);return;}
+            if(args is ["--startup"]){StartupChecks.Run(home);return;}
             if(args is ["--cache"]){CacheChecks.Run(home);return;}
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);

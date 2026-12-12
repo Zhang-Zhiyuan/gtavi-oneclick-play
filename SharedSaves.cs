@@ -79,15 +79,22 @@ internal static class SharedSaves
             LocalFiles.Text(Active(vodka.Root), root);
             return;
         }
-        string? previous = null;
-        if (current != null)
-        {
-            if (File.Exists(Active(vodka.Root))) previous = LocalFiles.BasePath(File.ReadAllText(Active(vodka.Root)));
-            if (previous == null || !Same(current, NativeSaves.Profile(previous)) || !HasStore(previous))
-                throw new IOException("VODKA 存档已有指向其他位置的连接，请先核对原存档位置。");
-        }
-        else LocalFiles.NoLinks(link);
+        if (current == null) LocalFiles.NoLinks(link);
         if (File.Exists(link)) throw new IOException("存档路径被普通文件占用，请检查 " + link);
+        // A sync or a drive transfer can omit the junction or replace it with a
+        // plain directory. The last registered profile is still a source of saves.
+        string registration = Active(vodka.Root);
+        string? previous = File.Exists(registration) ? LocalFiles.BasePath(File.ReadAllText(registration)) : null;
+        if (current != null && (previous == null || !Same(current, NativeSaves.Profile(previous))))
+            throw new IOException("VODKA 存档已有指向其他位置的连接，请先核对原存档位置。");
+        if (Same(previous, root))
+        {
+            CheckTarget(root);
+            previous = null;
+        }
+        if (previous != null && !HasStore(previous))
+            throw new IOException("无法确认原共享存档位置，请接回原磁盘或恢复原目录。" + previous);
+        bool independent = current == null && Directory.Exists(link);
         using var previousLock = previous == null ? null : LocalFiles.Lock(previous);
         if (previous != null)
         {
@@ -98,7 +105,7 @@ internal static class SharedSaves
         if (!HasStore(root)) LocalFiles.Text(StoreFile(root), StoreId);
         Directory.CreateDirectory(target);
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-        var change = new Change(root, Guid.NewGuid().ToString("N"), previous);
+        var change = new Change(root, Guid.NewGuid().ToString("N"), current == null ? null : previous);
         var stage = Stage(vodka.Root, change);
         if (Exists(stage)) throw new IOException("暂存路径已被占用。");
         LocalFiles.Save(Pending(vodka.Root), change);
@@ -106,11 +113,14 @@ internal static class SharedSaves
         {
             SaveJunction.Create(stage, target);
             if (!Same(Target(stage), target)) throw new IOException("共享存档连接校验失败。");
-            string source = current ?? link;
-            if (Directory.Exists(source)) Merge(root, source, ct);
+            if (previous != null) Merge(root, NativeSaves.Profile(previous), ct);
+            if (independent) Merge(root, link, ct);
             ct.ThrowIfCancellationRequested();
             LocalFiles.RequireStopped(root);
             vodka.RequireStopped();
+            if (!string.Equals(Target(link), current, StringComparison.OrdinalIgnoreCase) ||
+                (current == null && independent != Directory.Exists(link)))
+                throw new IOException("连接期间 VODKA 存档路径发生变化，请刷新后重新核对。");
             if (Directory.Exists(link))
             {
                 string backup = Original(vodka.Root, change);

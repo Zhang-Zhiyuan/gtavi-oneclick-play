@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace LarpManager;
@@ -100,36 +101,52 @@ public static class Game
         return start;
     }
 
-    static string ReadyEvent(string id) => @"Local\LarpManagerStart-" + id;
-    static string FailurePath(string id) => Path.Combine(Path.GetTempPath(), "LarpManagerStart-" + id + ".txt");
+    // The worker owns the engine and the log for the entire game session. Only
+    // the launch reply goes to the UI, so closing it never closes the game log.
+    sealed record LaunchReply(int ProcessId, string? Error);
 
-    public static async Task Start(string root, string game, string console, string input, string monitorMode = "hardware", bool hudOnLeft = false)
+    public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
+        bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null)
     {
+        ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
-        using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, ReadyEvent(id));
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
-            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root };
-        foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode), hudOnLeft ? "left" : "right" }) start.ArgumentList.Add(arg);
+            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
+        foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
+            hudOnLeft ? "left" : "right", "--report-start" }) start.ArgumentList.Add(arg);
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
-        await Task.Run(() =>
+        using var output = worker.StandardOutput;
+        string? line = await output.ReadLineAsync(ct);
+        if (line == null) throw new IOException("LARP 启动进程未返回结果，请检查运行日志。");
+        var reply = JsonSerializer.Deserialize<LaunchReply>(line) ?? throw new IOException("未能读取 LARP 启动状态。");
+        if (reply.Error != null) throw new IOException(reply.Error);
+        Process engine;
+        try { engine = Process.GetProcessById(reply.ProcessId); }
+        catch (ArgumentException)
         {
-            while (!ready.WaitOne(150))
-            {
-                if (!worker.HasExited) continue;
-                if (ready.WaitOne(0)) return;
-                var failure = FailurePath(id);
-                string reason = File.Exists(failure) ? File.ReadAllText(failure) : "启动进程已退出。";
-                if (File.Exists(failure)) File.Delete(failure);
-                throw new IOException(reason);
-            }
-        });
+            throw new IOException("LARP 在显示画面前已退出，请查看运行日志。");
+        }
+        using (engine)
+        {
+            onStarted?.Invoke();
+            return await GameWindow.WaitForGame(engine, ct, vodka: false);
+        }
     }
 
     public static int RunWorker(string[] args)
     {
-        if (args.Length is < 6 or > 8 || !Guid.TryParseExact(args[5], "N", out _)) return 2;
+        if (args.Length is < 6 or > 9 || !Guid.TryParseExact(args[5], "N", out _) ||
+            args.Length == 9 && args[8] != "--report-start") return 2;
         string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
-        bool hudOnLeft = args.Length == 8 && args[7] == "left";
+        bool hudOnLeft = args.Length >= 8 && args[7] == "left";
+        bool pending = args.Length == 9;
+        void Reply(int pid, string? error)
+        {
+            if (!pending) return;
+            pending = false;
+            try { Console.WriteLine(JsonSerializer.Serialize(new LaunchReply(pid, error))); }
+            catch (IOException) { /* The launcher closed while the runtime was preparing. */ }
+        }
         TrainerSpawns? trainerSpawns = null;
         try
         {
@@ -192,8 +209,7 @@ public static class Game
                 }
                 var output = Pump(engine.StandardOutput);
                 var errors = Pump(engine.StandardError);
-                if (EventWaitHandle.TryOpenExisting(ReadyEvent(args[5]), out var signal))
-                    using (signal) signal.Set();
+                Reply(engine.Id, null);
                 var exited = engine.WaitForExitAsync();
                 var spawned = trainerSpawns?.RunUntilExit(exited, WriteLine) ?? Task.CompletedTask;
                 var finished = Task.WhenAll(output, errors, exited, spawned);
@@ -209,7 +225,7 @@ public static class Game
         }
         catch (Exception e)
         {
-            try { File.WriteAllText(FailurePath(args[5]), e.Message); } catch (IOException) { }
+            Reply(0, e.Message);
             return 1;
         }
         finally { trainerSpawns?.Dispose(); }

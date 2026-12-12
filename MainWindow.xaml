@@ -299,7 +299,7 @@
                                         <DataGridTextColumn Header="大小" Binding="{Binding SizeText}" Width="62"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
-                                <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="LarpCity 和 VODKA 共用这些槽位。首次合并时，同名槽位采用保存时间较晚的一份，另一份可在自动备份中找回。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="LarpCity 和 VODKA 共用这些槽位。首次合并时，两份同名存档都通过校验才按保存时间选取较新的一份。另一份可在自动备份中找回。"/>
                                 <TextBlock x:Name="SavesNote" Style="{StaticResource Help}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <WrapPanel Margin="0,7,0,0">
                                     <Button x:Name="ExportSlotButton" Content="导出所选存档…" Click="ExportSlot_Click" Margin="0,4,8,0"/>
@@ -383,6 +383,7 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                         <Button x:Name="CancelButton" Content="取消操作" Click="Cancel_Click" Visibility="Collapsed" Margin="0,0,8,0"/>
+                        <Button x:Name="StopWaitingButton" Content="停止等待" Click="StopWaiting_Click" Visibility="Collapsed" Margin="0,0,8,0" ToolTip="只停止检查启动状态，游戏会继续运行。"/>
                         <Button x:Name="SaveButton" Content="保存设置" Click="Save_Click" Margin="0,0,7,0"/>
                         <Button x:Name="PlayButton" Content="保存并启动游戏" Style="{StaticResource Primary}" Click="Play_Click"/>
                     </StackPanel>

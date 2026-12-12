@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace LarpManager;
 
-internal static class VodkaWindow
+internal static class GameWindow
 {
     // VODKA v0.5.5 picks the first visible top-level HWND owned by its process.
     // A Chinese IME can create two visible 50×50 helpers before the first present.
@@ -25,7 +25,7 @@ internal static class VodkaWindow
         Regex.IsMatch(title, @"(?<![\w.,])[1-9][0-9,]* draws/frame\b", RegexOptions.CultureInvariant);
 
     // Called on the launcher's dispatcher, which delivers out-of-context window events.
-    internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null)
+    internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null, bool vodka = true)
     {
         uint pid = (uint)process.Id;
         bool presented = false;
@@ -38,7 +38,7 @@ internal static class VodkaWindow
             {
                 case "UAC_InputIndicatorOverlayWnd":
                 case "UAC Input Indicator":
-                    ShowWindowAsync(hwnd, 0);
+                    if (vodka) ShowWindowAsync(hwnd, 0);
                     break;
                 case "sgaWindowClass":
                     var title = new StringBuilder(256);
@@ -48,7 +48,7 @@ internal static class VodkaWindow
             }
         }
         WindowEvent onShow = (_,_,hwnd,obj,child,_,_) => { if (obj == 0 && child == 0) Inspect(hwnd); };
-        nint hook = SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0);
+        nint hook = vodka ? SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0) : 0;
         var timer = Stopwatch.StartNew();
         try
         {
@@ -56,10 +56,11 @@ internal static class VodkaWindow
             {
                 EnumWindows((hwnd,_) => { Inspect(hwnd); return true; }, 0);
                 ct.ThrowIfCancellationRequested();
-                if (presented) return true;
+                if (presented && !process.HasExited) return true;
                 if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
-                await Task.Delay(timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
+                await Task.Delay(vodka && timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
             }
+            if (!vodka) throw new IOException($"LARP 在显示画面前已退出（{process.ExitCode}），请查看运行日志。");
             throw new IOException($"VODKA 启动后退出（{process.ExitCode}）。请检查本体、显卡及驱动。");
         }
         finally { if (hook != 0) UnhookWinEvent(hook); GC.KeepAlive(onShow); }

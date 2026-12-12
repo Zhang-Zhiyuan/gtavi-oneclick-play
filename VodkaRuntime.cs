@@ -347,7 +347,8 @@ internal sealed class VodkaRuntime
             start.ArgumentList.Add(arg);
         return start;
     }
-    internal async Task<bool> Start(string larp, string game, string console, string resolution, string frames, GraphicsCard card, CancellationToken ct)
+    internal async Task<bool> Start(string larp, string game, string console, string resolution, string frames, GraphicsCard card,
+        CancellationToken ct, Action? onStarted = null)
     {
         if (Unsupported(card) is {} error) throw new IOException(error);
         ValidateLocation(larp, game);
@@ -365,6 +366,7 @@ internal sealed class VodkaRuntime
             ct.ThrowIfCancellationRequested();
             return Process.Start(Command(build, game, console, resolution, frames, card)) ?? throw new IOException("无法启动 VODKA。");
         }, ct);
-        return await VodkaWindow.WaitForGame(child, ct);
+        onStarted?.Invoke();
+        return await GameWindow.WaitForGame(child, ct);
     }
 }
