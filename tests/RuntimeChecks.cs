@@ -121,6 +121,23 @@ internal static class RuntimeChecks
             Check(apply.IsEnabled && (string?)key.SelectedItem == "Page Down" && menuHint.Text.Contains("Page Down"),
                 "closing the editor restores the effective shortcut on reactivation");
             second.Close();
+            var buildFile = Path.Combine(root, "BUILD.txt");
+            var previousBuild = File.ReadAllBytes(buildFile);
+            try
+            {
+                File.WriteAllText(buildFile, "LarpCity v1.3.1-amd");
+                var upgraded = new MainWindow(prefs, service, false, home, cards) { ShowInTaskbar = false, ShowActivated = false };
+                try
+                {
+                    var upgradedHint = ((TextBlock)upgraded.FindName("TrainerMenuHint")).Text;
+                    Check(!Game.Engine(root, game, "series-s", "mnk", "AMD Radeon").Environment.ContainsKey(StoryTrainer.LaunchVariable) &&
+                        upgradedHint.Contains("v1.3.1-amd") && !upgradedHint.Contains("Page Down") &&
+                        !((Button)upgraded.FindName("TrainerInstall")).IsEnabled && ((Button)upgraded.FindName("TrainerToggle")).IsEnabled,
+                        "after a runtime upgrade the launcher explains the trainer is skipped and allows disabling it");
+                }
+                finally { upgraded.Close(); }
+            }
+            finally { File.WriteAllBytes(buildFile, previousBuild); }
         }
         var autoClean=Field<CheckBox>("AutoCleanCache");
         var reviewCache=Field<Button>("ReviewCacheButton");
@@ -269,6 +286,46 @@ internal static class RuntimeChecks
         }
     }
 
+    internal static void TrainerSettingsChecks(string root)
+    {
+        string path = Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string bad = "Kerosene settings";
+        const string guard = TrainerMenuKey.GuardKey + "=1";
+        var latin = System.Text.Encoding.Latin1;
+        byte[] bom = System.Text.Encoding.UTF8.GetPreamble();
+        // 0x81 is an arbitrary legacy-code-page byte. Editing ASCII keys must keep it verbatim.
+        string header = "# " + (char)0x81 + " " + bad + "language=untouched\r\n[settings]\r\n";
+        string tail = "language=zh-CN\r\nmenu_key=End\r\nlanguage=en-US\r\ncustom.note=Kerosene settingsvalue";
+        File.WriteAllBytes(path, [.. bom, .. latin.GetBytes(header + bad + bad + tail)]);
+        TrainerMenuKey.PrepareForLaunch(root);
+        byte[] clean = [.. bom, .. latin.GetBytes(header + guard + "\r\n" + tail)];
+        Check(File.ReadAllBytes(path).SequenceEqual(clean), "visual header recovery preserves later language overrides, BOM, comments, legacy bytes and CRLF");
+        DateTime stamp = File.GetLastWriteTimeUtc(path);
+        TrainerMenuKey.PrepareForLaunch(root);
+        Check(File.GetLastWriteTimeUtc(path) == stamp && File.ReadAllBytes(path).SequenceEqual(clean),
+            "a second trainer preparation leaves the protected file untouched");
+        File.WriteAllText(path, bad + bad + guard + "\nlanguage=en-US\nmenu_key=Page Down\naddon_disabled=custom\n");
+        TrainerMenuKey.PrepareForLaunch(root);
+        Check(File.ReadAllText(path) == guard + "\nlanguage=en-US\nmenu_key=Page Down\naddon_disabled=custom\n",
+            "repeated upstream saves damage only the disposable first key and are normalized on launch");
+        File.WriteAllText(path, "# Header\n" + bad + "menu_key=End\nclean_key=F4\n");
+        Check(TrainerMenuKey.Effective(root) == "End" && File.ReadAllText(path).Contains(bad + "menu_key"),
+            "the launcher reads a damaged first shortcut without writing during a running session");
+        File.WriteAllText(path, bad + "addon_private.option-1=7\nmenu_key=Home\n");
+        TrainerMenuKey.PrepareForLaunch(root);
+        Check(File.ReadAllText(path) == guard + "\naddon_private.option-1=7\nmenu_key=Home\n",
+            "an addon-owned first setting receives the same protection as host settings");
+        File.WriteAllText(path, "custom=1\n" + bad + "notes=left intact\n; " + bad + "x=y\n");
+        TrainerMenuKey.PrepareForLaunch(root);
+        Check(File.ReadAllText(path) == guard + "\ncustom=1\n" + bad + "notes=left intact\n; " + bad + "x=y\n",
+            "recovery is confined to the first assignment and leaves other matching text intact");
+        byte[] wide = System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes("menu_key=End\r\n")).ToArray();
+        File.WriteAllBytes(path, wide);
+        TrainerMenuKey.PrepareForLaunch(root);
+        Check(File.ReadAllBytes(path).SequenceEqual(wide), "unsupported UTF-16 is preserved byte for byte");
+    }
+
     static void TrainerChecks(string root, string game)
     {
         bool StartsWithTrainer() => Game.Engine(root, game, "series-s", "mnk", "AMD Radeon").Environment.ContainsKey(StoryTrainer.LaunchVariable);
@@ -319,6 +376,10 @@ internal static class RuntimeChecks
             "a verified package enables the menu with Chinese and the Home key");
         Check(!File.Exists(Path.Combine(dir, "bin", "xinput1_4.dll")) && !File.Exists(Path.Combine(dir, "install.bat")) &&
             !File.Exists(Path.Combine(root, "bin", "xinput1_4.dll")), "only the author's native mod payload was installed");
+        File.WriteAllText(settings, "Kerosene settingslanguage=en-US\nmenu_key=End\n");
+        Prepare();
+        Check(File.ReadAllText(settings) == TrainerMenuKey.GuardKey + "=1\nlanguage=en-US\nmenu_key=End\n",
+            "the normal enabled engine launch repairs existing visual settings before the plugin reads them");
         const string fallback = "\uFEFF# 中文备注\r\nmenu_key=End\r\n[account]\r\nMENU_KEY=Delete\r\nclean_key=F5\r\n  menu_key = Home ; my note\r\n";
         File.WriteAllText(settings, fallback);
         Check(TrainerMenuKey.Effective(root) == "F4", "named keys with inline notes fall back exactly as the flat host parser does");
@@ -410,6 +471,21 @@ internal static class RuntimeChecks
         Check(StoryTrainer.Read(root) is { HostHealthy: false, Installed: true }, "a broken package receipt is recoverable using the official host and addon receipt");
         Install([]);
         Check(StoryTrainer.Read(root).Healthy && !StoryTrainer.Enabled(root), "repair reconstructs the recognized install receipt offline without enabling the trainer");
+        StoryTrainer.SetEnabled(root, true);
+        var packageReceipt = Path.Combine(dir, "package.txt");
+        File.Delete(packageReceipt);
+        File.WriteAllText(plugin, "corrupt main plugin");
+        File.WriteAllBytes(cache, poisoned);
+        try { _ = StoryTrainer.Read(root); throw new Exception("unverified recovery archive treated as proof of ownership"); }
+        catch (IOException) { }
+        File.WriteAllBytes(cache, archive);
+        Check(StoryTrainer.Read(root) is { Installed: true, Enabled: true, HostHealthy: false },
+            "the pinned archive and managed addon receipt identify a trainer with damage to both its receipt and plugin");
+        StoryTrainer.SetEnabled(root, false);
+        Check(!StartsWithTrainer(), "a doubly damaged recognized trainer can still be disabled before launch");
+        Install([]);
+        Check(StoryTrainer.Read(root) is { Healthy: true, Enabled: false } && File.ReadAllText(settings).Contains("menu_key=End"),
+            "offline repair restores the receipt and plugin together and preserves the shortcut and disabled state");
         var conflicting = Path.Combine(root, "mods", "ViceHook.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(conflicting)!);
         File.WriteAllText(conflicting, "existing host");
@@ -564,6 +640,7 @@ internal static class RuntimeChecks
 
     internal static void Run(string home)
     {
+        TrainerSettingsChecks(Path.Combine(home, "trainer-visual-settings"));
         foreach (var (w, h, hudW, hudH, margin) in new[] {
             (1280, 720, 246, 90, 12), (1920, 1080, 308, 112, 15), (951, 607, 369, 135, 18),
             (3440, 1440, 246, 90, 12), (3840, 2160, 369, 162, 18), (3840, 2160, 492, 216, 24) })

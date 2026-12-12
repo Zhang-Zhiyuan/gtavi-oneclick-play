@@ -212,7 +212,7 @@ internal sealed class LauncherUpdate(Releases releases)
     {
         foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
             using (p)
-                try { if (string.Equals(p.MainModule?.FileName,path,StringComparison.OrdinalIgnoreCase)) return true; }
+                try { if (string.Equals(LocalFiles.ProcessImagePath(p),path,StringComparison.OrdinalIgnoreCase)) return true; }
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { return true; }
         return false;

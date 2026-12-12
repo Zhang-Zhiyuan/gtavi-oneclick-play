@@ -148,7 +148,7 @@ internal sealed class VodkaRuntime
         {
             try
             {
-                if (process.MainModule?.FileName is {} file && Overlap(Path.Combine(Root, "builds"), file))
+                if (LocalFiles.ProcessImagePath(process) is {} file && Overlap(Path.Combine(Root, "builds"), file))
                     throw new IOException("请先正常退出正在运行的 VODKA 游戏。");
             }
             catch (InvalidOperationException) { }

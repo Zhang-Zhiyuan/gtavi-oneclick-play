@@ -10,6 +10,7 @@ public sealed class HardwareSensors : IDisposable
 {
     readonly List<(string Name, nint Device)> cards = new();
     bool initialized;
+    bool memoryV2Available = true;
     readonly RadeonSensors? radeon;
 
     public HardwareSensors(GpuPlatform? platform=null)
@@ -47,7 +48,7 @@ public sealed class HardwareSensors : IDisposable
             string load = Nvml.nvmlDeviceGetUtilizationRates(device, out var use) == 0 ? $"{use.Gpu}%" : "—%";
             lines.Add(name);
             lines.Add($"GPU  {watts}   {heat}   {load}");
-            if (Nvml.nvmlDeviceGetMemoryInfo(device, out var mem) == 0 && mem.Total > 0 && mem.Used <= mem.Total)
+            if (ReadMemory(device) is { } mem)
                 lines.Add($"显存  {mem.Used / 1073741824.0:F1} / {mem.Total / 1073741824.0:F1} GiB");
             else lines.Add("显存  暂无读数");
         }
@@ -56,6 +57,24 @@ public sealed class HardwareSensors : IDisposable
         if (CpuWatts() is float cpu) lines.Add($"CPU 功耗  {cpu:F0} W");
         else if (explainMissingCpu) lines.Add("CPU 功耗  暂无传感器读数");
         return string.Join(Environment.NewLine, lines);
+    }
+
+    (ulong Total, ulong Used)? ReadMemory(nint device)
+    {
+        if (memoryV2Available)
+        {
+            try
+            {
+                var memory = new Nvml.MemoryV2 { Version = (2u << 24) | (uint)Marshal.SizeOf<Nvml.MemoryV2>() };
+                if (Nvml.nvmlDeviceGetMemoryInfo_v2(device, ref memory) == 0 &&
+                    memory.Total > 0 && memory.Used <= memory.Total)
+                    return (memory.Total, memory.Used);
+            }
+            catch (EntryPointNotFoundException) { memoryV2Available = false; }
+        }
+        if (Nvml.nvmlDeviceGetMemoryInfo(device, out var legacy) == 0 && legacy.Total > 0 && legacy.Used <= legacy.Total)
+            return (legacy.Total, legacy.Used);
+        return null;
     }
 
     // MSI Afterburner's published MAHM v2 monitoring interface. Opening read-only on
@@ -99,6 +118,8 @@ public sealed class HardwareSensors : IDisposable
         internal struct Usage { public uint Gpu, Memory; }
         [StructLayout(LayoutKind.Sequential)]
         internal struct Memory { public ulong Total, Free, Used; }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct MemoryV2 { public uint Version; public ulong Total, Reserved, Free, Used; }
 
         const string Driver = "nvml.dll";
         [DllImport(Driver)] internal static extern int nvmlInit_v2();
@@ -111,5 +132,6 @@ public sealed class HardwareSensors : IDisposable
         [DllImport(Driver)] internal static extern int nvmlDeviceGetTemperature(nint device, uint sensor, out uint degrees);
         [DllImport(Driver)] internal static extern int nvmlDeviceGetUtilizationRates(nint device, out Usage usage);
         [DllImport(Driver)] internal static extern int nvmlDeviceGetMemoryInfo(nint device, out Memory memory);
+        [DllImport(Driver)] internal static extern int nvmlDeviceGetMemoryInfo_v2(nint device, ref MemoryV2 memory);
     }
 }

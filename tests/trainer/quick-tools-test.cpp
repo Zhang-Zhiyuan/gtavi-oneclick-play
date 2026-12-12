@@ -42,6 +42,14 @@ int main() {
     auto use = [](const char* key) { auto a = actions.at(key); a.call(a.user); };
 
     using namespace world;
+    for (bool* transition : {&fadedOut, &switchingCharacter}) {
+        *transition = true;
+        inVehicle = true;
+        for (const auto& entry : actions) use(entry.first.c_str());
+        assert(health == 22 && stamina == 10 && wanted == 4 && clockWrites == 0 && fixes == 0 && speed == 40);
+        *transition = false;
+        inVehicle = false;
+    }
     inStory = false;
     use("出行整备"); use("清除当前通缉"); use("清晨 07:00");
     assert(health == 22 && wanted == 4 && clockWrites == 0);
@@ -83,6 +91,8 @@ int main() {
     use("正午 12:00"); assert(hour == 12);
     use("日落 19:00"); assert(hour == 19);
     use("午夜 00:00"); assert(hour == 0);
+    switchingCharacter = true; use("还原调整前的时间"); assert(hour == 0 && clockWrites == 4);
+    switchingCharacter = false;
     inStory = false; use("还原调整前的时间"); assert(clockWrites == 4);
     inStory = true; clockLocked = true; use("还原调整前的时间"); assert(hour == 0 && lastNotice.find("已保留") != std::string::npos);
     clockLocked = false; use("还原调整前的时间"); assert(hour == 16 && minute == 32 && second == 41);

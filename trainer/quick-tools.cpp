@@ -15,6 +15,11 @@ bool canRestoreTime = false;
 
 void notice(const char* text) { host->notify(host->context, text); }
 Ped currentPlayer() {
+    // A live ped can remain valid while the game is loading or switching characters.
+    if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) {
+        notice("请等待加载或角色切换完成后再使用快捷工具。");
+        return {};
+    }
     Ped p = PLAYER::PLAYER_PED_ID();
     if (p.valid() && ENTITY::DOES_ENTITY_EXIST(p) && !ENTITY::IS_ENTITY_DEAD(p)) return p;
     notice("请先进入故事模式并取得角色控制权。");
@@ -141,7 +146,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.2");
+    std::snprintf(info->version, sizeof(info->version), "1.3");
     return KEROSENE_OK;
 }
 

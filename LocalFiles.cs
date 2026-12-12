@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace LarpManager;
 
@@ -103,6 +106,28 @@ public static class LocalFiles
         return null;
     }
     public static bool GameExists(string? path) => !string.IsNullOrWhiteSpace(path) && File.Exists(Path.Combine(path, GameExe));
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern SafeProcessHandle OpenProcess(uint access, bool inheritHandle, int processId);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, StringBuilder image, ref int length);
+
+    internal static string? ProcessImagePath(Process process)
+    {
+        // MainModule may be null or point to ntdll while a newly started game's loader initialises.
+        const uint queryLimitedInformation = 0x1000;
+        using var handle = OpenProcess(queryLimitedInformation, false, process.Id);
+        if (handle.IsInvalid)
+        {
+            int error = Marshal.GetLastWin32Error();
+            if (error == 87) return null; // The process exited after enumeration.
+            throw new Win32Exception(error);
+        }
+        int length = 32768;
+        var image = new StringBuilder(length);
+        if (!QueryFullProcessImageNameW(handle, 0, image, ref length)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return image.ToString();
+    }
+
     public static void RequireStopped(string root)
     {
         SharedSaves.RequireVodkaStopped(root);
@@ -111,9 +136,9 @@ public static class LocalFiles
         using (process)
         {
             string? name;
-            try { name=process.MainModule?.FileName; }
+            try { name=ProcessImagePath(process); }
             catch (InvalidOperationException) { continue; }
-            // A short-lived process can exit after enumeration and before MainModule opens it.
+            // A short-lived process can exit while its image path is being read.
             catch (System.ComponentModel.Win32Exception) when (process.HasExited) { continue; }
             catch (System.ComponentModel.Win32Exception ex) { throw new IOException("检测到正在运行的 LARP，请先退出游戏。", ex); }
             if (string.Equals(name, expected, StringComparison.OrdinalIgnoreCase) || ManagedRuntime.IsEngine(root,name))

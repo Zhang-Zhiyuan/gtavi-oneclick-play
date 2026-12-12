@@ -6,6 +6,7 @@
 namespace world {
     inline bool inStory = true, inVehicle = false, dead = false, clockLocked = false, wantedLocked = false;
     inline bool lastVehicleStillExists = false, healthLocked = false;
+    inline bool fadedOut = false, switchingCharacter = false;
     inline int health = 22, maxHealth = 150, wanted = 4, hour = 16, minute = 32, second = 41, clockWrites = 0, fixes = 0;
     inline float stamina = 10, engine = 10, body = 25, tank = 50, dirt = 1, speed = 40;
     inline Vector3 rotation{20, 180, 75, 0};
@@ -13,6 +14,8 @@ namespace world {
     inline std::array<float, 6> vitals{};
     inline std::set<int> tyres;
 }
+namespace CAM { inline BOOL IS_SCREEN_FADED_OUT() { return world::fadedOut; } }
+namespace STREAMING { inline BOOL IS_PLAYER_SWITCH_IN_PROGRESS() { return world::switchingCharacter; } }
 namespace PLAYER {
     inline Ped PLAYER_PED_ID() { return {1,0}; }
     inline int GET_PLAYER_WANTED_LEVEL(Ped) { return world::wanted; }

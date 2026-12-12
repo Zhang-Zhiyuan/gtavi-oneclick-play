@@ -99,6 +99,11 @@ internal static class SharedSaveChecks
             Check(Read(root,"Interrupted")=="saved" && !File.Exists(Path.Combine(v,".oneclick-save-change.json")),"an interrupted junction swap restores the original and completes on retry");
             string exe=Path.Combine(v,"builds",Guid.NewGuid().ToString("N"),"vodka.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(exe)!);File.Copy(Path.Combine(Environment.SystemDirectory,"cmd.exe"),exe);
+            StartingProcess.BeforeUserCode(exe, () =>
+            {
+                Reject(() => runtime.RequireStopped(), "starting VODKA protects its build before its module list is ready");
+                Reject(() => LocalFiles.RequireStopped(root), "starting VODKA already owns the shared save profile");
+            });
             using(var process=Process.Start(new ProcessStartInfo(exe,"/D /Q"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
                 RedirectStandardOutput=true,RedirectStandardError=true})!)
             {

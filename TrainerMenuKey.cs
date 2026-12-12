@@ -33,6 +33,32 @@ internal static class TrainerMenuKey
         return Choices.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
     }
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
+    // Kerosene 0.10.1's visual settings writer prepends this header directly to
+    // the first assignment. Its INI implementation retains unknown keys in order.
+    const string VisualHeader = "Kerosene settings";
+    internal const string GuardKey = "oneclick_visual_ini_guard";
+    internal const string Defaults = GuardKey + "=1\nlanguage=zh-CN\nmenu_key=Home\n";
+    static readonly Regex FirstSetting = new(@"^(?<indent>[ \t]*)(?<key>[^#;\[ \t\r\n=][^\r\n=]*?)[ \t]*=", RegexOptions.Multiline);
+    static string RecoverVisualHeader(string text, bool protect)
+    {
+        // ViceHook accepts single-byte encodings and UTF-8. Leave an unsupported wide-character file intact.
+        if (text.Contains('\0') || text.StartsWith("\u00ff\u00fe", StringComparison.Ordinal) ||
+            text.StartsWith("\u00fe\u00ff", StringComparison.Ordinal)) return text;
+        var first = FirstSetting.Match(text);
+        var key = first.Groups["key"];
+        string name = key.Value;
+        int prefix = 0;
+        while (name.AsSpan(prefix).StartsWith(VisualHeader, StringComparison.Ordinal)) prefix += VisualHeader.Length;
+        if (prefix > 0 && prefix < name.Length && name[prefix..].All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-'))
+        {
+            text = text.Remove(key.Index, prefix);
+            name = name[prefix..];
+        }
+        if (!protect || name == GuardKey) return text;
+        int lf = text.IndexOf('\n');
+        string eol = lf > 0 && text[lf-1] == '\r' ? "\r\n" : "\n";
+        return text.Insert(first.Success ? first.Index : 0, GuardKey + "=1" + eol);
+    }
     // Kerosene reads bytes, strips an optional UTF-8 BOM and compares ASCII keys.
     // Map each byte to one char so editing a key also preserves comments in legacy encodings.
     static string Contents(string path, out bool bom)
@@ -41,6 +67,18 @@ internal static class TrainerMenuKey
         byte[] bytes = File.Exists(path) ? File.ReadAllBytes(path) : [];
         bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
         return Encoding.Latin1.GetString(bytes.AsSpan(bom ? Encoding.UTF8.Preamble.Length : 0));
+    }
+    static void Write(string path, string text, bool bom) => LocalFiles.AtomicWrite(path, file =>
+    {
+        if (bom) file.Write(Encoding.UTF8.Preamble);
+        file.Write(Encoding.Latin1.GetBytes(text));
+    });
+    internal static void PrepareForLaunch(string root)
+    {
+        string path = Settings(root);
+        var original = Contents(path, out bool bom);
+        var repaired = RecoverVisualHeader(original, protect: true);
+        if (original != repaired) Write(path, repaired, bom);
     }
     // Keys are flat and case-sensitive. Only whole lines are comments.
     static Dictionary<string, string> Values(string text)
@@ -57,7 +95,7 @@ internal static class TrainerMenuKey
     }
     internal static Menu Read(string root)
     {
-        var cfg = Values(Contents(Settings(root), out _));
+        var cfg = Values(RecoverVisualHeader(Contents(Settings(root), out _), protect: false));
         var key = Normalize(cfg.GetValueOrDefault("menu_key"));
         key ??= Automatic.First(candidate => !Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == candidate));
         // The host parses this switch with strtol(base 0), including a numeric prefix before trailing text.
@@ -89,14 +127,11 @@ internal static class TrainerMenuKey
         if (!StoryTrainer.Read(root).Installed) throw new IOException("请先安装故事模式修改器。");
         if (!Choices.Contains(key)) throw new InvalidDataException("请选择可用的游戏菜单呼出键。");
         string path = Settings(root), original = Contents(path, out bool bom);
-        var cfg = Values(original);
+        string repaired = RecoverVisualHeader(original, protect: false);
+        var cfg = Values(repaired);
         if (Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == key))
             throw new IOException(key + " 已被修改器中的其他操作使用，请另选呼出键。");
-        if (cfg.GetValueOrDefault("menu_key") == key) return;
-        LocalFiles.AtomicWrite(path, f =>
-        {
-            if (bom) f.Write(Encoding.UTF8.Preamble);
-            f.Write(Encoding.Latin1.GetBytes(WithKey(original, key)));
-        });
+        if (cfg.GetValueOrDefault("menu_key") != key) repaired = WithKey(repaired, key);
+        if (original != repaired) Write(path, repaired, bom);
     }
 }

@@ -438,6 +438,7 @@ public partial class MainWindow : Window
             trainer.QuickTools != TrainerQuickTools.Status.Conflict;
         TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
             !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
+            !trainerSupported ? $"当前 LARP {currentVersion} 使用原版运行组件，修改器设置已保留。" :
             !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
             !trainer.Healthy ? $"修复后，进游戏按 {trainerMenuKey} 呼出菜单。" :
             $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";

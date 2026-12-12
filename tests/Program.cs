@@ -162,6 +162,7 @@ internal static class Program
         Check(SaveManager.Read(root).Slots.Single().Name == "Committed" && !Directory.Exists(work), "crash after commit retains imported profile");
         string engine = Path.Combine(root, "bin", "larp.exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), engine, true);
+        StartingProcess.BeforeUserCode(engine, () => Reject(() => LocalFiles.RequireStopped(root), "starting LARP protects saves before its module list is ready"));
         using var process = Process.Start(new ProcessStartInfo(engine, "-n 12 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
         try { Reject(() => SaveManager.Export(root, null, Path.Combine(Path.GetDirectoryName(root)!, "busy.zip"), Token), "running game guard"); }
         finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
@@ -251,6 +252,7 @@ internal static class Program
             if(args is ["--shared-saves"]){SharedSaveChecks.Run(home);return;}
             if(args is ["--updates-live"]){UpdateChecks.Live(home).GetAwaiter().GetResult();return;}
             if(args is ["--runtimes"]){RuntimeChecks.Run(home);return;}
+            if(args is ["--trainer-settings"]){RuntimeChecks.TrainerSettingsChecks(home);return;}
             if(args is ["--cache"]){CacheChecks.Run(home);return;}
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);

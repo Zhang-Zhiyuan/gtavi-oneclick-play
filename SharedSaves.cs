@@ -188,7 +188,7 @@ internal static class SharedSaves
         {
             try
             {
-                if (process.MainModule?.FileName is not {} file || Directory.GetParent(file) is not {} build ||
+                if (LocalFiles.ProcessImagePath(process) is not {} file || Directory.GetParent(file) is not {} build ||
                     !Guid.TryParseExact(build.Name, "N", out _) || build.Parent is not {} builds ||
                     !Same(builds.Name, "builds") || builds.Parent is not {} install) continue;
                 if (Same(Target(NativeSaves.Profile(install.FullName)), NativeSaves.Profile(root)))

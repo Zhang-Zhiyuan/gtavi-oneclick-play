@@ -35,6 +35,13 @@ internal static class StoryTrainer
         return Matches("Kerosene.asi", PluginHash) && Matches("ViceHook.dll", HostHash) && new FileInfo(locale) is { Exists: true, Length: > 0 };
     }
 
+    static bool CachedPackageMatches(string dir)
+    {
+        string path = Path.Combine(dir, CacheName);
+        LocalFiles.NoLinks(path);
+        return new FileInfo(path) is { Exists: true, Length: PackageBytes } && LocalFiles.Hash(path) == PackageHash;
+    }
+
     internal static State Read(string root)
     {
         var dir = Folder(root);
@@ -46,7 +53,8 @@ internal static class StoryTrainer
         try { coreMatches = FilesMatch(dir); }
         catch (IOException) { coreMatches = false; }
         catch (UnauthorizedAccessException) { coreMatches = false; }
-        if (!package.StartsWith("Kerosene ", StringComparison.Ordinal) && !(coreMatches && TrainerQuickTools.HasKnownReceipt(dir)))
+        if (!package.StartsWith("Kerosene ", StringComparison.Ordinal) &&
+            !(TrainerQuickTools.HasKnownReceipt(dir) && (coreMatches || CachedPackageMatches(dir))))
             throw new IOException("修改器目录中有其他文件，启动器无法接管该目录。");
         bool healthy = coreMatches && package == "Kerosene " + Version && !File.Exists(Path.Combine(dir, "repair.pending"));
         TrainerQuickTools.Status tools;
@@ -108,7 +116,10 @@ internal static class StoryTrainer
     internal static void PrepareForLaunch(string root, System.Diagnostics.ProcessStartInfo start)
     {
         if (start.Environment.TryGetValue(LaunchVariable, out var on) && on == "1" && ManagedRuntime.IsEngine(root, start.FileName))
+        {
             TrainerQuickTools.Ensure(Folder(root));
+            TrainerMenuKey.PrepareForLaunch(root);
+        }
     }
 
     static bool PackageMod(string name) => name is "mods/Kerosene.asi" or "mods/ViceHook.dll" ||
@@ -171,7 +182,7 @@ internal static class StoryTrainer
             if (!FilesMatch(stage)) throw new InvalidDataException("修改器组件校验失败。");
             token.ThrowIfCancellationRequested();
             var settings = Path.Combine("mods", "Kerosene", "settings.ini");
-            const string defaults = "language=zh-CN\nmenu_key=Home\n";
+            const string defaults = TrainerMenuKey.Defaults;
             string receipt = "Kerosene " + Version + "\n";
             if (!before.Installed)
             {
