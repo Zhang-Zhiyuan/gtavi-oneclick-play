@@ -1,6 +1,9 @@
 #include "kerosene_addon.h"
 #include "natives.h"
 #include <cstdio>
+#include <cmath>
+#include <cwchar>
+#include <windows.h>
 
 namespace {
 const KeroseneApiV1* host = nullptr;
@@ -25,6 +28,10 @@ Ped currentPlayer() {
     notice("请先进入故事模式并取得角色控制权。");
     return {};
 }
+#include "quick-request.h"
+#include "quick-weapons.h"
+#include "quick-vehicles.h"
+
 Vehicle currentVehicle(Ped p) {
     // The game can return the previous vehicle's valid handle after the player gets out.
     if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return {};
@@ -111,28 +118,54 @@ void restoreTime(void*) {
     canRestoreTime = false;
     notice("已还原首次使用时间预设前的时刻。");
 }
-bool addTimePresets(const KeroseneApiV1* api, KeroMenu page) {
-    void* c = api->context;
-    static int hours[] = {7, 12, 19, 0};
-    const char* labels[] = {"清晨 07:00", "正午 12:00", "日落 19:00", "午夜 00:00"};
-    auto addRestore = [&] {
-        return api->add_action(c, page, "还原调整前的时间", "恢复本次连续使用预设之前的时、分、秒。", restoreTime, nullptr);
+struct Tool { const char* label; const char* detail; KeroActionFn apply; void* arg; };
+int hours[] = {7, 12, 19, 0};
+const Tool tools[] = {
+    {"出行整备", "恢复生命、耐力和体能状态，乘车时一并检修和清洗座驾。", tripPrep, nullptr},
+    {"清除当前通缉", "清除本次通缉。任务或其他通缉选项仍可再次设置星级。", clearWanted, nullptr},
+    {"检修并清洗座驾", "修复当前载具的引擎、车身、油箱和轮胎，并清洗车身。", serviceCar, nullptr},
+    {"停车并扶正座驾", "将当前载具停下，保留朝向并将车身扶正。", rightCar, nullptr},
+    {"清晨 07:00", "将游戏时钟设为清晨。", setHour, &hours[0]},
+    {"正午 12:00", "将游戏时钟设为正午。", setHour, &hours[1]},
+    {"日落 19:00", "将游戏时钟设为日落。", setHour, &hours[2]},
+    {"午夜 00:00", "将游戏时钟设为午夜。", setHour, &hours[3]},
+    {"还原调整前的时间", "恢复首次使用时间预设之前的时、分、秒。", restoreTime, nullptr}
+};
+struct ToolGroup { const Tool* first; int count; int selected; };
+bool addPicker(const KeroseneApiV1* api, KeroMenu page, ToolGroup& group, const char* label, const char* action) {
+    const char* names[5]{};
+    for (int i = 0; i < group.count; ++i) names[i] = group.first[i].label;
+    group.selected = 0;
+    auto choose = [](void* ptr, int32_t i) {
+        auto& g = *static_cast<ToolGroup*>(ptr);
+        if (i >= 0 && i < g.count) g.selected = i;
     };
-    KeroItem buttons[4]{};
-    int count = 0;
-    for (; count < 4; ++count) {
-        buttons[count] = api->add_action(c, page, labels[count], "只调整游戏时钟。本次游玩可还原首次调整前的时刻。", setHour, &hours[count]);
-        if (!buttons[count]) break;
+    auto apply = [](void* ptr) {
+        auto& g = *static_cast<ToolGroup*>(ptr);
+        auto& t = g.first[g.selected];
+        t.apply(t.arg);
+    };
+    return api->add_list(api->context, page, label, "左右选择。", names, group.count, 0, choose, &group) &&
+        api->add_action(api->context, page, action, "执行上方所选项目。", apply, &group);
+}
+bool addExistingTools(const KeroseneApiV1* api, KeroMenu page) {
+    KeroItem buttons[sizeof(tools) / sizeof(tools[0])]{};
+    for (size_t i = 0; i < sizeof(tools) / sizeof(tools[0]); ++i) {
+        auto& t = tools[i];
+        buttons[i] = api->add_action(api->context, page, t.label, t.detail, t.apply, t.arg);
+        if (buttons[i]) continue;
+        // Even the host's minimum of one page and eight rows fits every operation.
+        for (size_t j = 0; j < i; ++j) api->item_remove(api->context, buttons[j]);
+        static ToolGroup care{tools, 4, 0}, time{tools + 4, 5, 0};
+        return addPicker(api, page, care, "角色与座驾", "执行所选操作") &&
+               addPicker(api, page, time, "时间", "应用所选时段");
     }
-    if (count == 4 && addRestore()) return true;
-    // Kerosene lets the player limit a page to eight items. All four presets still fit as a picker.
-    for (int i = 0; i < count; ++i) api->item_remove(c, buttons[i]);
-    static int selected;
-    selected = 0;
-    auto choose = [](void*, int32_t index) { if (index >= 0 && index < 4) selected = index; };
-    auto apply = [](void*) { setHour(&hours[selected]); };
-    return api->add_list(c, page, "时段", "左右选择时段，再选择下方的应用。", labels, 4, selected, choose, nullptr) &&
-        api->add_action(c, page, "应用所选时段", "将游戏时钟设为所选时段。", apply, nullptr) && addRestore();
+    return true;
+}
+void tick(void*, double dt) {
+    if (quickRequest::reportError()) quickWeapons::shutdown();
+    else quickWeapons::tick(dt);
+    quickVehicles::tick(dt);
 }
 void menuEvent(void*, const KeroEventV1* event) {
     if (event->type == KEROSENE_EVENT_MENU_OPENED) host->log(host->context, 0, "In-game menu opened");
@@ -146,7 +179,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.3");
+    std::snprintf(info->version, sizeof(info->version), "1.4");
     return KEROSENE_OK;
 }
 
@@ -162,17 +195,16 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
     void* c = api->context;
     KeroMenu page = api->menu_create(c, "一键玩快捷工具");
     if (!page) return KEROSENE_ERROR;
-    struct Action { const char* name; const char* detail; KeroActionFn run; };
-    const Action actions[] = {
-        {"出行整备", "恢复生命、耐力和当前角色可用的体能状态。乘车时，同时检修、补胎和清洗座驾。", tripPrep},
-        {"清除当前通缉", "清除本次通缉。任务或其他已开启的通缉选项仍可再次设置星级。", clearWanted},
-        {"检修并清洗座驾", "修复当前载具的引擎、车身、油箱和轮胎，并清洗车身。", serviceCar},
-        {"停车并扶正座驾", "将当前载具停下，保留朝向并将车身扶正。", rightCar}
-    };
-    for (const auto& a : actions)
-        if (!api->add_action(c, page, a.name, a.detail, a.run, nullptr)) return KEROSENE_ERROR;
-    if (!addTimePresets(api, page)) return KEROSENE_ERROR;
+    if (!quickWeapons::addControls(api, page) || !quickVehicles::addControls(api, page) ||
+        !addExistingTools(api, page) || api->register_tick(c, tick, nullptr) != KEROSENE_OK) return KEROSENE_ERROR;
     api->subscribe(c, KEROSENE_EVENT_MENU_OPENED, menuEvent, nullptr);
     api->subscribe(c, KEROSENE_EVENT_MENU_CLOSED, menuEvent, nullptr);
     return KEROSENE_OK;
+}
+
+extern "C" KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown() {
+    quickWeapons::shutdown();
+    quickVehicles::shutdown();
+    quickRequest::disconnect();
+    host = nullptr;
 }

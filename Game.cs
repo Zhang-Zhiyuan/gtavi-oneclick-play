@@ -130,6 +130,7 @@ public static class Game
         if (args.Length is < 6 or > 8 || !Guid.TryParseExact(args[5], "N", out _)) return 2;
         string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
         bool hudOnLeft = args.Length == 8 && args[7] == "left";
+        TrainerSpawns? trainerSpawns = null;
         try
         {
             string root = LocalFiles.BasePath(args[1]);
@@ -146,6 +147,7 @@ public static class Game
                 if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
                 CommunityDlssg.PrepareForLaunch(root, start);
                 StoryTrainer.PrepareForLaunch(root, start);
+                start.Environment.Remove(TrainerSpawns.Variable);
                 foreach (var folder in new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(root, folder);
@@ -153,6 +155,12 @@ public static class Game
                 }
                 string log = Path.Combine(root, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
                 writer = new StreamWriter(new FileStream(log, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
+                if (start.Environment.TryGetValue(StoryTrainer.LaunchVariable, out var trainerOn) && trainerOn == "1")
+                {
+                    try { trainerSpawns = new TrainerSpawns(StoryTrainer.Folder(root), start, Guid.ParseExact(args[5], "N")); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    { writer.WriteLine("快捷领取武器未连接，可使用修改器主菜单。" + ex.Message); }
+                }
                 try { engine = Process.Start(start) ?? throw new IOException("无法启动 larp.exe。"); }
                 catch { writer.Dispose(); throw; }
             }
@@ -186,7 +194,9 @@ public static class Game
                 var errors = Pump(engine.StandardError);
                 if (EventWaitHandle.TryOpenExisting(ReadyEvent(args[5]), out var signal))
                     using (signal) signal.Set();
-                var finished = Task.WhenAll(output, errors, engine.WaitForExitAsync());
+                var exited = engine.WaitForExitAsync();
+                var spawned = trainerSpawns?.RunUntilExit(exited, WriteLine) ?? Task.CompletedTask;
+                var finished = Task.WhenAll(output, errors, exited, spawned);
                 if (PerformanceMode.ShowsHardware(monitorMode))
                 {
                     try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, GraphicsAdapters.Installed(root), hudOnLeft); }
@@ -202,5 +212,6 @@ public static class Game
             try { File.WriteAllText(FailurePath(args[5]), e.Message); } catch (IOException) { }
             return 1;
         }
+        finally { trainerSpawns?.Dispose(); }
     }
 }

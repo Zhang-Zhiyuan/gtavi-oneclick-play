@@ -226,7 +226,7 @@
                                 <TextBlock x:Name="TrainerMenuHint" TextWrapping="Wrap" FontWeight="SemiBold"/>
                                 <TextBlock Text="方向键选择，Enter 确认，Backspace 返回。Xbox 手柄可按住 RB 再按十字键左。" Style="{StaticResource Help}" Margin="0,3,0,8"/>
                                 <TextBlock Text="扩展 → 一键玩快捷工具" FontWeight="SemiBold"/>
-                                <TextBlock Text="恢复生命和体能、清除通缉、检修清洗或扶正座驾。可选清晨、正午、日落和午夜，也能还原调整前的时间。" Style="{StaticResource Help}" Margin="0,3,0,6"/>
+                                <TextBlock Text="刷枪或刷车时，先用左右键选择武器或车型，再按 Enter 领取或生成。此页也可恢复生命和体能、清除通缉、检修座驾以及调整和还原时间。" Style="{StaticResource Help}" Margin="0,3,0,6"/>
                                 <Expander Header="更多游戏内功能" Margin="0,0,0,8">
                                     <TextBlock Margin="10,4,0,2" Style="{StaticResource Help}" Text="玩家 → 无敌模式、通缉等级、现金与银行&#10;钱包、储藏现金和 BuckMe 银行余额分别记录。增加钱包现金只会改变钱包余额。&#10;武器 → 弹药 → 无限弹药、无需换弹&#10;生成载具、载具选项、传送与书签、时间与天气、保镖、衣柜"/>
                                 </Expander>

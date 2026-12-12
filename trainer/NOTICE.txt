@@ -5,7 +5,12 @@ Addon API by NaVAWU and the Kerosene contributors.
 Kerosene copyright (c) 2026 ACDevkit and the Kerosene contributors
 ViceHook copyright (c) 2026 Ethan Aldrich
 
-Both SDKs use the MIT License.
+The Kerosene addon API and ViceHook SDK use the MIT License. The generated
+native names and identifiers in ViceHook's natives.h also credit the GTA VI
+NativeDB from ScriptHook VI (https://github.com/modpapi/scripthook-vi)
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). ViceHook
+converted those entries into C++ wrappers. OneClick uses the full-width
+model identifier for its vehicle streaming and model checks.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

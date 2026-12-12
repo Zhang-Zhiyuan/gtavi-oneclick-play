@@ -57,3 +57,5 @@ namespace CLOCK {
         world::hour = h; world::minute = m; world::second = s; ++world::clockWrites;
     }
 }
+#include "weapons-natives.h"
+#include "vehicles-natives.h"

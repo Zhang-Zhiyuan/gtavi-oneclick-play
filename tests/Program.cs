@@ -253,6 +253,7 @@ internal static class Program
             if(args is ["--updates-live"]){UpdateChecks.Live(home).GetAwaiter().GetResult();return;}
             if(args is ["--runtimes"]){RuntimeChecks.Run(home);return;}
             if(args is ["--trainer-settings"]){RuntimeChecks.TrainerSettingsChecks(home);return;}
+            if(args is ["--trainer-spawns"]){TrainerSpawnChecks.Run(home);return;}
             if(args is ["--cache"]){CacheChecks.Run(home);return;}
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);

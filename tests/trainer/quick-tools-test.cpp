@@ -10,7 +10,8 @@ std::string pageTitle, lastNotice, lastLog;
 std::map<KeroItem, std::string> rows;
 KeroItem sequence = 0;
 size_t pageLimit = 128;
-KeroIntFn picker = nullptr;
+struct Picker { KeroIntFn choose; void* user; };
+std::map<std::string, Picker> pickers;
 
 int main() {
     KeroseneAddonInfoV1 info{};
@@ -32,13 +33,16 @@ int main() {
         rows[++sequence] = label; return sequence;
     };
     api.add_header = [](void*, KeroMenu, const char* label) -> KeroItem { rows[++sequence] = label; return sequence; };
-    api.add_list = [](void*, KeroMenu, const char* label, const char*, const char* const*, uint32_t n, int32_t, KeroIntFn choose, void*) -> KeroItem {
-        assert(n == 4 && rows.size() < pageLimit);
-        picker = choose; rows[++sequence] = label; return sequence;
+    api.add_list = [](void*, KeroMenu, const char* label, const char*, const char* const*, uint32_t n, int32_t, KeroIntFn choose, void* user) -> KeroItem {
+        if (rows.size() >= pageLimit) return 0;
+        assert(n > 1 && choose);
+        pickers[label] = {choose, user}; rows[++sequence] = label; return sequence;
     };
+    api.register_tick = [](void*, KeroTickFn fn, void*) -> int32_t { assert(fn); return KEROSENE_OK; };
+    api.post_job = [](void*, const char*, KeroJobFn, void*) -> int32_t { return KEROSENE_OK; };
     api.item_remove = [](void*, KeroItem item) -> int32_t { actions.erase(rows.at(item)); rows.erase(item); return KEROSENE_OK; };
     api.subscribe = [](void*, uint32_t type, KeroEventFn fn, void*) -> int32_t { events[type] = fn; return 1; };
-    assert(kerosene_addon_init(&api) == KEROSENE_OK && pageTitle == info.name && actions.size() == 9 && rows.size() == 9);
+    assert(kerosene_addon_init(&api) == KEROSENE_OK && pageTitle == info.name && actions.size() == 11 && rows.size() == 13);
     auto use = [](const char* key) { auto a = actions.at(key); a.call(a.user); };
 
     using namespace world;
@@ -103,11 +107,19 @@ int main() {
         e.type = type; events.at(type)(nullptr, &e);
         assert(lastLog == (type == KEROSENE_EVENT_MENU_OPENED ? "In-game menu opened" : "In-game menu closed"));
     }
-    actions.clear(); rows.clear(); pageLimit = 8;
-    assert(kerosene_addon_init(&api) == KEROSENE_OK && rows.size() <= pageLimit && picker);
-    picker(nullptr, 2); use("应用所选时段"); assert(hour == 19);
-    use("还原调整前的时间"); assert(hour == 10);
-    actions.clear(); rows.clear(); pageLimit = 9; picker = nullptr;
-    assert(kerosene_addon_init(&api) == KEROSENE_OK && !picker && actions.size() == 9 && rows.size() == 9);
-    std::puts("All nine menu actions, vehicle and player guards, time restoration, and menu events passed.");
+    for (size_t limit = 8; limit <= 13; ++limit) {
+        kerosene_addon_shutdown();
+        actions.clear(); rows.clear(); pickers.clear(); pageLimit = limit;
+        assert(kerosene_addon_init(&api) == KEROSENE_OK && rows.size() <= limit);
+        assert(actions.count("领取所选武器") && actions.count("生成所选载具") && pickers.count("武器") && pickers.count("车型"));
+        if (limit < 13) {
+            auto time = pickers.at("时间");
+            time.choose(time.user, 2); use("应用所选时段"); assert(hour == 19);
+            time.choose(time.user, 4); use("应用所选时段"); assert(hour == 10);
+            auto care = pickers.at("角色与座驾");
+            care.choose(care.user, 1); world::wanted = 3; use("执行所选操作"); assert(!world::wanted);
+        } else assert(actions.size() == 11 && pickers.size() == 2);
+    }
+    kerosene_addon_shutdown();
+    std::puts("Story tools, weapon and vehicle controls, page limits 8-13, and menu events passed.");
 }

@@ -14,11 +14,13 @@ $build = [IO.Directory]::CreateTempSubdirectory('gtavi-addon-build-')
 try {
     if ($Test) {
         $testDir = Join-Path $PSScriptRoot '../tests/trainer'
-        $testExe = Join-Path $build.FullName 'quick-tools-test.exe'
-        g++ -std=c++17 -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 "-I$testDir" "-I$sourceDir/include" "-I$sourceDir/sdk/vicehook/inc" (Join-Path $testDir 'quick-tools-test.cpp') -o $testExe
-        if ($LASTEXITCODE) { throw 'Could not compile the menu checks.' }
-        & $testExe
-        if ($LASTEXITCODE) { throw 'Menu checks failed.' }
+        foreach ($testName in 'quick-tools-test','quick-weapons-test','vehicles-test') {
+            $testExe = Join-Path $build.FullName "$testName.exe"
+            g++ -std=c++17 -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 "-I$testDir" "-I$sourceDir/include" "-I$sourceDir/sdk/vicehook/inc" (Join-Path $testDir "$testName.cpp") -o $testExe
+            if ($LASTEXITCODE) { throw "Could not compile $testName." }
+            & $testExe
+            if ($LASTEXITCODE) { throw "$testName failed." }
+        }
     }
     $lib = Join-Path $build.FullName 'libViceHook.a'
     dlltool -m i386:x86-64 -d (Join-Path $sourceDir 'sdk/vicehook/ViceHook.def') -l $lib
