@@ -16,11 +16,22 @@ public partial class SaveImportWindow : Window
 {
     readonly List<ImportChoice> choices;
     internal List<string> SelectedNames => choices.Where(c => c.Selected).Select(c => c.Name).ToList();
-    internal SaveImportWindow(IEnumerable<SaveSlot> incoming, SaveInventory local)
+    internal SaveImportWindow(IEnumerable<SaveSlot> incoming, SaveInventory local, SavePoint? point = null)
     {
         InitializeComponent();
         var existing = local.Slots.ToDictionary(s => s.Name, StringComparer.Ordinal);
-        choices = incoming.Select(s => new ImportChoice(s, existing.GetValueOrDefault(s.Name))).ToList();
+        var slots = incoming.ToList();
+        choices = slots.Select(s => new ImportChoice(s, existing.GetValueOrDefault(s.Name))
+            { Selected = point == null || s.Kind == "剧情存档" }).ToList();
+        if (point != null)
+        {
+            Title = "核对要恢复的存档";
+            Heading.Text = $"恢复备份 · {point.Utc.ToLocalTime():yyyy-MM-dd HH:mm:ss}";
+            Hint.Text = (choices.Any(c => c.Selected) ? "已默认勾选剧情存档。需要还原玩家资料或游戏设置时，请单独勾选。" :
+                "此备份不含剧情存档，请勾选需要恢复的条目。") +
+                "恢复前会另存本机同名槽位。";
+            Confirm.Content = "确认恢复";
+        }
         Choices.ItemsSource = choices;
         UpdateCount();
     }

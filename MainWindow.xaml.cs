@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     string? trainerError;
     bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
     CancellationTokenSource? activeWork, checking;
+    int pipelineSession;
 
     public MainWindow() : this(Preferences.Load(), new Releases(), true) { }
     public MainWindow(Preferences preferences, Releases service, bool checkOnOpen, string? preferencesFolder = null,
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Title += " " + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
         prefs = preferences;
+        BackupBeforePlay.IsChecked = prefs.BackupBeforePlay;
         releases = service;
         launcherUpdates = new(service);
         launcherOffer = launcherUpdates.Cached();
@@ -63,6 +65,8 @@ public partial class MainWindow : Window
         GameBox.Text = prefs.GameDir;
         SetupChoices();
         SetupEngines();
+        RootBox.TextChanged += (_, _) => LarpCrashNote.Text = "可读取当前 LarpCity 目录下的最近一次异常记录。";
+        VodkaRootBox.TextChanged += (_, _) => VodkaCrashNote.Text = "可读取当前 VODKA 目录下的最近一次异常记录。";
         TrainerKeyBox.ItemsSource = TrainerMenuKey.Choices;
         Choose(PlatformBox,prefs.Platform is "amd" or "nvidia"?prefs.Platform:"auto");
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
@@ -95,8 +99,9 @@ public partial class MainWindow : Window
         PlatformBox.SelectionChanged += Channel_Changed;
         Activated += (_,_) =>
         {
-            if (!initialized || busy || VodkaSelected) return;
-            RefreshAfterGame();
+            if (!initialized || busy) return;
+            if (!VodkaSelected) RefreshAfterGame();
+            if (Tabs.SelectedItem == SavesTab && !readingSaves) _ = ReadSavesAsync();
         };
         Loaded += async (_, _) => { if (networkOnLoad) await CheckUpdates(automatic: true); };
         Closing += OnClosing;
@@ -603,6 +608,7 @@ public partial class MainWindow : Window
             Console=saveLaunch ? Value(ConsoleMode) : prefs.Console,
             Input=saveLaunch ? Value(Input) : prefs.Input,
             PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud,
+            BackupBeforePlay=prefs.BackupBeforePlay,
             HudOnLeft=saveLaunch ? Value(MonitorSide) == "left" : prefs.HudOnLeft
         };
     }
@@ -782,6 +788,8 @@ public partial class MainWindow : Window
         {
             await PrepareSharedSaves();
             watch.Token.ThrowIfCancellationRequested();
+            if (!await ProtectProgress(watch.Token)) return;
+            watch.Token.ThrowIfCancellationRequested();
             bool rendered;
             if (VodkaSelected)
             {
@@ -796,14 +804,17 @@ public partial class MainWindow : Window
                 SaveSettings();
                 Status("正在启动 LARP…");
                 rendered = await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode),
-                    prefs.HudOnLeft,watch.Token,Observe);
+                    prefs.HudOnLeft,watch.Token,Observe,(pid, log) => _ = ObservePipelines(pid, log, watch.Token));
             }
             string engine = VodkaSelected ? "VODKA" : "LARP";
             Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
                 $"{engine} 仍在运行，尚未检测到主窗口出画面。" +
                 (VodkaSelected ? "首次启动可能仍在编译着色器。" : "可打开运行日志查看着色器编译进度。"));
         }
-        catch(OperationCanceledException) when(watch.IsCancellationRequested) { Status("已停止等待。游戏进程会继续运行。"); }
+        catch(OperationCanceledException) when(watch.IsCancellationRequested)
+        {
+            Status(StopWaitingButton.IsVisible ? "已停止等待。游戏进程会继续运行。" : "已取消启动。");
+        }
         catch(Exception ex){Status(ex.Message,true);}
         finally
         {
@@ -812,6 +823,35 @@ public partial class MainWindow : Window
         }
     }
     void StopWaiting_Click(object sender, RoutedEventArgs e) => activeWork?.Cancel();
+    async Task ObservePipelines(int pid, string log, CancellationToken stop)
+    {
+        int session = ++pipelineSession;
+        string root = RootBox.Text;
+        bool Watching() => !closing && !stop.IsCancellationRequested && session == pipelineSession &&
+            !VodkaSelected && root == RootBox.Text;
+        try
+        {
+            using var game = Process.GetProcessById(pid);
+            var progress = new PipelineProgress();
+            var elapsed = Stopwatch.StartNew();
+            while (Watching() && !game.HasExited)
+            {
+                await Task.Run(() => progress.Poll(log));
+                if (!Watching() || game.HasExited) break;
+                if (progress.Text.Length != 0)
+                {
+                    PipelineNote.Text = progress.Text;
+                    PipelineNote.Visibility = Visibility.Visible;
+                }
+                else if (elapsed.Elapsed.TotalMinutes >= 2) break;
+                if (progress.Ready) { await Task.Delay(6000); break; }
+                await Task.Delay(1800);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or Win32Exception) { /* Log telemetry is optional. */ }
+        finally { if (session == pipelineSession) PipelineNote.Visibility = Visibility.Collapsed; }
+    }
     async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel,Func<string>? completed=null)
     {
         if(busy)return;
@@ -936,6 +976,19 @@ public partial class MainWindow : Window
     void Cancel_Click(object sender,RoutedEventArgs e)
     {
         activeWork?.Cancel();CancelButton.IsEnabled=false;Status("正在取消，等待当前文件操作结束…");
+    }
+    void Crash_Click(object sender, RoutedEventArgs e)
+    {
+        bool vodka = sender == VodkaCrashButton;
+        var note = vodka ? VodkaCrashNote : LarpCrashNote;
+        string engine = vodka ? "VODKA" : "LarpCity";
+        try
+        {
+            var crash = EngineCrash.Latest(vodka ? VodkaRootBox.Text : RootBox.Text);
+            note.Text = crash == null ? $"未找到可识别的 {engine} 异常记录。" :
+                $"{engine} 最近记录于 {crash.Description(vodka)}";
+        }
+        catch (Exception ex) { note.Text = "读取异常记录失败。" + ex.Message; }
     }
     void Logs_Click(object sender,RoutedEventArgs e)
     {

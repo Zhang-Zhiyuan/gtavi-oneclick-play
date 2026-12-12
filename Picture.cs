@@ -32,14 +32,34 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
             Choices.Add(detail.Key, detail.Choices.Skip(1).Select(choice => choice.Value).ToArray());
     }
 
-    internal static Dictionary<string,string> ReadSettings(string root)
+    static bool ValidOption(string value) =>
+        !string.IsNullOrWhiteSpace(value) && value.IndexOfAny(['\r','\n',';','#','=','|']) < 0;
+
+    static bool IgnoreFileValue(string root, string key, string raw, string? parsed)
+    {
+        if (key == "resolution" && parsed == "3840x1200")
+            return LocalFiles.BuildVersion(root) is string version && ReleaseInfo.CompareVersions(version, "v1.3.1") < 0;
+        if (parsed != null || !Choices.ContainsKey(key)) return false;
+        // A malformed file entry must not become a valid command-line
+        // multiplier or enable the launcher's private community provider.
+        if (key == "frame_generation" && Hardware.NativeDlssMode(raw, 6) != "off") return true;
+        if (key == "frame_generator" && raw == CommunityDlssg.Provider) return true;
+        return !ValidOption(raw);
+    }
+
+    internal static Dictionary<string,string> ReadSettings(string root, HashSet<string>? ignored = null)
     {
         var settings = new Dictionary<string,string>(StringComparer.Ordinal);
         foreach (var (key, raw) in IniFile.GameEntries(Path.Combine(root, LocalFiles.Picture), IniFile.SupportsQuotedSettings(root)))
         {
             var value = KnownValue(key, raw);
-            // Invalid lines do not supersede a prior valid choice in LARP. Keep
-            // unknown options from newer versions visible when editing the file.
+            if (IgnoreFileValue(root, key, raw, value))
+            {
+                ignored?.Add(key);
+                continue;
+            }
+            // Keep unknown choices from newer versions visible, without
+            // overriding an earlier recognized entry.
             if (value != null) settings[key] = value;
             else settings.TryAdd(key, raw);
         }
@@ -127,7 +147,7 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
             throw new InvalidOperationException("插帧需要启用 DLSS 或 FSR 超分。");
         if(!FrameRates.Valid(Fps)) throw new InvalidOperationException("基础帧率可选 30、40、60，或输入 61 到 1000 的整数。");
         if(!ValidStreamBudget(StreamBudget)) throw new InvalidOperationException("请选择有效的纹理与几何流送预算。");
-        if (new[]{Resolution,Upscaler,Quality,FrameGeneration,Generator,Sharpening,Reflex,Blur}.Any(v=>string.IsNullOrWhiteSpace(v)||v.IndexOfAny(['\r','\n',';','#','='])>=0))
+        if (new[]{Resolution,Upscaler,Quality,FrameGeneration,Generator,Sharpening,Reflex,Blur}.Any(v=>!ValidOption(v)))
             throw new InvalidDataException("画面选项含有无效值。");
     }
     // Caller holds the installation lock; every write preserves other keys and comments.
@@ -158,6 +178,13 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
                 section[key] = value;
             }
         }
+        // Saving an unrelated edit on a downgraded runtime must not erase an
+        // option the next upgrade can use. Explicit changes still replace it.
+        var ignored = new HashSet<string>(StringComparer.Ordinal);
+        var effective = ReadSettings(root, ignored);
+        foreach (string key in ignored)
+            if (pictureValues.TryGetValue(key, out var value) && value == effective.GetValueOrDefault(key, "default"))
+                pictureValues.Remove(key);
         string? nextPicture = IniFile.RenderGameSettings(settings, IniFile.SupportsQuotedSettings(root),
             ("picture", pictureValues), ("untested", experimental));
         // The official .cmd launchers reject high rates in options.ini.

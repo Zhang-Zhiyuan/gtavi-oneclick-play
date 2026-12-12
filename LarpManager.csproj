@@ -10,7 +10,7 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LarpCity 与 VODKA 部署和设置</Description>
-    <Version>1.13.3</Version>
+    <Version>1.14.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildProjectDirectory)/artifacts/bundles</BundleDirectory>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>

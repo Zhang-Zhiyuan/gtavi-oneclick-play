@@ -14,7 +14,7 @@ internal sealed record SaveSlot(string Name, string Label, string Kind, DateTime
     public override string ToString() => $"{Label} · {Name}";
 }
 
-internal sealed record SaveInventory(List<SaveSlot> Slots, List<string> Issues);
+internal sealed record SaveInventory(List<SaveSlot> Slots, List<string> Issues, string? Content = null);
 
 internal static class NativeSaves
 {

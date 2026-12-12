@@ -104,6 +104,14 @@ internal static class Program
         Check(Import(fresh, package, package.Slots.Select(s => s.Name).ToArray()) == null &&
             package.Slots.All(s => Digest(Get(fresh, s.Name)) == Digest(s)) && GameTextLanguage.Read(fresh) == "en", "full restore into first-run profile");
         var preview = SaveManager.Read(fresh);
+        var protectedPreview = SaveManager.Preview(fresh, Token);
+        var sameSize = Get(fresh, "SideSlot").Files[0];
+        var timestamp = File.GetLastWriteTimeUtc(sameSize);
+        var contents = File.ReadAllBytes(sameSize);
+        contents[^1] ^= 1;
+        File.WriteAllBytes(sameSize, contents);
+        File.SetLastWriteTimeUtc(sameSize, timestamp);
+        Reject(() => SaveManager.Import(fresh, story, ["SideSlot"], protectedPreview, Token), "same-length content changed after preview with original timestamp");
         Slot(fresh, "SideSlot", 8, "saved after preview");
         Reject(() => SaveManager.Import(fresh, story, ["SideSlot"], preview, Token), "stale overwrite preview rejected");
         string previousHash = LocalFiles.Hash(full);
@@ -164,8 +172,83 @@ internal static class Program
         File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), engine, true);
         StartingProcess.BeforeUserCode(engine, () => Reject(() => LocalFiles.RequireStopped(root), "starting LARP protects saves before its module list is ready"));
         using var process = Process.Start(new ProcessStartInfo(engine, "-n 12 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
-        try { Reject(() => SaveManager.Export(root, null, Path.Combine(Path.GetDirectoryName(root)!, "busy.zip"), Token), "running game guard"); }
+        try
+        {
+            Reject(() => SaveManager.Export(root, null, Path.Combine(Path.GetDirectoryName(root)!, "busy.zip"), Token), "running game guard");
+            Reject(() => SavePoints.Create(root, Token), "running game blocks a new save point");
+        }
         finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+    static extern bool CreateHardLinkW(string newName, string existingName, nint security);
+
+    static void BackupChecks(string home)
+    {
+        var root = Install(home, "points");
+        Check(SavePoints.Create(root, Token) == (null, false) && !Directory.Exists(SaveManager.BackupFolder(root)),
+            "empty profile skips backup without creating a ZIP");
+        Slot(root, "SideSlot", 1, "progress A");
+        var first = SavePoints.Create(root, Token).Point!;
+        var firstFile = SavePoints.Archive(root, first);
+        var path = Get(root, "SideSlot").Files[0];
+        var originalTime = File.GetLastWriteTimeUtc(path);
+        File.SetLastWriteTimeUtc(path, originalTime.AddHours(1));
+        Check(SavePoints.Create(root, Token) == (first, false), "timestamp-only changes do not create duplicates");
+        File.WriteAllText(path, "progress B");
+        File.SetLastWriteTimeUtc(path, originalTime);
+        using (File.Open(firstFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            Reject(() => SavePoints.Create(root, Token), "locked backup suspends rotation");
+        Check(SavePoints.Read(root).Single() == first, "locked history survives retry");
+        var second = SavePoints.Create(root, Token);
+        Check(second.Created && second.Point!.Content != first.Content, "same timestamp and size with changed bytes creates a backup");
+        var secondFile = SavePoints.Archive(root, second.Point!);
+        var changed = File.ReadAllBytes(secondFile);
+        changed[^1] ^= 1;
+        File.WriteAllBytes(secondFile, changed);
+        Reject(() => SavePoints.Open(root, second.Point!, Token).Dispose(), "modified ZIP cannot be restored from the list");
+        Check(SavePoints.Create(root, Token).Created && File.Exists(secondFile), "damaged latest ZIP is preserved and replaced by a new backup");
+        string other = Path.Combine(Path.GetDirectoryName(firstFile)!, "我的备份.zip");
+        File.Copy(firstFile, other);
+        string separate = Path.Combine(SaveManager.BackupFolder(root), "导入前-sample.zip");
+        File.Copy(firstFile, separate);
+        var index = Path.Combine(root, LocalFiles.PrivateFolder, "save-points.json");
+        var saved = File.ReadAllBytes(index);
+        File.WriteAllText(index, "[null]");
+        Reject(() => SavePoints.Create(root, Token), "malformed index fails closed");
+        Check(File.Exists(firstFile) && File.ReadAllText(index) == "[null]", "index errors preserve the original packages and index");
+        File.WriteAllBytes(index, saved);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Reject(() => SavePoints.Create(root, cts.Token), "cancelled backup keeps the chain unchanged");
+        Check(saved.SequenceEqual(File.ReadAllBytes(index)), "cancellation leaves index byte-identical");
+        var linked = SavePoints.Archive(root, SavePoints.Read(root).First());
+        var alias = Path.Combine(home, "pinned-copy.zip");
+        Check(CreateHardLinkW(alias, linked, 0), "create hard-linked backup fixture");
+        for (int i = 0; i < SavePoints.Limit; i++)
+        {
+            File.WriteAllText(path, "game " + i);
+            SavePoints.Create(root, Token);
+        }
+        var points = SavePoints.Read(root);
+        Check(points.Count == SavePoints.Limit && !File.Exists(firstFile) && points.All(p => File.Exists(SavePoints.Archive(root, p))),
+            "only the five latest indexed backups rotate");
+        Check(LocalFiles.Hash(other) == LocalFiles.Hash(separate) && changed.SequenceEqual(File.ReadAllBytes(secondFile)),
+            "personal ZIP, import backup and modified archive survive rotation");
+        Check(File.Exists(linked) && LocalFiles.Hash(alias) == LocalFiles.Hash(linked), "hard-linked expired archive is left intact");
+        using var copy = SavePoints.Open(root, points.Last(), Token);
+        Check(File.ReadAllText(copy.Slots.Single().Files[0]) == "game 0", "oldest retained save point passes full validation");
+        var backup = Import(root, copy, "SideSlot");
+        Check(File.ReadAllText(Get(root, "SideSlot").Files[0]) == "game 0" && File.Exists(backup),
+            "restoring a point preserves the overwritten local slot separately");
+        string bad = Install(home, "bad-points");
+        GameTextLanguage.Apply(bad, "en");
+        var good = SavePoints.Create(bad, Token).Point!;
+        var data = Get(bad, "SettingsProfileSettings").Files[0];
+        File.WriteAllBytes(data, [0]);
+        Reject(() => SavePoints.Create(bad, Token), "bad game checksum cannot replace healthy backups");
+        Check(SavePoints.Read(bad).Single() == good && !Directory.EnumerateFiles(SaveManager.BackupFolder(bad), "*.pending",
+            SearchOption.AllDirectories).Any(), "failed backup retains the last good archive without staging files");
     }
 
     static void NativeRoundTrip(string readOnlyRoot, string home)
@@ -185,6 +268,16 @@ internal static class Program
         {
             using var native = new PreparedSaves(Path.Combine(NativeSaves.Profile(copy), NativeSaves.FolderName(story.Name)), true, Token);
             Check(native.Slots.Count == 1 && Digest(native.Slots[0]) == Digest(story), "actual native story folder");
+            var point = SavePoints.Create(copy, Token).Point!;
+            using var snapshot = SavePoints.Open(copy, point, Token);
+            Check(snapshot.Slots.Count == live.Slots.Count && snapshot.Slots.All(s => Digest(s) == Digest(Get(copy, s.Name))),
+                "real profile snapshot verifies all slot contents");
+            string before = Digest(Get(copy, story.Name));
+            File.WriteAllBytes(Get(copy, story.Name).Files[0], [0]);
+            string? saved = Import(copy, snapshot, story.Name);
+            Check(saved != null && File.Exists(saved) && Digest(Get(copy, story.Name)) == before &&
+                live.Slots.All(s => Digest(s) == Digest(Get(copy, s.Name))), "actual damaged story data recovered without altering player or language");
+            Check(SavePoints.Create(copy, Token) == (point, false), "restored identical progress does not force a duplicate ZIP");
         }
     }
     static IEnumerable<CheckBox> CheckBoxes(DependencyObject parent)
@@ -219,7 +312,43 @@ internal static class Program
         timer.Stop();
         Check(list.Items.Count == 3 && ((Button)win.FindName("ExportSlotButton")).IsEnabled &&
             ((Button)win.FindName("ImportZipButton")).IsEnabled, "launcher save tab and actions");
+        var backupToggle = (CheckBox)win.FindName("BackupBeforePlay");
+        var backupButton = (Button)win.FindName("CreatePointButton");
+        var restoreButton = (Button)win.FindName("RestorePointButton");
+        var points = (ComboBox)win.FindName("PointsBox");
+        Check(backupToggle.IsChecked == true && backupButton.IsEnabled && !restoreButton.IsEnabled,
+            "automatic backups default on and empty history disables restore");
+        backupToggle.IsChecked = false;
+        backupToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!Preferences.Load(home).BackupBeforePlay, "opt out persists immediately");
+        using (File.Open(Preferences.FilePath(home), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            backupToggle.IsChecked = true;
+            backupToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(backupToggle.IsChecked == false && !Preferences.Load(home).BackupBeforePlay,
+                "failed preference writes restore previous backup toggle");
+        }
+        backupButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        elapsed.Restart();
+        while (!restoreButton.IsEnabled && elapsed.Elapsed.TotalSeconds < 12) { RenderPending(); Thread.Sleep(15); }
+        Check(restoreButton.IsEnabled && points.SelectedItem is SavePoint { Count: 3 } && points.Items.Count == 1,
+            "manual UI backup works while automatic backups are disabled");
+        string header = "unix time 1797044598, process 31932\nlarp: unhandled exception 0x80000003 at test.dll";
+        LocalFiles.Text(EngineCrash.Log(root), header);
+        ((Button)win.FindName("LarpCrashButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ((Button)win.FindName("VodkaCrashButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(((TextBlock)win.FindName("LarpCrashNote")).Text.Contains("0x80000003") &&
+            !((TextBlock)win.FindName("VodkaCrashNote")).Text.Contains("0x80000003"), "each engine reads its own crash history");
         var inventory = SaveManager.Read(root);
+        var noStory = new SaveImportWindow(inventory.Slots, inventory, (SavePoint)points.SelectedItem);
+        Check(noStory.SelectedNames.Count == 0 && !((Button)noStory.FindName("Confirm")).IsEnabled,
+            "profile-only backup requires explicit choice before restoring");
+        noStory.Close();
+        var mixed = inventory.Slots.Select((s, i) => i == 0 ? s with { Kind = "剧情存档" } : s);
+        var restore = new SaveImportWindow(mixed, inventory, (SavePoint)points.SelectedItem);
+        Check(restore.SelectedNames.SequenceEqual([inventory.Slots[0].Name]),
+            "backup preview defaults to story slots and leaves preferences unchecked");
+        restore.Close();
         var preview = new SaveImportWindow(inventory.Slots, inventory) { Owner = win, ShowActivated = false, ShowInTaskbar = false };
         preview.Show(); preview.UpdateLayout();
         var choices = (ItemsControl)preview.FindName("Choices");
@@ -233,7 +362,51 @@ internal static class Program
         RenderPending();
         Check(preview.SelectedNames.SequenceEqual([rows[0].Name]) && confirm.IsEnabled &&
             rows.All(r => r.Details.Contains("将替换")), "import preview checkboxes and conflict labels");
-        preview.Close(); win.Close(); app.Shutdown();
+        preview.Close(); win.Close();
+        BackupLaunch(home);
+        app.Shutdown();
+    }
+
+    static void BackupLaunch(string home)
+    {
+        var root = Install(home, "play-points");
+        var game = Path.Combine(home, "test-game");
+        LocalFiles.Text(Path.Combine(game, LocalFiles.GameExe), "fixture");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), Path.Combine(root, "bin", "larp.exe"), true);
+        Slot(root, "SideSlot", 1, "before game");
+        string file = Get(root, "SideSlot").Files[0];
+        var prefs = new Preferences { InstallRoot = root, GameDir = game, PerformanceHud = "off" };
+        var window = new MainWindow(prefs, new Releases(home), false, home,
+            [new GraphicsCard("NVIDIA GeForce RTX 2080 Ti", GpuPlatform.Nvidia, 11UL << 30)])
+            { ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        var play = (Button)window.FindName("PlayButton");
+        void Launch()
+        {
+            if (!play.IsEnabled) throw new Exception("Play unavailable");
+            play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var elapsed = Stopwatch.StartNew();
+            while (!play.IsEnabled && elapsed.Elapsed.TotalSeconds < 20) { RenderPending(); Thread.Sleep(20); }
+            string status = ((TextBlock)window.FindName("StatusText")).Text;
+            if (!play.IsEnabled || !status.Contains("退出")) throw new Exception("Fixture did not exit: " + status);
+            var latest = Directory.GetFiles(Path.Combine(root, "logs"), "manager-*.log").MaxBy(File.GetLastWriteTimeUtc)!;
+            if (!SpinWait.SpinUntil(() => {
+                try { return File.ReadAllText(latest).Contains("  exit "); }
+                catch (IOException) { return false; }
+            }, 5000)) throw new TimeoutException("Waiting for the test worker's log");
+        }
+        Launch();
+        var first = SavePoints.Read(root).Single();
+        using (var old = SavePoints.Open(root, first, Token))
+            Check(File.ReadAllText(old.Slots.Single().Files[0]) == "before game", "Play button backs up before an early engine exit");
+        var toggle = (CheckBox)window.FindName("BackupBeforePlay");
+        toggle.IsChecked = false;
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        File.WriteAllText(file, "after game");
+        Launch();
+        Check(SavePoints.Read(root).Single() == first && !Preferences.Load(home).BackupBeforePlay,
+            "Play respects opt-out across settings saves without deleting backups");
+        window.Close();
     }
     [STAThread]
     static void Main(string[] args)
@@ -266,6 +439,7 @@ internal static class Program
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);
             Recovery(target);
+            BackupChecks(home);
             if (args is ["--native", var root]) NativeRoundTrip(root, home);
             Ui(source, home);
             Console.WriteLine($"{passed} checks passed");

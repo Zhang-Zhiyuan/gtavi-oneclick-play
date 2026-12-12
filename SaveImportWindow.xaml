@@ -4,8 +4,8 @@
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#192D29" Background="#F1F4F2">
     <Grid Margin="22,18">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Text="选择要导入的存档" FontSize="20" FontWeight="SemiBold"/>
-        <TextBlock Grid.Row="1" Margin="0,6,0,12" TextWrapping="Wrap" Foreground="#435A51"
+        <TextBlock x:Name="Heading" Text="选择要导入的存档" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock x:Name="Hint" Grid.Row="1" Margin="0,6,0,12" TextWrapping="Wrap" Foreground="#435A51"
                    Text="同名槽位会在导入前备份。要保留本机的玩家资料或游戏语言，可以取消勾选对应条目。"/>
         <Border Grid.Row="2" Background="White" BorderBrush="#D1DED6" BorderThickness="1" CornerRadius="5">
             <ScrollViewer VerticalScrollBarVisibility="Auto">

@@ -12,12 +12,60 @@ internal static class StartupChecks
     internal static void Run(string home)
     {
         string root = Path.Combine(home, "Larp");
+        var progress = new PipelineProgress();
+        string statusLog = Path.Combine(home, "session.log");
+        LocalFiles.Text(statusLog, "larp_gpu::pipeline::make: pipelines: previous creations queued=83867 other=0\n");
+        progress.Poll(statusLog);
+        Check(!progress.Ready && progress.Text.Contains("排队"), "initial queue is not presented as a fixed total");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: skipped (5113 being");
+        progress.Poll(statusLog);
+        File.AppendAllText(statusLog, " made)\n");
+        progress.Poll(statusLog);
+        Check(!progress.Ready && progress.Text.Contains(5113.ToString("N0")), "partial lines yield the next live pipeline count");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: skipped (0 being made)\n");
+        progress.Poll(statusLog);
+        Check(!progress.Ready && progress.Text.Contains("等待"), "zero pending alone does not assert input readiness");
+        File.AppendAllText(statusLog, "INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input made=84429\n");
+        progress.Poll(statusLog);
+        Check(progress.Ready && progress.Text.Contains("接收输入"), "engine confirmation ends pipeline tracking");
+        string crash = EngineCrash.Log(root);
+        Check(EngineCrash.Latest(root) == null, "missing crash history is normal");
+        var now = DateTimeOffset.UtcNow;
+        var header = $"unix time {now.ToUnixTimeSeconds()}, process 12345\r\n";
+        var gpu = header + "larp: host GPU failure: device removed: (0x887a0006)\r\n";
+        var exception = header + "larp: unhandled exception 0x80000003 at test.dll+0x1234\r\n";
+        LocalFiles.Text(crash, new string('x', 70000) + "\r\n" + gpu);
+        Check(EngineCrash.Latest(root) is { Gpu: true, Code: "0x887A0006" }, "bounded history read detects actual GPU failure format");
+        File.AppendAllText(crash, exception);
+        Check(EngineCrash.Latest(root) is { Gpu: false, Code: "0x80000003" } last &&
+            !last.Description().Contains("test.dll") && !last.Description(true).Contains("原目录"),
+            "newest exception decoded without exposing raw engine details or assuming a first-launch failure");
+        File.AppendAllText(crash, exception.Replace("test.dll+0x1234", "larp-image-b99f876b74d4a77f.dll+0x19f4f58"));
+        Check(EngineCrash.Exit("exit", root, 12345, now, true).Message.Contains("原目录") &&
+            !EngineCrash.Exit("exit", root, 12345, now).Message.Contains("原目录"),
+            "reproduced first-launch signature suggests a same-directory retry only in VODKA");
+        Check(EngineCrash.Exit("exit", root, 12345, now).Message.Contains("0x80000003") &&
+            EngineCrash.Exit("exit", root, 12345, now.AddSeconds(1)).Message == "exit" &&
+            EngineCrash.Exit("exit", root, 12346, now).Message == "exit", "only matching PID and launch time explain an early exit");
+        File.AppendAllText(crash, header + "larp: unhandled exception 0x80");
+        Check(EngineCrash.Latest(root) == null, "a partial final crash does not revive a previous entry");
+        using (File.Open(crash, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Check(EngineCrash.Exit("exit", root, 12345, now).Message == "exit", "locked log does not mask the original startup error");
         string game = Path.Combine(home, "game");
         string bin = Directory.CreateDirectory(Path.Combine(root, "bin")).FullName;
         LocalFiles.Text(Path.Combine(game, LocalFiles.GameExe), "fixture");
         LocalFiles.Text(Path.Combine(root, "BUILD.txt"), "LarpCity v1.3.0 Windows NVIDIA");
         // This executable rejects the game arguments immediately without opening a window.
         File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), Path.Combine(bin, "larp.exe"));
+        string? policy = Environment.GetEnvironmentVariable("RUST_LOG");
+        try
+        {
+            Environment.SetEnvironmentVariable("RUST_LOG", "warn");
+            var start = Game.Engine(root, game, "series-s", "mnk", "NVIDIA GeForce RTX 2080 Ti");
+            Check(start.Environment["LARP_LOG"] == "warn,larp_gpu::pipeline::make=info,larp_gpu::host=info",
+                "quiet parent logging keeps the two pipeline status channels visible");
+        }
+        finally { Environment.SetEnvironmentVariable("RUST_LOG", policy); }
         void Start() => Game.Start(root, game, "series-s", "mnk", "off").GetAwaiter().GetResult();
         string? error = null;
         try { Start(); } catch (IOException ex) { error = ex.Message; }
@@ -55,6 +103,17 @@ internal static class StartupChecks
         catch (IOException ex) { error = ex.Message; }
         Check(error == "启动选项无效。", "the worker preserves localized validation errors before process creation");
         using var process = Process.GetCurrentProcess();
+        LocalFiles.Text(crash, exception.Replace("process 12345", "process " + process.Id));
+        try
+        {
+            GameWindow.WaitForGame(process, timeout: TimeSpan.Zero, crashRoot: root, started: now).GetAwaiter().GetResult();
+            throw new Exception("Missed the crash recorded by the live fixture");
+        }
+        catch (IOException ex)
+        {
+            Check(ex.Message.Contains("0x80000003") && !process.HasExited,
+                "a live process which recorded a matching crash is not reported as compiling");
+        }
         Check(!GameWindow.WaitForGame(process, timeout: TimeSpan.Zero, vodka: false).GetAwaiter().GetResult(),
             "LARP without a rendered frame is reported as still loading at timeout");
         using var cancel = new CancellationTokenSource();

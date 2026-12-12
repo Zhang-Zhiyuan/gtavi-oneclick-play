@@ -310,6 +310,27 @@ internal static class RuntimeChecks
             Check(loaded.FrameGeneration == mode && Picture.Load(root) == loaded,
                 "game frame setting survives a full read and save: " + value);
         }
+        const string wide = "resolution = 3840x1200 ; saved by a newer runtime";
+        File.WriteAllText(path, "[picture]\nresolution = 1080p\n" + wide + "\n");
+        LocalFiles.Text(build, "LarpCity v1.3.0 - Windows NVIDIA");
+        var old = Picture.Load(root);
+        (old with { Fps = "120" }).Store(root);
+        Check(old.Resolution == "1920x1080" && File.ReadAllText(path).Contains(wide),
+            "an unsupported ultrawide size neither overrides a valid resolution nor disappears when saving another option");
+        LocalFiles.Text(build, "LarpCity v1.3.1 - Windows NVIDIA");
+        Check(Picture.Load(root) is { Resolution:"3840x1200", Fps:"120" },
+            "after upgrading, the same file enables the newly supported resolution");
+
+        const string custom = "upscaler =  ; empty\nupscaler_mode = \"\" # empty\nreflex = \"x#y\" ; unknown\n" +
+            "upscaler_sharpening = future-mode\nfuture_setting = \"a#b;c\" # preserve\n";
+        File.WriteAllText(path, "[picture]\n" + custom);
+        var fallback = Picture.Load(root);
+        fallback.Store(root);
+        Check(fallback is { Upscaler:"default", Quality:"default", Reflex:"default", Sharpening:"future-mode" } &&
+            File.ReadAllText(path).Contains(custom), "malformed graphics choices no longer block saving or erase custom entries");
+        (fallback with { Upscaler = "fsr", Quality = "quality", Reflex = "on" }).Store(root);
+        Check(Picture.Load(root) is { Upscaler:"fsr", Quality:"quality", Reflex:"on", Sharpening:"future-mode" } &&
+            File.ReadAllText(path).Contains("reflex = on ; unknown"), "explicit edits replace malformed entries and preserve comments");
     }
 
     static void Presets()
@@ -590,6 +611,18 @@ internal static class RuntimeChecks
             !Hardware.SupportsCommunityDlssFg("NVIDIA RTX 2000 Ada") && !Hardware.SupportsCommunityDlssFg("RTX 4070") &&
             !Hardware.SupportsCommunityDlssFg("GTX 1660"), "community hardware selection includes consumer Turing/Ampere");
         Check(!Start().Environment.ContainsKey(variable) && !Directory.Exists(folder), "existing installations do not activate or deploy the community provider");
+        foreach (string invalid in new[] { "6", "1x", "2x|" + CommunityDlssg.Provider })
+        {
+            LocalFiles.Text(settings, $"[picture]\nupscaler=dlss\nframe_generator=dlss\nframe_generation={invalid}\n");
+            var env = Start("GeForce RTX 5080").Environment;
+            Check(Picture.Load(root).FrameGeneration == "default" && !env.ContainsKey("LARP_FRAME_GENERATION") &&
+                env["LARP_FG_BACKEND"] == "ngx" && !env.ContainsKey(variable),
+                $"an invalid settings.ini value never forces native frame generation through the CLI: {invalid}");
+        }
+        LocalFiles.Text(settings, $"[picture]\nupscaler=dlss\nframe_generator={CommunityDlssg.Provider}\nframe_generation=2x\n");
+        Picture.Load(root).Store(root);
+        Check(!CommunityDlssg.Selected(root) && !Start().Environment.ContainsKey(variable),
+            "an unknown frame generator in the game file cannot opt into the manager's private community provider");
         picture.Store(root);
         var originalSettings = File.ReadAllText(settings);
         File.AppendAllText(settings, "\n[custom]\nresolution = 4K\nupscaler = DLSS\nframe_generator = 1\n" +

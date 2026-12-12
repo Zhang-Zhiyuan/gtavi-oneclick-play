@@ -78,9 +78,9 @@ public sealed partial class Installer
         var directory = Path.Combine(Home, "snapshots");
         LocalFiles.NoLinks(directory);
         if (!Directory.Exists(directory)) return result;
-        using var root = ArchivedCache.PinDirectory(Root);
-        using var home = ArchivedCache.PinDirectory(Home);
-        using var snapshots = ArchivedCache.PinDirectory(directory);
+        using var root = PinnedFiles.PinDirectory(Root);
+        using var home = PinnedFiles.PinDirectory(Home);
+        using var snapshots = PinnedFiles.PinDirectory(directory);
         if (root == null || home == null || snapshots == null) throw new IOException("无法确认还原点目录。");
 
         // Validate the entire active rollback chain before deleting the first byte.
@@ -122,7 +122,7 @@ public sealed partial class Installer
             if (!Guid.TryParseExact(id, "N", out _) || chain.Contains(id)) continue;
             try
             {
-                using var pinned = ArchivedCache.PinDirectory(dir);
+                using var pinned = PinnedFiles.PinDirectory(dir);
                 if (pinned == null) continue;
                 var s = Load(id);
                 if ((s.SaveCache || s.RestoreEmptyCache) && s.BeforeVersion != null && Guid.TryParseExact(s.RetiredCacheId, "N", out _))
@@ -164,7 +164,7 @@ public sealed partial class Installer
                 token.ThrowIfCancellationRequested();
                 var archive = Path.Combine(dir, name);
                 if (overrides.Any(p => Within(p, archive) || Within(archive, p))) continue;
-                using var snapshot = ArchivedCache.PinDirectory(dir);
+                using var snapshot = PinnedFiles.PinDirectory(dir);
                 if (snapshot != null) sweep.Visit(archive);
             }
         }
@@ -185,7 +185,7 @@ public sealed partial class Installer
         while (todo.TryPop(out var dir))
         {
             token.ThrowIfCancellationRequested();
-            using var pin = ArchivedCache.PinDirectory(dir.FullName);
+            using var pin = PinnedFiles.PinDirectory(dir.FullName);
             if (pin == null) throw new IOException("无法确认当前或回退缓存的位置：" + dir.FullName);
             foreach (var child in dir.EnumerateFileSystemInfos())
             {

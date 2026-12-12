@@ -36,15 +36,24 @@ internal static class SaveManager
         }
         return NativeSaves.Scan(profile);
     }
-    static void RequireReady(string root)
+    internal static void RequireReady(string root)
     {
         if (!LocalFiles.HasInstallation(root) && !SharedSaves.HasStore(root)) throw new IOException("请先部署运行引擎或连接共享存档。");
         if (new Installer(root).NeedsRecovery) throw new IOException("请先恢复中断的 LARP 安装。");
         LocalFiles.RequireStopped(root);
     }
-    static void RequireComplete(SaveInventory inventory)
+    internal static void RequireComplete(SaveInventory inventory)
     {
         if (inventory.Issues.Count > 0) throw new InvalidDataException("有存档无法完整读取：" + inventory.Issues[0]);
+    }
+
+    // Keep the ordinary in-game list lightweight. Only the overwrite preview
+    // needs to detect same-length writes with preserved file timestamps.
+    internal static SaveInventory Preview(string root, CancellationToken ct)
+    {
+        var current = Read(root);
+        RequireComplete(current);
+        return current with { Content = SavePoints.Fingerprint(current.Slots, ct) };
     }
 
     internal static void Export(string root, string? name, string dest, CancellationToken ct)
@@ -169,6 +178,9 @@ internal static class SaveManager
         string profile = NativeSaves.Profile(root);
         var current = NativeSaves.Scan(profile);
         RequireComplete(current);
+        var content = SavePoints.Fingerprint(current.Slots, ct);
+        if (preview.Content != null && preview.Content != content)
+            throw new IOException("预览后本机存档内容发生变化，请重新核对。");
         var local = ByName(current);
         var shown = ByName(preview);
         var chosen = slots.Where(s => selection.Contains(s.Name)).ToList();
@@ -197,7 +209,8 @@ internal static class SaveManager
             if (replaced.Count > 0) backup = BackupReplaced(root, backupLabel, replaced, ct);
             var latest = NativeSaves.Scan(profile);
             RequireComplete(latest);
-            if (latest.Slots.Count != local.Count || latest.Slots.Any(s => local.GetValueOrDefault(s.Name)?.Stamp != s.Stamp))
+            if (latest.Slots.Count != local.Count || latest.Slots.Any(s => local.GetValueOrDefault(s.Name)?.Stamp != s.Stamp) ||
+                SavePoints.Fingerprint(latest.Slots, ct) != content)
                 throw new IOException("导入期间游戏更新了存档，请重新读取后再试。");
             ct.ThrowIfCancellationRequested();
             LocalFiles.RequireStopped(root);

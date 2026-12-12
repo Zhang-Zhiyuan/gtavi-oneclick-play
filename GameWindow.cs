@@ -25,7 +25,8 @@ internal static class GameWindow
         Regex.IsMatch(title, @"(?<![\w.,])[1-9][0-9,]* draws/frame\b", RegexOptions.CultureInvariant);
 
     // Called on the launcher's dispatcher, which delivers out-of-context window events.
-    internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null, bool vodka = true)
+    internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null,
+        bool vodka = true, string? crashRoot = null, DateTimeOffset started = default)
     {
         uint pid = (uint)process.Id;
         bool presented = false;
@@ -50,6 +51,7 @@ internal static class GameWindow
         WindowEvent onShow = (_,_,hwnd,obj,child,_,_) => { if (obj == 0 && child == 0) Inspect(hwnd); };
         nint hook = vodka ? SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0) : 0;
         var timer = Stopwatch.StartNew();
+        TimeSpan nextCheck = TimeSpan.Zero;
         try
         {
             while (!process.HasExited)
@@ -57,13 +59,23 @@ internal static class GameWindow
                 EnumWindows((hwnd,_) => { Inspect(hwnd); return true; }, 0);
                 ct.ThrowIfCancellationRequested();
                 if (presented && !process.HasExited) return true;
+                // Some engine errors leave a live process without a game window.
+                // Report that session's record without closing the process.
+                if (crashRoot != null && timer.Elapsed >= nextCheck)
+                {
+                    var crash = await Task.Run(() => EngineCrash.ForSession(crashRoot, process.Id, started), ct);
+                    ct.ThrowIfCancellationRequested();
+                    if (crash != null)
+                        throw new IOException($"{(vodka ? "VODKA" : "LARP")} 启动异常。{crash.Description(vodka)} 请确认游戏退出后再试。");
+                    nextCheck = timer.Elapsed.Add(TimeSpan.FromSeconds(2));
+                }
                 if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
                 await Task.Delay(vodka && timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
             }
             // Only the worker owns the LARP process handle and can reliably
             // retrieve its exit code. It already records that code in the log.
-            if (!vodka) throw new IOException("LARP 在显示画面前已退出，请查看运行日志。");
-            throw new IOException($"VODKA 启动后退出（{process.ExitCode}）。请检查本体、显卡及驱动。");
+            throw EngineCrash.Exit(vodka ? $"VODKA 启动后退出（{process.ExitCode}）。" :
+                "LARP 在显示画面前已退出，请查看运行日志。", crashRoot, process.Id, started, vodka);
         }
         finally { if (hook != 0) UnhookWinEvent(hook); GC.KeepAlive(onShow); }
     }

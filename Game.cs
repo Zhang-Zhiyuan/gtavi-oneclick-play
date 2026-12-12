@@ -84,6 +84,15 @@ public static class Game
         }
         else CommunityDlssg.ConfigureLaunch(root, gpu, start);
         StoryTrainer.ConfigureLaunch(root, start);
+        // Keep the inherited logging policy for other modules. A global
+        // RUST_LOG=warn would otherwise hide every pipeline progress event.
+        if (!env.TryGetValue("LARP_LOG", out var filter)) env.TryGetValue("RUST_LOG", out filter);
+        if (!string.IsNullOrWhiteSpace(filter))
+        {
+            foreach (string module in new[] { "larp_gpu::pipeline::make", "larp_gpu::host" })
+                if (!filter.Contains(module + "=", StringComparison.Ordinal)) filter += "," + module + "=info";
+            env["LARP_LOG"] = filter;
+        }
         if (input == "mnk")
         {
             env["LARP_CONTROLS"] = "mnk";
@@ -103,10 +112,11 @@ public static class Game
 
     // The worker owns the engine and the log for the entire game session. Only
     // the launch reply goes to the UI, so closing it never closes the game log.
-    sealed record LaunchReply(int ProcessId, string? Error);
+    sealed record LaunchReply(int ProcessId, string? Error, string? LogName);
 
     public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
-        bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null)
+        bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null,
+        Action<int, string>? onLog = null)
     {
         ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
@@ -114,6 +124,7 @@ public static class Game
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
         foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
             hudOnLeft ? "left" : "right", "--report-start" }) start.ArgumentList.Add(arg);
+        var started = DateTimeOffset.UtcNow;
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
         using var output = worker.StandardOutput;
         string? line = await output.ReadLineAsync(ct);
@@ -124,12 +135,15 @@ public static class Game
         try { engine = Process.GetProcessById(reply.ProcessId); }
         catch (ArgumentException)
         {
-            throw new IOException("LARP 在显示画面前已退出，请查看运行日志。");
+            throw EngineCrash.Exit("LARP 在显示画面前已退出，请查看运行日志。", root, reply.ProcessId, started);
         }
         using (engine)
         {
             onStarted?.Invoke();
-            return await GameWindow.WaitForGame(engine, ct, vodka: false);
+            if (reply.LogName is { } logName && Path.GetFileName(logName) == logName &&
+                logName.EndsWith("-" + id[..8] + ".log", StringComparison.Ordinal))
+                onLog?.Invoke(engine.Id, Path.Combine(root, "logs", logName));
+            return await GameWindow.WaitForGame(engine, ct, vodka: false, crashRoot: root, started: started);
         }
     }
 
@@ -140,11 +154,11 @@ public static class Game
         string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
         bool hudOnLeft = args.Length >= 8 && args[7] == "left";
         bool pending = args.Length == 9;
-        void Reply(int pid, string? error)
+        void Reply(int pid, string? error, string? logName = null)
         {
             if (!pending) return;
             pending = false;
-            try { Console.WriteLine(JsonSerializer.Serialize(new LaunchReply(pid, error))); }
+            try { Console.WriteLine(JsonSerializer.Serialize(new LaunchReply(pid, error, logName))); }
             catch (IOException) { /* The launcher closed while the runtime was preparing. */ }
         }
         TrainerSpawns? trainerSpawns = null;
@@ -154,6 +168,7 @@ public static class Game
             new Installer(root).Recover();
             Process engine;
             StreamWriter writer;
+            string log;
             using (var guard = LocalFiles.Lock(root))
             {
                 LocalFiles.RequireStopped(root);
@@ -170,7 +185,7 @@ public static class Game
                     string path = Path.Combine(root, folder);
                     LocalFiles.NoLinks(path); Directory.CreateDirectory(path);
                 }
-                string log = Path.Combine(root, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
+                log = Path.Combine(root, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
                 writer = new StreamWriter(new FileStream(log, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
                 if (start.Environment.TryGetValue(StoryTrainer.LaunchVariable, out var trainerOn) && trainerOn == "1")
                 {
@@ -209,7 +224,7 @@ public static class Game
                 }
                 var output = Pump(engine.StandardOutput);
                 var errors = Pump(engine.StandardError);
-                Reply(engine.Id, null);
+                Reply(engine.Id, null, Path.GetFileName(log));
                 var exited = engine.WaitForExitAsync();
                 var spawned = trainerSpawns?.RunUntilExit(exited, WriteLine) ?? Task.CompletedTask;
                 var finished = Task.WhenAll(output, errors, exited, spawned);

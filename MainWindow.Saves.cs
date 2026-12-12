@@ -14,6 +14,85 @@ public partial class MainWindow
     Task? linkingSaves;
     (string Larp, string Vodka, string Game) linkingPaths;
 
+    void BackupBeforePlay_Click(object sender, RoutedEventArgs e)
+    {
+        bool previous = prefs.BackupBeforePlay;
+        try
+        {
+            prefs.BackupBeforePlay = BackupBeforePlay.IsChecked == true;
+            prefs.Store(preferencesFolder);
+            Status(prefs.BackupBeforePlay ? "已开启启动前备份。" : "已关闭启动前备份，已有备份会保留。");
+        }
+        catch (Exception ex)
+        {
+            BackupBeforePlay.IsChecked = prefs.BackupBeforePlay = previous;
+            Status("无法保存备份设置。" + ex.Message, true);
+        }
+    }
+
+    async Task<bool> ProtectProgress(CancellationToken ct)
+    {
+        if (!prefs.BackupBeforePlay) return true;
+        string root = RootBox.Text;
+        Status("正在检查共享存档，进度有变化时会先备份…");
+        try
+        {
+            var result = await Task.Run(() => SavePoints.Create(root, ct), ct);
+            if (result.Created && Tabs.SelectedItem == SavesTab) RefreshPoints(root, newest: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            ct.ThrowIfCancellationRequested();
+            LocalFiles.RequireStopped(root);
+            if (MessageBox.Show(this, "启动前备份未完成。"+ ex.Message +
+                "\n\n跳过本次备份并继续启动游戏吗？", "进度备份", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                MessageBoxResult.No) == MessageBoxResult.Yes) return true;
+            Status("已取消启动，可在「存档管理」检查备份。", true);
+            return false;
+        }
+    }
+
+    void RefreshPoints(string root, bool newest = false)
+    {
+        var selected = (PointsBox.SelectedItem as SavePoint)?.Id;
+        PointsBox.ItemsSource = null;
+        try
+        {
+            var points = SavePoints.Read(root);
+            PointsBox.ItemsSource = points;
+            PointsBox.SelectedItem = (!newest ? points.Find(p => p.Id == selected) : null) ?? points.FirstOrDefault();
+            PointsNote.Text = points.Count == 0 ? "还没有备份。在游戏中保存并退出后，可点「立即备份」。" :
+                "可按时间选择备份，预览后只恢复需要的槽位。";
+        }
+        catch (Exception ex) { PointsNote.Text = "读取备份失败。" + ex.Message; }
+        UpdateSaveButtons();
+    }
+
+    async void CreatePoint_Click(object sender, RoutedEventArgs e)
+    {
+        string root = RootBox.Text;
+        string message = "";
+        bool newest = false;
+        await Work(async (progress, ct) =>
+        {
+            progress.Report(new("正在校验并备份共享存档…"));
+            await PrepareSharedSaves();
+            var (point, created) = await Task.Run(() => SavePoints.Create(root, ct), ct);
+            newest = point != null;
+            message = point == null ? "没有可备份的存档。" :
+                created ? $"已备份并核对 {point.Count} 项存档。" : "本机存档与最近备份一致，已跳过重复备份。";
+        }, "", true, () => message);
+        if (!closing) RefreshPoints(root, newest);
+    }
+
+    void Point_Changed(object sender, SelectionChangedEventArgs e) => UpdateSaveButtons();
+    async void RestorePoint_Click(object sender, RoutedEventArgs e)
+    {
+        if (PointsBox.SelectedItem is SavePoint point)
+            await ImportSaves(SavePoints.Archive(RootBox.Text, point), false, point);
+    }
+
     Task PrepareSharedSaves()
     {
         var paths = (Larp: RootBox.Text, Vodka: VodkaRootBox.Text, Game: GameBox.Text);
@@ -31,6 +110,7 @@ public partial class MainWindow
         string? selected = (SaveList.SelectedItem as SaveSlot)?.Name;
         readingSaves = true;
         SaveList.ItemsSource = null;
+        PointsNote.Text = "正在读取备份…";
         saveInventory = null;
         SavesNote.Text = "正在读取本机存档…";
         UpdateSaveButtons();
@@ -52,7 +132,14 @@ public partial class MainWindow
         {
             if (scan == saveScan && root == RootBox.Text) SavesNote.Text = "读取失败。" + ex.Message;
         }
-        finally { if (scan == saveScan) { readingSaves = false; UpdateSaveButtons(); } }
+        finally
+        {
+            if (scan == saveScan)
+            {
+                readingSaves = false;
+                RefreshPoints(RootBox.Text);
+            }
+        }
     }
 
     void UpdateSaveButtons()
@@ -64,6 +151,10 @@ public partial class MainWindow
         ExportSlotButton.IsEnabled = installed && SaveList.SelectedItem is SaveSlot;
         ExportAllButton.IsEnabled = installed && saveInventory is { Slots.Count: > 0, Issues.Count: 0 };
         ImportZipButton.IsEnabled = ImportFolderButton.IsEnabled = installed && saveInventory is { Issues.Count: 0 };
+        BackupBeforePlay.IsEnabled = !busy;
+        PointsBox.IsEnabled = idle && PointsBox.Items.Count > 0;
+        CreatePointButton.IsEnabled = ExportAllButton.IsEnabled;
+        RestorePointButton.IsEnabled = ImportZipButton.IsEnabled && PointsBox.SelectedItem is SavePoint;
         OpenSavesButton.IsEnabled = idle && Directory.Exists(Path.Combine(RootBox.Text, NativeSaves.RelativeProfile));
         SaveBackupsButton.IsEnabled = idle && Directory.Exists(Path.Combine(RootBox.Text, "backups", "saves"));
     }
@@ -102,7 +193,7 @@ public partial class MainWindow
         var dialog = new OpenFolderDialog { Title = "选择游戏存档配置文件夹或单个槽位文件夹", Multiselect = false };
         if (dialog.ShowDialog(this) == true) await ImportSaves(dialog.FolderName, true);
     }
-    async Task ImportSaves(string source, bool folder)
+    async Task ImportSaves(string source, bool folder, SavePoint? point = null)
     {
         string root = RootBox.Text, message = "";
         await Work(async (progress, ct) =>
@@ -110,11 +201,10 @@ public partial class MainWindow
             progress.Report(new("正在读取并校验导入的存档…"));
             await PrepareSharedSaves();
             LocalFiles.RequireStopped(root);
-            using var prepared = await Task.Run(() => new PreparedSaves(source, folder, ct));
-            var local = await Task.Run(() => SaveManager.Read(root));
-            if (local.Issues.Count > 0) throw new IOException("本机有存档无法完整读取：" + local.Issues[0]);
+            using var prepared = await Task.Run(() => point == null ? new PreparedSaves(source, folder, ct) : SavePoints.Open(root, point, ct));
+            var local = await Task.Run(() => SaveManager.Preview(root, ct));
             ct.ThrowIfCancellationRequested();
-            var preview = new SaveImportWindow(prepared.Slots, local) { Owner = this };
+            var preview = new SaveImportWindow(prepared.Slots, local, point) { Owner = this };
             if (preview.ShowDialog() != true) throw new OperationCanceledException();
             var selected = preview.SelectedNames;
             progress.Report(new("正在备份同名存档并导入所选槽位…"));

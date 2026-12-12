@@ -67,6 +67,10 @@ internal static class SharedSaveChecks
             Slot(link,"FromVodka","v",1,time);
             Slot(canonical,"FromLarp","l",1,time);
             Check(Read(root,"FromVodka")=="v" && File.Exists(Path.Combine(link,NativeSaves.FolderName("FromLarp"),"v1","0")),"writes from each engine are immediately visible at the other native path");
+            var point = SavePoints.Create(root, default).Point!;
+            using (var both = SavePoints.Open(root, point, default))
+                Check(both.Slots.Count == 2 && !SavePoints.Create(root, default).Created,
+                    "VODKA-only installation backs up both sides through the shared profile once");
             string settings=Path.Combine(v,LocalFiles.Picture), binding=Path.Combine(runtime.Data,"bindings.ini"), cache=Path.Combine(runtime.Cache,"keep");
             foreach(string separate in new[]{settings,binding,cache})LocalFiles.Text(separate,"private");
             string zip=Path.Combine(home,"original.zip");SaveManager.Export(root,"FromVodka",zip,default);

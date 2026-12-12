@@ -96,6 +96,16 @@ internal static class VodkaChecks
         runtime.Install(offer,larp,game,Old,quiet,default).GetAwaiter().GetResult();
         var first=runtime.Installed()!;
         Check(runtime.Ready(first) && first.LegacyFrames && File.Exists(Path.Combine(runtime.BuildPath(first),"mfg","MFGUnlocker.dll")),"complete RTX 20 deployment");
+        var d3d=Path.Combine(runtime.BuildPath(first),"D3D12");
+        var redirected=Path.Combine(home,"externalD3D12");
+        Directory.Move(d3d,redirected);
+        SaveJunction.Create(d3d,redirected);
+        try
+        {
+            Reject(()=>runtime.Ready(first),"redirected runtime directory cannot be launched");
+            Check(!new VodkaRuntime(d3d,service.Feed).Managed,"unrelated links without an installation marker do not block LARP saves");
+        }
+        finally { Directory.Delete(d3d,false); Directory.Move(redirected,d3d); }
         int requests=source.Requests;
         string editable=Path.Combine(runtime.BuildPath(first),"RTX40MFG-UI.ini");
         LocalFiles.Text(editable,"personal");
@@ -111,6 +121,20 @@ internal static class VodkaChecks
         runtime.Install(null,larp,game,Old,quiet,default).GetAwaiter().GetResult();
         first=runtime.Installed()!;
         Check(source.Requests>requests && runtime.Ready(first) && File.ReadAllText(Path.Combine(runtime.BuildPath(first),"streamline","sl.common.dll"))=="test","same-size damaged dependency triggers verified repair");
+        string inventory=Path.Combine(runtime.BuildPath(first),".oneclick-files.json");
+        var files=LocalFiles.Read<Dictionary<string,string>>(inventory);
+        var layout=Path.Combine(runtime.BuildPath(first),"RTX40MFG-UI-layout.ini");
+        LocalFiles.Text(layout,"custom layout");
+        string extra=Path.Combine(runtime.BuildPath(first),"dlss","extra.dll");
+        LocalFiles.Text(extra,"unrelated");
+        files[@"dlss\broken."]=files["SDL3.dll"];
+        files[@"dlss\extra.dll"]=LocalFiles.Hash(extra);
+        LocalFiles.Save(inventory,files);
+        runtime.Install(offer,larp,game,Old,quiet,default).GetAwaiter().GetResult();
+        first=runtime.Installed()!;
+        Check(runtime.Ready(first) && !File.Exists(Path.Combine(runtime.BuildPath(first),"dlss","extra.dll")) &&
+            File.ReadAllText(Path.Combine(runtime.BuildPath(first),"RTX40MFG-UI-layout.ini"))=="custom layout",
+            "malformed dependency path cannot block repair, inject extra files or reset the MFG layout");
         string userSave=Path.Combine(runtime.Data,"save"),cache=Path.Combine(runtime.Cache,"shader");
         LocalFiles.Text(userSave,"progress");LocalFiles.Text(cache,"compiled");
         var sentinel=Path.Combine(runtime.BuildPath(first),"my-file.txt");LocalFiles.Text(sentinel,"custom");

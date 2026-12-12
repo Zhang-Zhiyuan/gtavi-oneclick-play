@@ -20,7 +20,15 @@ internal sealed class VodkaRuntime
     internal string Cache => Path.Combine(Root, "cache");
     string ActivePath => Path.Combine(Root, "active.json");
     string OwnerPath => Path.Combine(Root, ".oneclick-vodka");
-    internal bool Managed => File.Exists(OwnerPath) && File.ReadAllText(OwnerPath) == Owner;
+    internal bool Managed
+    {
+        get
+        {
+            if (!File.Exists(OwnerPath)) return false;
+            LocalFiles.NoLinks(OwnerPath);
+            return File.ReadAllText(OwnerPath) == Owner;
+        }
+    }
     internal VodkaRuntime(string root, GitHubReleases feed)
     {
         Root = LocalFiles.BasePath(root);
@@ -65,8 +73,7 @@ internal sealed class VodkaRuntime
         LocalFiles.NoLinks(Root);
         if (new[] { larp, game }.Any(path => !string.IsNullOrWhiteSpace(path) && Overlap(Root, path)))
             throw new IOException("请选择独立的 VODKA 目录，与游戏本体及 LARP 目录分开放置。");
-        if (Directory.Exists(Root) && Directory.EnumerateFileSystemEntries(Root).Any() &&
-            (!File.Exists(OwnerPath) || File.ReadAllText(OwnerPath) != Owner))
+        if (Directory.Exists(Root) && Directory.EnumerateFileSystemEntries(Root).Any() && !Managed)
             throw new IOException("此目录已有其他文件。请选择空目录或由本启动器部署的 VODKA 目录。");
     }
     internal string BuildPath(VodkaBuild build)
@@ -79,7 +86,7 @@ internal sealed class VodkaRuntime
     {
         if (!File.Exists(ActivePath)) return null;
         LocalFiles.NoLinks(ActivePath);
-        if (!File.Exists(OwnerPath) || File.ReadAllText(OwnerPath) != Owner) throw new IOException("无法识别 VODKA 安装目录。");
+        if (!Managed) throw new IOException("无法识别 VODKA 安装目录。");
         var build = LocalFiles.Read<VodkaBuild>(ActivePath);
         LocalFiles.NoLinks(BuildPath(build));
         return build;
@@ -100,10 +107,22 @@ internal sealed class VodkaRuntime
         @"streamline\sl.interposer.dll", @"streamline\sl.common.dll", @"streamline\sl.dlss_g.dll", @"streamline\sl.reflex.dll",
         @"streamline\sl.pcl.dll", @"streamline\nvngx_dlssg.dll", "SDL3.dll"];
     const string LegacyLibrary = @"mfg\MFGUnlocker.dll";
-    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", "RTX40MFG-UI.ini"];
-    static bool HasBytes(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
-    static bool HasCore(string path) => CoreFiles.All(f => HasBytes(Path.Combine(path, f))) &&
-        Directory.Exists(Path.Combine(path, "shader-replace")) && Directory.EnumerateFiles(Path.Combine(path, "shader-replace"), "*.dxil").Any(HasBytes);
+    static readonly string[] RuntimeLicenses = ["sdl3-license.txt", @"D3D12\LICENSE.txt", @"D3D12\LICENSE-CODE.txt",
+        @"dlss\LICENSE.txt", @"fsr\LICENSE.md", @"streamline\license.txt", @"streamline\3rd-party-licenses.md",
+        @"streamline\nvngx_dlss.license.txt", @"streamline\reflex.license.txt"];
+    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", "RTX40MFG-UI.ini", "RTX40MFG-UI-layout.ini"];
+    static bool HasBytes(string path)
+    {
+        LocalFiles.NoLinks(path);
+        return new FileInfo(path) is { Exists: true, Length: > 0 };
+    }
+    static bool HasCore(string path)
+    {
+        string shaders = Path.Combine(path, "shader-replace");
+        LocalFiles.NoLinks(shaders);
+        return CoreFiles.All(f => HasBytes(Path.Combine(path, f))) &&
+            Directory.Exists(shaders) && Directory.EnumerateFiles(shaders, "*.dxil").Any(HasBytes);
+    }
     internal bool Ready(VodkaBuild? build)
     {
         if (build == null) return false;
@@ -275,17 +294,19 @@ internal sealed class VodkaRuntime
     {
         string inventory = Path.Combine(old, Inventory);
         string script = Path.Combine("scripts", "get-runtimes.ps1");
+        LocalFiles.NoLinks(inventory);
+        LocalFiles.NoLinks(Path.Combine(old, script));
         if (!File.Exists(inventory) || !File.Exists(Path.Combine(old, script)) ||
             LocalFiles.Hash(Path.Combine(old, script)) != LocalFiles.Hash(Path.Combine(stage, script))) return;
         Dictionary<string,string> files;
         try { files = LocalFiles.Read<Dictionary<string,string>>(inventory); }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException) { return; }
-        foreach (var (relative, hash) in files)
+        // A damaged inventory must not break repair or seed unexpected files into the new build.
+        foreach (string relative in RuntimeFiles.Concat(RuntimeLicenses).Append(LegacyLibrary))
         {
             ct.ThrowIfCancellationRequested();
-            string folder = Path.GetDirectoryName(relative) ?? "";
-            if (!(folder is "D3D12" or "dlss" or "fsr" or "streamline" || legacy && folder == "mfg" ||
-                  relative is "SDL3.dll" or "sdl3-license.txt")) continue;
+            if ((relative == LegacyLibrary && !legacy) || !files.TryGetValue(relative, out string? hash) ||
+                !GitHubReleases.ValidHash(hash)) continue;
             string from = LocalFiles.Inside(old, relative), to = LocalFiles.Inside(stage, relative);
             LocalFiles.NoLinks(from);
             if (!File.Exists(to) && File.Exists(from) && LocalFiles.Hash(from) == hash) LocalFiles.CopyAtomic(from, to);
@@ -354,6 +375,7 @@ internal sealed class VodkaRuntime
         ValidateLocation(larp, game);
         if (!LocalFiles.GameExists(game)) throw new IOException("请先选择含游戏本体的目录。");
         if (!File.Exists(ActivePath)) throw new IOException("请先部署 VODKA。");
+        var started = DateTimeOffset.UtcNow;
         using var child = await Task.Run(() => {
             using var saveLock = LocalFiles.Lock(larp);
             using var guard = Lock();
@@ -367,6 +389,6 @@ internal sealed class VodkaRuntime
             return Process.Start(Command(build, game, console, resolution, frames, card)) ?? throw new IOException("无法启动 VODKA。");
         }, ct);
         onStarted?.Invoke();
-        return await GameWindow.WaitForGame(child, ct);
+        return await GameWindow.WaitForGame(child, ct, crashRoot: Root, started: started);
     }
 }

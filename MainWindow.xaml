@@ -204,6 +204,11 @@
                                 <TextBlock x:Name="KeyboardNote" Style="{StaticResource Help}" Margin="0,8,0,0"
                                     Text="启动车辆提示双摇杆向内时，鼠标保持静止，同时按住「向右移动」和 J（默认 D + J）。右摇杆上、左、下、右分别用 I、J、K、L。吊臂提示中，小汽车旁的 Shift / Ctrl 表示驾驶位的两个方向，分别按住即可。F10 → Controls 可查看绑定，改键后重启游戏可刷新键帽。"/>
                                 <TextBlock x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" x:Name="LarpCrashButton" Content="读取异常记录" Click="Crash_Click" Margin="10,0,0,0"/>
+                                    <TextBlock x:Name="LarpCrashNote" Style="{StaticResource Help}" AutomationProperties.LiveSetting="Polite"
+                                               Text="若游戏意外退出，可查看 LarpCity 最近记录的异常时间与错误码。"/>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
@@ -263,6 +268,11 @@
                                     <StackPanel Grid.Column="4"><TextBlock Text="主机画面配置" Style="{StaticResource Label}"/><ComboBox x:Name="VodkaConsoleBox" AutomationProperties.Name="VODKA 主机画面配置"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="VodkaFrameNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" x:Name="VodkaCrashButton" Content="读取异常记录" Click="Crash_Click" Margin="10,0,0,0"/>
+                                    <TextBlock x:Name="VodkaCrashNote" Style="{StaticResource Help}" AutomationProperties.LiveSetting="Polite"
+                                               Text="若游戏意外退出，可查看 VODKA 最近记录的异常时间与错误码。"/>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,10,0,0">
@@ -306,6 +316,22 @@
                                     <Button x:Name="ExportAllButton" Content="导出全部…" Click="ExportAll_Click" Margin="0,4,8,0"/>
                                     <Button x:Name="OpenSavesButton" Content="打开存档位置" Click="OpenSaves_Click" Margin="0,4,0,0"/>
                                 </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,9,0,0">
+                            <StackPanel>
+                                <DockPanel>
+                                    <CheckBox x:Name="BackupBeforePlay" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                              Content="启动游戏前自动备份" Click="BackupBeforePlay_Click"/>
+                                    <TextBlock Text="进度备份" FontSize="18" FontWeight="SemiBold"/>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="两套引擎共用最近 5 份备份。内容相同时跳过，手动导出的 ZIP 和导入前的备份单独保留。"/>
+                                <DockPanel Margin="0,9,0,0">
+                                    <Button DockPanel.Dock="Right" x:Name="CreatePointButton" Content="立即备份" Click="CreatePoint_Click" Margin="8,0,0,0"/>
+                                    <Button DockPanel.Dock="Right" x:Name="RestorePointButton" Content="预览与恢复…" Click="RestorePoint_Click" Margin="8,0,0,0"/>
+                                    <ComboBox x:Name="PointsBox" AutomationProperties.Name="备份时间、槽位数及大小" SelectionChanged="Point_Changed"/>
+                                </DockPanel>
+                                <TextBlock x:Name="PointsNote" Style="{StaticResource Help}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
@@ -380,6 +406,8 @@
         <Border Grid.Row="3" Background="White" BorderBrush="#D1DED6" BorderThickness="0,1,0,0" Padding="23,11">
             <StackPanel>
                 <ProgressBar x:Name="ProgressBar" Height="3" Margin="0,0,0,8" Visibility="Collapsed" Foreground="#26875F"/>
+                <TextBlock x:Name="PipelineNote" Style="{StaticResource Help}" Visibility="Collapsed" Margin="0,0,0,6"
+                           AutomationProperties.LiveSetting="Polite"/>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                         <Button x:Name="CancelButton" Content="取消操作" Click="Cancel_Click" Visibility="Collapsed" Margin="0,0,8,0"/>

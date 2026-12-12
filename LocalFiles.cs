@@ -187,6 +187,7 @@ public sealed class Preferences
     public string Input {get;set;}="mnk";
     public string PerformanceHud {get;set;}="hardware";
     public bool HudOnLeft {get;set;}
+    public bool BackupBeforePlay {get;set;} = true;
     internal static string FilePath(string? home) => Path.Combine(home ?? LocalFiles.UserFolder, "preferences.json");
     public static Preferences Load(string? home = null)
     {

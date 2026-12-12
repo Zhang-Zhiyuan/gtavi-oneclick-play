@@ -82,7 +82,7 @@ internal sealed class TrainerCommandFile(string trainerFolder) : IDisposable
     static SafeFileHandle Pin(string directory)
     {
         LocalFiles.NoLinks(directory);
-        return ArchivedCache.PinDirectory(directory) ?? throw new IOException("无法打开修改器目录：" + directory);
+        return PinnedFiles.PinDirectory(directory) ?? throw new IOException("无法打开修改器目录：" + directory);
     }
     FileStream? OpenKey(bool create)
     {
