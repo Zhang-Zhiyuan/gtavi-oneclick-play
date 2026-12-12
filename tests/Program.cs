@@ -238,6 +238,7 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--wait-for-eof"]) { Console.ReadLine(); return; }
         if (args is ["--run-game", ..])
         {
             Environment.ExitCode = Game.RunWorker(args);

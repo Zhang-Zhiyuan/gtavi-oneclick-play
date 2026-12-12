@@ -33,6 +33,23 @@ internal static class StartupChecks
         }
         Check(SpinWait.SpinUntil(LogComplete, 5000),
             "engine exit is recorded after the launcher stops observing it");
+        using (var owner = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--wait-for-eof")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true })!)
+        using (var observer = Process.GetProcessById(owner.Id))
+        {
+            owner.StandardInput.Close();
+            if (!owner.WaitForExit(10000)) throw new TimeoutException("The exit fixture did not finish");
+            try
+            {
+                GameWindow.WaitForGame(observer, vodka: false).GetAwaiter().GetResult();
+                throw new Exception("An exited engine was accepted");
+            }
+            catch (IOException ex)
+            {
+                Check(ex.Message.Contains("退出") && ex.Message.Contains("日志"),
+                    "a launcher attached by PID reports early exit without needing the owning process handle");
+            }
+        }
         error = null;
         try { Game.Start(root, game, "bad-console", "mnk", "off").GetAwaiter().GetResult(); }
         catch (IOException ex) { error = ex.Message; }

@@ -60,7 +60,9 @@ internal static class GameWindow
                 if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
                 await Task.Delay(vodka && timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
             }
-            if (!vodka) throw new IOException($"LARP 在显示画面前已退出（{process.ExitCode}），请查看运行日志。");
+            // Only the worker owns the LARP process handle and can reliably
+            // retrieve its exit code. It already records that code in the log.
+            if (!vodka) throw new IOException("LARP 在显示画面前已退出，请查看运行日志。");
             throw new IOException($"VODKA 启动后退出（{process.ExitCode}）。请检查本体、显卡及驱动。");
         }
         finally { if (hook != 0) UnhookWinEvent(hook); GC.KeepAlive(onShow); }
