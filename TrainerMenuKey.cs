@@ -33,17 +33,20 @@ internal static class TrainerMenuKey
         return Choices.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
     }
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
-    static readonly UTF8Encoding Utf8 = new(false, true);
-    static string Contents(string path)
+    // Kerosene reads bytes, strips an optional UTF-8 BOM and compares ASCII keys.
+    // Map each byte to one char so editing a key also preserves comments in legacy encodings.
+    static string Contents(string path, out bool bom)
     {
         LocalFiles.NoLinks(path);
-        return File.Exists(path) ? Utf8.GetString(File.ReadAllBytes(path)) : "";
+        byte[] bytes = File.Exists(path) ? File.ReadAllBytes(path) : [];
+        bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        return Encoding.Latin1.GetString(bytes.AsSpan(bom ? Encoding.UTF8.Preamble.Length : 0));
     }
-    // Kerosene reads a flat, case-sensitive UTF-8 file. Only whole lines are comments.
+    // Keys are flat and case-sensitive. Only whole lines are comments.
     static Dictionary<string, string> Values(string text)
     {
         var values = new Dictionary<string,string>(StringComparer.Ordinal);
-        foreach (var raw in (text.StartsWith('\uFEFF') ? text[1..] : text).Split('\n'))
+        foreach (var raw in text.Split('\n'))
         {
             string line = raw.Trim(' ', '\t', '\r');
             int eq = line.IndexOf('=');
@@ -54,32 +57,30 @@ internal static class TrainerMenuKey
     }
     internal static Menu Read(string root)
     {
-        var cfg = Values(Contents(Settings(root)));
+        var cfg = Values(Contents(Settings(root), out _));
         var key = Normalize(cfg.GetValueOrDefault("menu_key"));
         key ??= Automatic.First(candidate => !Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == candidate));
         // The host parses this switch with strtol(base 0), including a numeric prefix before trailing text.
         var number = Regex.Match(cfg.GetValueOrDefault("addons_enabled", ""), @"^[+-]?(?:0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)");
         bool enabled = !number.Success || number.Value.Any(c => Uri.IsHexDigit(c) && c != '0');
-        var disabled = cfg.GetValueOrDefault("addon_disabled", "").Split(',', StringSplitOptions.TrimEntries);
-        return new(key, enabled && !disabled.Contains("gtavi.oneclick.quicktools"));
+        var disabled = cfg.GetValueOrDefault("addon_disabled", "").Split(',');
+        return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"));
     }
     internal static string Effective(string root) => Read(root).Key;
 
     static readonly Regex Assignment = new(@"^(?<indent>[ \t]*)(?<name>menu_key[ \t]*=[ \t]*)(?<value>[^\r\n]*)(?=\r?$)", RegexOptions.Multiline);
-    static string WithKey(string original, string key)
+    static string WithKey(string text, string key)
     {
-        bool bom = original.StartsWith('\uFEFF');
-        var text = bom ? original[1..] : original;
         var eol = text.Contains("\r\n") ? "\r\n" : "\n";
         var matches = Assignment.Matches(text);
-        if (matches.Count == 0) return original + (text.Length > 0 && !text.EndsWith('\n') ? eol : "") + "menu_key=" + key + eol;
+        if (matches.Count == 0) return text + (text.Length > 0 && !text.EndsWith('\n') ? eol : "") + "menu_key=" + key + eol;
         var last = matches[^1];
         var value = last.Groups["value"].Value;
         int comment = value.IndexOfAny(['#',';']);
         string indent = last.Groups["indent"].Value;
         // Move an inline note to its own line so the host really accepts the new key.
         string replacement = (comment >= 0 ? indent + value[comment..] + eol : "") + indent + last.Groups["name"].Value + key;
-        return (bom ? "\uFEFF" : "") + text[..last.Index] + replacement + text[(last.Index + last.Length)..];
+        return text[..last.Index] + replacement + text[(last.Index + last.Length)..];
     }
     internal static void Set(string root, string key)
     {
@@ -87,11 +88,15 @@ internal static class TrainerMenuKey
         LocalFiles.RequireStopped(root);
         if (!StoryTrainer.Read(root).Installed) throw new IOException("请先安装故事模式修改器。");
         if (!Choices.Contains(key)) throw new InvalidDataException("请选择可用的游戏菜单呼出键。");
-        string path = Settings(root), original = Contents(path);
+        string path = Settings(root), original = Contents(path, out bool bom);
         var cfg = Values(original);
         if (Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == key))
             throw new IOException(key + " 已被修改器中的其他操作使用，请另选呼出键。");
         if (cfg.GetValueOrDefault("menu_key") == key) return;
-        LocalFiles.Text(path, WithKey(original, key));
+        LocalFiles.AtomicWrite(path, f =>
+        {
+            if (bom) f.Write(Encoding.UTF8.Preamble);
+            f.Write(Encoding.Latin1.GetBytes(WithKey(original, key)));
+        });
     }
 }

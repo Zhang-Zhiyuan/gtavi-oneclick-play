@@ -5,7 +5,8 @@
 #include <set>
 namespace world {
     inline bool inStory = true, inVehicle = false, dead = false, clockLocked = false, wantedLocked = false;
-    inline int health = 22, wanted = 4, hour = 16, minute = 32, second = 41, clockWrites = 0, fixes = 0;
+    inline bool lastVehicleStillExists = false, healthLocked = false;
+    inline int health = 22, maxHealth = 150, wanted = 4, hour = 16, minute = 32, second = 41, clockWrites = 0, fixes = 0;
     inline float stamina = 10, engine = 10, body = 25, tank = 50, dirt = 1, speed = 40;
     inline Vector3 rotation{20, 180, 75, 0};
     inline Vector3 velocity{11, 30, -4, 0}, spin{8, 16, 3, 0};
@@ -18,10 +19,11 @@ namespace PLAYER {
     inline void CLEAR_PLAYER_WANTED_LEVEL(Ped) { if (!world::wantedLocked) world::wanted = 0; }
 }
 namespace ENTITY {
-    inline bool DOES_ENTITY_EXIST(Entity e) { return world::inStory && (e.a == 1 || (e.a == 2 && world::inVehicle)); }
+    inline bool DOES_ENTITY_EXIST(Entity e) { return world::inStory && (e.a == 1 || (e.a == 2 && (world::inVehicle || world::lastVehicleStillExists))); }
     inline bool IS_ENTITY_DEAD(Entity) { return world::dead; }
-    inline int GET_ENTITY_MAX_HEALTH(Entity, BOOL) { return 150; }
-    inline void SET_ENTITY_HEALTH(Entity, int value, Entity, BOOL, BOOL) { world::health = value; }
+    inline int GET_ENTITY_MAX_HEALTH(Entity, BOOL) { return world::maxHealth; }
+    inline int GET_ENTITY_HEALTH(Entity) { return world::health; }
+    inline void SET_ENTITY_HEALTH(Entity, int value, Entity, BOOL, BOOL) { if (!world::healthLocked) world::health = value; }
     inline Vector3 GET_ENTITY_ROTATION(Entity, int) { return world::rotation; }
     inline void SET_ENTITY_VELOCITY(Entity, Vector3 v) { world::velocity = v; }
     inline void SET_ENTITY_ANGULAR_VELOCITY(Entity, Vector3 v) { world::spin = v; }
@@ -29,7 +31,8 @@ namespace ENTITY {
 }
 namespace PED {
     inline void _RESTORE_PED_STAMINA(Ped, float amount) { world::stamina = amount; }
-    inline Vehicle GET_VEHICLE_PED_IS_USING(Ped, BOOL) { return world::inVehicle ? Vehicle{2,0} : Vehicle{}; }
+    inline BOOL IS_PED_IN_ANY_VEHICLE(Entity, BOOL, BOOL, BOOL) { return world::inVehicle; }
+    inline Vehicle GET_VEHICLE_PED_IS_USING(Ped, BOOL) { return world::inVehicle || world::lastVehicleStillExists ? Vehicle{2,0} : Vehicle{}; }
     inline float VI_GET_PED_VITAL_MAX(Ped, int i) { return 75.f + i; }
     inline void VI_SET_PED_VITAL(Ped, float value, int i) { world::vitals.at(i) = value; }
 }

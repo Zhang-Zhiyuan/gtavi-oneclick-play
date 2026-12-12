@@ -21,10 +21,12 @@ Ped currentPlayer() {
     return {};
 }
 Vehicle currentVehicle(Ped p) {
+    // The game can return the previous vehicle's valid handle after the player gets out.
+    if (!PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE)) return {};
     Vehicle v = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
     return v.valid() && ENTITY::DOES_ENTITY_EXIST(v) ? v : Vehicle{};
 }
-void restoreVitals(Ped p) {
+bool restoreVitals(Ped p) {
     int maximum = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
     if (maximum > 0) ENTITY::SET_ENTITY_HEALTH(p, maximum, Entity{}, FALSE, FALSE);
     PED::_RESTORE_PED_STAMINA(p, 100.f);
@@ -32,6 +34,7 @@ void restoreVitals(Ped p) {
         float value = PED::VI_GET_PED_VITAL_MAX(p, i);
         if (value > 0) PED::VI_SET_PED_VITAL(p, value, i);
     }
+    return maximum > 0 && ENTITY::GET_ENTITY_HEALTH(p) >= maximum;
 }
 void service(Vehicle v) {
     VEHICLE::SET_VEHICLE_FIXED(v);
@@ -44,9 +47,11 @@ void service(Vehicle v) {
 void tripPrep(void*) {
     Ped p = currentPlayer();
     if (!p.valid()) return;
-    restoreVitals(p);
+    bool healthRestored = restoreVitals(p);
     Vehicle v = currentVehicle(p);
     if (v.valid()) service(v);
+    if (!healthRestored)
+        return notice(v.valid() ? "已补充耐力并检修座驾，生命值暂未恢复到上限。" : "已补充耐力，生命值暂未恢复到上限。");
     notice(v.valid() ? "角色生命和耐力已恢复，座驾已完成检修。" : "角色生命和耐力已恢复。");
 }
 void clearWanted(void*) {
@@ -136,7 +141,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.1");
+    std::snprintf(info->version, sizeof(info->version), "1.2");
     return KEROSENE_OK;
 }
 

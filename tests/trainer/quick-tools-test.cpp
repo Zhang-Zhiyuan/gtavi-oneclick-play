@@ -57,6 +57,17 @@ int main() {
     use("清除当前通缉"); assert(lastNotice.find("没有通缉") != std::string::npos);
     use("检修并清洗座驾"); use("停车并扶正座驾");
     assert(fixes == 0 && speed == 40 && lastNotice.find("先坐进") != std::string::npos);
+    // A dismounted player's last vehicle can still exist and be returned by the game.
+    lastVehicleStillExists = true;
+    use("出行整备"); use("检修并清洗座驾"); use("停车并扶正座驾");
+    assert(fixes == 0 && speed == 40 && rotation.x == 20 && lastNotice.find("先坐进") != std::string::npos);
+    health = 22; healthLocked = true; stamina = 0;
+    use("出行整备");
+    assert(health == 22 && stamina == 100 && lastNotice.find("生命值暂未恢复到上限") != std::string::npos);
+    healthLocked = false; maxHealth = 0;
+    use("出行整备");
+    assert(health == 22 && lastNotice.find("生命值暂未恢复到上限") != std::string::npos);
+    maxHealth = 150;
     inVehicle = true; use("出行整备"); use("检修并清洗座驾");
     assert(fixes == 2 && engine == 1000 && body == 1000 && tank == 1000 && dirt == 0);
     assert(tyres.size() == 8 && *tyres.begin() == 0 && *tyres.rbegin() == 7);

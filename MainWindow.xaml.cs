@@ -359,7 +359,7 @@ public partial class MainWindow : Window
                 if (trainer.Installed) (trainerMenuKey, trainerPageEnabled) = TrainerMenuKey.Read(RootBox.Text);
             }
             catch (Exception ex) { trainerError = ex.Message; }
-        TrainerKeyBox.SelectedItem = pending ?? trainerMenuKey;
+        TrainerKeyBox.SelectedItem = pending ?? (trainerError == null ? trainerMenuKey : null);
     }
     void Refresh()
     {
@@ -436,7 +436,8 @@ public partial class MainWindow : Window
         TrainerInstall.Content = !trainer.Installed ? "安装并启用" : toolsOnly ? "修复快捷工具" : "修复文件";
         TrainerInstall.IsEnabled = !busy && trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null &&
             trainer.QuickTools != TrainerQuickTools.Status.Conflict;
-        TrainerMenuHint.Text = !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
+        TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
+            !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
             !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
             !trainer.Healthy ? $"修复后，进游戏按 {trainerMenuKey} 呼出菜单。" :
             $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";

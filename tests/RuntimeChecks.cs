@@ -102,13 +102,24 @@ internal static class RuntimeChecks
             WaitUntil(() => menuHint.Text.Contains("End"));
             Check(TrainerMenuKey.Effective(root) == "End", "applying a shortcut from the launch tab updates the game configuration");
             key.SelectedItem = "Page Up";
-            File.AppendAllText(Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini"),
-                "\nmenu_key=Page Down\naddons_enabled=0\n");
+            var menuSettings = Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
+            File.AppendAllText(menuSettings, "\nmenu_key=Page Down\naddons_enabled=0\n");
             // Raise the ordinary WPF activation event without giving a fixture window desktop focus.
-            typeof(Window).GetMethod("OnActivated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            void Activate() => typeof(Window).GetMethod("OnActivated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                 .Invoke(second, [EventArgs.Empty]);
+            Activate();
             Check(menuHint.Text.Contains("Page Down") && ((TextBlock)second.FindName("TrainerNote")).Text.Contains("扩展设置") &&
                 (string?)key.SelectedItem == "Page Up", "returning from the game refreshes the real shortcut and addon state without reverting a pending selection");
+            key.SelectedItem = "Page Down";
+            using (File.Open(menuSettings, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Activate();
+                Check(!apply.IsEnabled && key.SelectedItem == null && !menuHint.Text.Contains("Home"),
+                    "an unreadable config never advertises an unverified Home shortcut");
+            }
+            Activate();
+            Check(apply.IsEnabled && (string?)key.SelectedItem == "Page Down" && menuHint.Text.Contains("Page Down"),
+                "closing the editor restores the effective shortcut on reactivation");
             second.Close();
         }
         var autoClean=Field<CheckBox>("AutoCleanCache");
@@ -322,6 +333,30 @@ internal static class RuntimeChecks
         Check(!TrainerMenuKey.Read(root).QuickToolsEnabled, "a disabled individual addon is visible to the launcher");
         File.AppendAllText(settings, "addon_disabled=other\r\n");
         Check(TrainerMenuKey.Read(root).QuickToolsEnabled, "other disabled addons do not obscure quick tools");
+        // The host reads raw bytes. C4 E3 BA C3 is a GBK comment (“你好”).
+        byte[] legacy = [.. "# "u8, 0xc4, 0xe3, 0xba, 0xc3, .. "\r\nmenu_key=End\r\naddons_enabled=0\r\n"u8];
+        File.WriteAllBytes(settings, legacy);
+        Check(TrainerMenuKey.Read(root) == new TrainerMenuKey.Menu("End", false), "legacy-encoded comments do not hide game settings");
+        TrainerMenuKey.Set(root, "Page Up");
+        byte[] savedLegacy = [.. legacy[..8], .. "menu_key=Page Up\r\naddons_enabled=0\r\n"u8];
+        Check(File.ReadAllBytes(settings).SequenceEqual(savedLegacy), "editing a shortcut preserves the original comment bytes and line endings");
+        var keyCodes = new (string Name, int Vk)[]
+        {
+            ("Home", 0x24), ("End", 0x23), ("Page Up", 0x21), ("Page Down", 0x22), ("Delete", 0x2e),
+            ("Scroll Lock", 0x91), ("Pause", 0x13), ("Num *", 0x6a), ("Num /", 0x6f), ("Num -", 0x6d), ("Num +", 0x6b),
+            ("F1", 0x70), ("F3", 0x72), ("F4", 0x73), ("F5", 0x74), ("F8", 0x77), ("F11", 0x7a), ("F12", 0x7b)
+        };
+        Check(TrainerMenuKey.Choices.ToHashSet().SetEquals(keyCodes.Select(entry => entry.Name)),
+            "the launcher offers the host's 18 permitted LARP menu keys");
+        foreach (var (name, code) in keyCodes)
+        {
+            File.WriteAllText(settings, $"menu_key=0x{code:X2}\n");
+            Check(TrainerMenuKey.Effective(root) == name, $"host virtual key 0x{code:X2} resolves to {name}");
+            TrainerMenuKey.Set(root, name);
+            Check(File.ReadAllText(settings) == $"menu_key={name}\n", $"the launcher stores {name} as a named host binding");
+        }
+        File.WriteAllText(settings, "menu_key=F6\nclean_key=F5\nghost_key=F4\nnoclip_key=F12\nfirst_person_key=F11\n");
+        Check(TrainerMenuKey.Effective(root) == "F8", "a reserved key leaves all four explicit bindings in place and picks the first free spare");
         File.WriteAllText(settings, "# keep my settings\nlanguage=en-US\nmenu_key=auto\nclean_key=F5\nghost_key=Home\n");
         Check(TrainerMenuKey.Effective(root) == "F4", "a claimed automatic menu key uses Kerosene's first spare");
         try { TrainerMenuKey.Set(root, "Home"); throw new Exception("a conflicting hotkey was accepted"); } catch (IOException) { }
