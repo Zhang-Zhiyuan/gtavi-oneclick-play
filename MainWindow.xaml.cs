@@ -68,6 +68,8 @@ public partial class MainWindow : Window
         RootBox.TextChanged += (_, _) => LarpCrashNote.Text = "可读取当前 LarpCity 目录下的最近一次异常记录。";
         VodkaRootBox.TextChanged += (_, _) => VodkaCrashNote.Text = "可读取当前 VODKA 目录下的最近一次异常记录。";
         TrainerKeyBox.ItemsSource = TrainerMenuKey.Choices;
+        TrainerKeyApply.IsEnabled = false;
+        TrainerKeyBox.SelectionChanged += (_, _) => TrainerKeyApply.IsEnabled = TrainerKeyBox.SelectedItem is string;
         Choose(PlatformBox,prefs.Platform is "amd" or "nvidia"?prefs.Platform:"auto");
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
@@ -477,7 +479,7 @@ public partial class MainWindow : Window
                 if (trainer.Installed) (trainerMenuKey, trainerPageEnabled) = TrainerMenuKey.Read(RootBox.Text);
             }
             catch (Exception ex) { trainerError = ex.Message; }
-        TrainerKeyBox.SelectedItem = pending ?? (trainerError == null ? trainerMenuKey : null);
+        TrainerKeyBox.SelectedItem = pending ?? (trainerError == null && !TrainerMenuKey.ConflictsWithGame(trainerMenuKey) ? trainerMenuKey : null);
     }
     void Refresh()
     {
@@ -568,6 +570,8 @@ public partial class MainWindow : Window
         TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
             !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
             !trainerSupported ? $"当前 LARP {currentVersion} 使用原版运行组件，修改器设置已保留。" :
+            TrainerMenuKey.ConflictsWithGame(trainerMenuKey) ?
+                $"当前呼出键 {trainerMenuKey} 还可能{(trainerMenuKey == "F5" ? "切换强制步行模式" : "切换载具镜头回正模式")}，建议改用 Home 或其他空闲键。" :
             !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
             !trainer.Healthy ? $"修复后，进游戏按 {trainerMenuKey} 呼出菜单。" :
             $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";
@@ -847,16 +851,16 @@ public partial class MainWindow : Window
             var elapsed = Stopwatch.StartNew();
             while (Watching() && !game.HasExited)
             {
-                await Task.Run(() => progress.Poll(log));
+                await Task.Run(() => progress.Poll(log, elapsed.Elapsed));
                 if (!Watching() || game.HasExited) break;
                 if (progress.Text.Length != 0)
                 {
                     PipelineNote.Text = progress.Text;
                     PipelineNote.Visibility = Visibility.Visible;
                 }
-                else if (elapsed.Elapsed.TotalMinutes >= 2) break;
+                else PipelineNote.Visibility = Visibility.Collapsed;
                 if (progress.Ready) { await Task.Delay(6000); break; }
-                await Task.Delay(1800);
+                await Task.Delay(elapsed.Elapsed.TotalMinutes >= 2 ? 5000 : 1800);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or

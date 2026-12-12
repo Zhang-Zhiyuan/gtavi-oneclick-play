@@ -14,7 +14,13 @@ internal sealed record SaveSlot(string Name, string Label, string Kind, DateTime
     public override string ToString() => $"{Label} · {Name}";
 }
 
-internal sealed record SaveInventory(List<SaveSlot> Slots, List<string> Issues, string? Content = null);
+internal sealed record SaveInventory(List<SaveSlot> Slots, List<string> Issues, string? Content = null)
+{
+    // Only a recognized container with no complete revision is repairable.
+    // Access errors, redirects and unreadable legacy folders still block imports.
+    internal Dictionary<string, ulong> Incomplete { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    internal bool CanRestore => Issues.Count == Incomplete.Count;
+}
 
 internal static class NativeSaves
 {
@@ -136,15 +142,24 @@ internal static class NativeSaves
         return files.All(File.Exists) ? Describe(bytes, names, files, highest, File.GetLastWriteTimeUtc(file)) : null;
     }
 
+    const string NoRevision = "找不到完整的已保存版本。";
     internal static SaveSlot? ReadContainer(string container)
+    {
+        var slot = ReadContainer(container, out var highest);
+        if (slot == null && highest > 0) throw new InvalidDataException(NoRevision);
+        return slot;
+    }
+
+    static SaveSlot? ReadContainer(string container, out ulong highest)
     {
         LocalFiles.NoLinks(container);
         string folder = Path.GetFileName(container);
         var versions = new SortedDictionary<ulong, string>();
-        ulong highest = 0;
+        highest = 0;
         foreach (string entry in Directory.EnumerateFileSystemEntries(container, "v*"))
         {
             if (!VersionNumber(Path.GetFileName(entry), out ulong n)) continue;
+            LocalFiles.NoLinks(entry);
             highest = Math.Max(highest, n);
             if (Directory.Exists(entry)) versions.Add(n, entry);
         }
@@ -152,7 +167,6 @@ internal static class NativeSaves
         {
             if (ReadVersion(version, folder, highest) is { } slot) return slot;
         }
-        if (highest > 0) throw new InvalidDataException("找不到完整的已保存版本。");
         return null;
     }
 
@@ -196,6 +210,7 @@ internal static class NativeSaves
         LocalFiles.NoLinks(profile);
         var slots = new Dictionary<string, SaveSlot>(StringComparer.Ordinal);
         var issues = new List<string>();
+        var incomplete = new Dictionary<string, ulong>(ByPath);
         if (Directory.Exists(profile))
         {
             foreach (string folder in Directory.EnumerateDirectories(profile))
@@ -204,7 +219,14 @@ internal static class NativeSaves
                 if (name.Contains('.') || name.Length == 0) continue;
                 try
                 {
-                    var slot = name.Contains('~') ? ReadContainer(folder) : ReadLegacy(folder);
+                    ulong highest = 0;
+                    var slot = name.Contains('~') ? ReadContainer(folder, out highest) : ReadLegacy(folder);
+                    if (slot == null && highest > 0)
+                    {
+                        if (highest < ulong.MaxValue && Regex.IsMatch(name, @"\A[A-Za-z0-9_%\-]{1,100}~[a-fA-F0-9]{16}\z"))
+                            incomplete.Add(name, highest);
+                        issues.Add(name + "（" + NoRevision + "）");
+                    }
                     if (slot != null && (!slots.ContainsKey(slot.Name) || slot.Highest != 0)) slots[slot.Name] = slot;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or DecoderFallbackException)
@@ -212,7 +234,7 @@ internal static class NativeSaves
             }
         }
         return new(slots.Values.OrderBy(s => s.Kind == "剧情存档" ? 0 : 1).ThenByDescending(s => s.ModifiedUtc)
-            .ThenBy(s => s.Name, StringComparer.Ordinal).ToList(), issues);
+            .ThenBy(s => s.Name, StringComparer.Ordinal).ToList(), issues) { Incomplete = incomplete };
     }
 
     internal static List<SaveSlot> FromNativeFolder(string source, out bool standalone)

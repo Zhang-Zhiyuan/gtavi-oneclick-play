@@ -73,6 +73,9 @@ internal sealed class VodkaRuntime
         if (mode is "community2" or "community3" or "community4" && Hardware.SupportsCommunityDlssFg(card.Name)) return mode;
         return "off";
     }
+    internal static string? FrameIssue(VodkaBuild build, string mode) =>
+        !build.LegacyFrames && mode.StartsWith("community", StringComparison.Ordinal)
+            ? "缺少 VODKA 社区插帧组件。可改用 FSR 2× 或关闭插帧。" : null;
 
     internal static bool Overlap(string a, string b)
     {
@@ -360,6 +363,9 @@ internal sealed class VodkaRuntime
 
     internal ProcessStartInfo Command(VodkaBuild build, string game, string console, string resolution, string frames, GraphicsCard card)
     {
+        // Resolve a relative game-dir.txt in the same directory as the launcher's
+        // existence check. The child runs in its own versioned build directory.
+        game = Path.GetFullPath(game);
         string path = BuildPath(build);
         var start = new ProcessStartInfo(Path.Combine(path, "vodka.exe")) { WorkingDirectory = path, UseShellExecute = false, CreateNoWindow = true };
         var env = start.Environment;
@@ -375,6 +381,7 @@ internal sealed class VodkaRuntime
         if (resolution == "ultrawide") env["LARP_ULTRAWIDE"] = "1";
         else if (Resolutions.Contains(resolution)) env["LARP_RESOLUTION"] = resolution;
         string mode = FrameMode(frames, card);
+        if (FrameIssue(build, mode) is {} issue) throw new IOException(issue);
         env["LARP_FRAME_GENERATION"] = mode == "off" ? "off" : mode[^1] + "x";
         if (mode != "off")
         {
@@ -383,10 +390,7 @@ internal sealed class VodkaRuntime
             env["LARP_REFLEX"] = "on";
         }
         if (mode.StartsWith("community", StringComparison.Ordinal))
-        {
-            if (!build.LegacyFrames) throw new IOException("请先点击「校验并修复」补齐此显卡的 VODKA 社区插帧组件。");
             env["LARP_MFG_UNLOCKER"] = Path.Combine(path, "mfg", "MFGUnlocker.dll");
-        }
         foreach (string arg in new[] { "run", Path.Combine(game, LocalFiles.GameExe), "--execute", "--console", console == "series-x" ? "series-x" : "series-s" })
             start.ArgumentList.Add(arg);
         return start;
@@ -398,7 +402,7 @@ internal sealed class VodkaRuntime
         ValidateLocation(larp, game);
         if (!LocalFiles.GameExists(game)) throw new IOException("请先选择含游戏本体的目录。");
         if (!File.Exists(ActivePath)) throw new IOException("请先部署 VODKA。");
-        var started = DateTimeOffset.UtcNow;
+        DateTimeOffset started = default;
         using var child = await Task.Run(() => {
             using var saveLock = LocalFiles.Lock(larp);
             using var guard = Lock();
@@ -406,10 +410,12 @@ internal sealed class VodkaRuntime
             LocalFiles.RequireStopped(larp);
             var build = Installed() ?? throw new IOException("请先部署 VODKA。");
             if (!Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
+            var command = Command(build, game, console, resolution, frames, card);
             SharedSaves.ConnectLocked(larp, this, ct);
             foreach (string dir in new[] { Data, Cache }) { LocalFiles.NoLinks(dir); Directory.CreateDirectory(dir); }
             ct.ThrowIfCancellationRequested();
-            return Process.Start(Command(build, game, console, resolution, frames, card)) ?? throw new IOException("无法启动 VODKA。");
+            started = DateTimeOffset.UtcNow;
+            return Process.Start(command) ?? throw new IOException("无法启动 VODKA。");
         }, ct);
         onStarted?.Invoke();
         return await GameWindow.WaitForGame(child, ct, crashRoot: Root, started: started);

@@ -44,7 +44,7 @@ internal static class RuntimeChecks
         HudRateChecks();
         var hint=Field<TextBlock>("KeyboardNote");
         var input=Field<ComboBox>("Input");
-        Check(hint.Visibility==Visibility.Visible && hint.Text.Contains("D + J") && hint.Text.Contains("I、J、K、L") && hint.Text.Contains("吊臂") && hint.Text.Contains("Shift / Ctrl"),
+        Check(hint.Visibility==Visibility.Visible && hint.Text.Contains("D + J") && hint.Text.Contains("I、J、K、L") && hint.Text.Contains("吊臂") && hint.Text.Contains("W/S") && hint.Text.Contains("Shift / Ctrl"),
             "keyboard help shows the inward-stick chord, crane driver keys and all four right-stick directions");
         Check(!Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerToggle").Visibility == Visibility.Collapsed,
             "the story trainer awaits a compatible installed runtime");
@@ -122,6 +122,28 @@ internal static class RuntimeChecks
             Activate();
             Check(apply.IsEnabled && (string?)key.SelectedItem == "Page Down" && menuHint.Text.Contains("Page Down"),
                 "closing the editor restores the effective shortcut on reactivation");
+            var previousSettings = File.ReadAllBytes(menuSettings);
+            try
+            {
+                foreach (var (existing, action) in new[] { ("F5", "步行"), ("F8", "回正") })
+                {
+                    string conflictingBinding = $"menu_key={existing}\n";
+                    File.WriteAllText(menuSettings, conflictingBinding);
+                    Activate();
+                    Check(!key.Items.Contains(existing) && key.SelectedItem == null && !apply.IsEnabled &&
+                        menuHint.Text.Contains(existing) && menuHint.Text.Contains(action) && menuHint.Text.Contains("Home") &&
+                        File.ReadAllText(menuSettings) == conflictingBinding, $"conflicting {existing} stays visible without being offered or rewritten");
+                }
+                key.SelectedItem = "Home";
+                Activate();
+                Check((string?)key.SelectedItem == "Home" && apply.IsEnabled && TrainerMenuKey.Effective(root) == "F8",
+                    "reactivation preserves a pending replacement and leaves the conflicting key on disk");
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitUntil(() => !menuHint.Text.Contains("F8"));
+                Check(TrainerMenuKey.Effective(root) == "Home" && menuHint.Text.Contains("Home"),
+                    "explicitly applying Home clears the old game shortcut conflict");
+            }
+            finally { File.WriteAllBytes(menuSettings, previousSettings); }
             second.Close();
             var buildFile = Path.Combine(root, "BUILD.txt");
             var previousBuild = File.ReadAllBytes(buildFile);
@@ -523,12 +545,19 @@ internal static class RuntimeChecks
             ("Scroll Lock", 0x91), ("Pause", 0x13), ("Num *", 0x6a), ("Num /", 0x6f), ("Num -", 0x6d), ("Num +", 0x6b),
             ("F1", 0x70), ("F3", 0x72), ("F4", 0x73), ("F5", 0x74), ("F8", 0x77), ("F11", 0x7a), ("F12", 0x7b)
         };
-        Check(TrainerMenuKey.Choices.ToHashSet().SetEquals(keyCodes.Select(entry => entry.Name)),
-            "the launcher offers the host's 18 permitted LARP menu keys");
+        Check(TrainerMenuKey.Choices.ToHashSet().SetEquals(keyCodes.Select(entry => entry.Name).Except(["F5", "F8"])),
+            "the launcher offers only the 16 menu keys not reserved by Kerosene or LARP");
         foreach (var (name, code) in keyCodes)
         {
             File.WriteAllText(settings, $"menu_key=0x{code:X2}\n");
             Check(TrainerMenuKey.Effective(root) == name, $"host virtual key 0x{code:X2} resolves to {name}");
+            if (name is "F5" or "F8")
+            {
+                try { TrainerMenuKey.Set(root, name); throw new Exception("a game shortcut was accepted"); }
+                catch (InvalidDataException) { }
+                Check(File.ReadAllText(settings) == $"menu_key=0x{code:X2}\n", $"rejecting {name} preserves the old setting");
+                continue;
+            }
             TrainerMenuKey.Set(root, name);
             Check(File.ReadAllText(settings) == $"menu_key={name}\n", $"the launcher stores {name} as a named host binding");
         }

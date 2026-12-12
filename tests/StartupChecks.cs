@@ -22,6 +22,21 @@ internal static class StartupChecks
         File.AppendAllText(statusLog, " made)\n");
         progress.Poll(statusLog);
         Check(!progress.Ready && progress.Text.Contains(5113.ToString("N0")), "partial lines yield the next live pipeline count");
+        File.AppendAllText(statusLog, "INFO \x1b[32mlarp_gpu::host\x1b[0m: 11 draws/frame; 0 without a host pipeline (5107 being made)\n");
+        progress.Poll(statusLog, TimeSpan.FromMinutes(4));
+        Check(progress.Text.Contains("少 6 条") && progress.Text.Contains("4 分钟") && !progress.Ready,
+            "draw calls while compiling do not mean the menu accepts input");
+        progress.Poll(statusLog, TimeSpan.FromMinutes(5));
+        Check(progress.Text.Contains("未收到新进度") && progress.Text.Contains(5107.ToString("N0")) && !progress.Ready,
+            "idle log shows last sample rather than claiming live compilation");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: skipped (5118 being made)\n");
+        progress.Poll(statusLog, TimeSpan.FromMinutes(5));
+        Check(progress.Text.Contains("多 11 条") && !progress.Text.Contains("未收到新进度") && !progress.Text.Contains('%'),
+            "new work clears the stale warning without a made-up percentage");
+        File.WriteAllText(statusLog, "INFO larp_gpu::host: skipped (0 being made)\n");
+        progress.Poll(statusLog);
+        Check(progress.Text.Length == 0 && !progress.Ready, "log truncation discards the prior launch's last sample");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: skipped (6 being made)\n");
         File.AppendAllText(statusLog, "INFO larp_gpu::host: skipped (0 being made)\n");
         progress.Poll(statusLog);
         Check(!progress.Ready && progress.Text.Contains("等待"), "zero pending alone does not assert input readiness");

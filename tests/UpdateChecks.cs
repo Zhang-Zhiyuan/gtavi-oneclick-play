@@ -285,16 +285,31 @@ internal static class UpdateChecks
         }
         var root=Path.Combine(home,"runtime");
         var installer=new Installer(root);
-        var stable=Releases.Compatible(GpuPlatform.Nvidia);
+        var compatible=Releases.Compatible(GpuPlatform.Nvidia);
+        var stable=Releases.BuiltIn(GpuPlatform.Nvidia);
         var preview=api.Cached("preview",GpuPlatform.Nvidia)!;
-        await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
+        await installer.Install(await api.Package(compatible,Progress,default),compatible,null,Progress,default);
         string controls=Path.Combine(root,"controls.ini");
         File.AppendAllText(controls,"\n; Update audit\n");
         string before=LocalFiles.Hash(controls);
+        string marker=Path.Combine(root,"cache","upgrade-test.txt");
+        LocalFiles.Text(marker,compatible.BuildTag);
         await installer.Install(await api.Package(preview,Progress,default),preview,null,Progress,default);
         Check(LocalFiles.VersionAt(root)==preview.BuildTag && LocalFiles.Hash(controls)==before,
-            "downloaded official NVIDIA preview installs over built-in stable and preserves controls: "+preview.BuildTag);
+            "downloaded official NVIDIA preview installs over the compatibility build and preserves controls: "+preview.BuildTag);
+        if(ReleaseInfo.CompareVersions(stable.BuildTag,preview.BuildTag)>0 && !stable.SeparateCache(preview.BuildTag))
+        {
+            string probe=Path.Combine(root,"cache","preview-test.txt");
+            LocalFiles.Text(probe,preview.BuildTag);
+            await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
+            Check(LocalFiles.VersionAt(root)==stable.BuildTag && File.ReadAllText(probe)==preview.BuildTag &&
+                  LocalFiles.Hash(controls)==before, "compatible preview cache survives promotion to the embedded stable build");
+            installer.Rollback();
+            Check(LocalFiles.VersionAt(root)==preview.BuildTag && File.ReadAllText(probe)==preview.BuildTag &&
+                  LocalFiles.Hash(controls)==before, "compatible preview cache survives rollback from the stable build");
+        }
         installer.Rollback();
-        Check(LocalFiles.VersionAt(root)==stable.BuildTag && LocalFiles.Hash(controls)==before,"real release upgrade can roll back to stable");
+        Check(LocalFiles.VersionAt(root)==compatible.BuildTag && LocalFiles.Hash(controls)==before &&
+              File.ReadAllText(marker)==compatible.BuildTag,"rollback restores the compatibility build, controls and original cache");
     }
 }

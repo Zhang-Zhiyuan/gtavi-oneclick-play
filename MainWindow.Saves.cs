@@ -123,7 +123,9 @@ public partial class MainWindow
             SaveList.ItemsSource = inventory.Slots;
             SaveList.SelectedItem = inventory.Slots.FirstOrDefault(s => s.Name == selected) ?? inventory.Slots.FirstOrDefault();
             SavesNote.Text = inventory.Issues.Count > 0
-                ? $"已读取 {inventory.Slots.Count} 项，另有 {inventory.Issues.Count} 项无法读取。{inventory.Issues[0]}"
+                ? inventory.CanRestore
+                    ? $"有 {inventory.Incomplete.Count} 个槽位不完整。可从备份逐个修复，保留原文件。{inventory.Incomplete.Keys.First()}"
+                    : $"已读取 {inventory.Slots.Count} 项，另有 {inventory.Issues.Count} 项无法读取。{inventory.Issues[0]}"
                 : inventory.Slots.Count > 0 ? $"共 {inventory.Slots.Count} 项。只想备份剧情进度时，选中对应槽位后导出。"
                 : LocalFiles.HasInstallation(root) || SharedSaves.HasStore(root) ? "当前还没有存档。可以先导入备份，或在游戏中保存一次后刷新。"
                 : "请先部署 LarpCity 或 VODKA，再管理共享进度。";
@@ -150,7 +152,7 @@ public partial class MainWindow
         RefreshSavesButton.IsEnabled = idle;
         ExportSlotButton.IsEnabled = installed && SaveList.SelectedItem is SaveSlot;
         ExportAllButton.IsEnabled = installed && saveInventory is { Slots.Count: > 0, Issues.Count: 0 };
-        ImportZipButton.IsEnabled = ImportFolderButton.IsEnabled = installed && saveInventory is { Issues.Count: 0 };
+        ImportZipButton.IsEnabled = ImportFolderButton.IsEnabled = installed && saveInventory is { CanRestore: true };
         BackupBeforePlay.IsEnabled = !busy;
         PointsBox.IsEnabled = idle && PointsBox.Items.Count > 0;
         CreatePointButton.IsEnabled = ExportAllButton.IsEnabled;
@@ -207,9 +209,11 @@ public partial class MainWindow
             var preview = new SaveImportWindow(prepared.Slots, local, point) { Owner = this };
             if (preview.ShowDialog() != true) throw new OperationCanceledException();
             var selected = preview.SelectedNames;
-            progress.Report(new("正在备份同名存档并导入所选槽位…"));
+            bool repair = local.Incomplete.Count != 0;
+            progress.Report(new(repair ? "正在校验并修复存档…" : "正在备份同名存档并导入所选槽位…"));
             var backup = await Task.Run(() => SaveManager.Import(root, prepared, selected, local, ct));
-            message = $"已导入 {selected.Count} 项。" + (backup == null ? "" : SaveManager.BackupMessage(backup));
+            message = (repair ? "已修复一个槽位，原不完整版本已保留。" : $"已导入 {selected.Count} 项。") +
+                (backup == null ? "" : SaveManager.BackupMessage(backup));
             if (selected.Contains("SettingsProfileSettings")) ShowGameLanguage();
         }, "", true, () => message);
         if (!closing && Tabs.SelectedItem == SavesTab) await ReadSavesAsync();

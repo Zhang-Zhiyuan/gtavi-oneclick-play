@@ -117,6 +117,42 @@ internal static class CacheChecks
         cold.Rollback();
         Check(File.Exists(shared), "a cache declared compatible stays active across a cold-install rollback");
 
+        var missing = new Installer(Path.Combine(home,"missing-cache"));
+        string active = Path.Combine(missing.Root,"cache");
+        string state = Path.Combine(missing.Root,LocalFiles.PrivateFolder);
+        Deploy(missing,home,"v1.0.0");
+        MakeCache(active);
+        Deploy(missing,home,"v1.1.0");
+        missing.SetAutoCleanCache(false);
+        string step = Path.Combine(state,"snapshots",File.ReadAllText(Path.Combine(state,"last.txt")).Trim());
+        string archived = Path.Combine(step,"previous-cache"), externalCache = Path.Combine(home,"user-moved-cache");
+        Directory.Move(archived,externalCache);
+        MakeCache(active);
+        string current = Shader(active,'3');
+        File.WriteAllText(archived,"user file");
+        Blocked(missing.Rollback, "a file occupying the old cache path blocks rollback");
+        Check(!missing.NeedsRecovery && LocalFiles.VersionAt(missing.Root)=="v1.1.0" &&
+              File.ReadAllText(archived)=="user file" && File.Exists(current),
+            "an invalid archive leaves the runtime, active cache and journal untouched");
+        File.Delete(archived);
+        Junction(archived,externalCache);
+        try
+        {
+            Blocked(missing.Rollback, "a redirected rollback cache is rejected");
+            Check(!missing.NeedsRecovery && LocalFiles.VersionAt(missing.Root)=="v1.1.0" && File.Exists(current),
+                "a redirected archive is rejected before replacing runtime files");
+        }
+        finally { Directory.Delete(archived,false); }
+        missing.Rollback();
+        Check(!Directory.Exists(active) && LocalFiles.VersionAt(missing.Root)=="v1.0.0" && !missing.NeedsRecovery &&
+              missing.ScanArchivedCache(default).Count==8 &&
+              File.Exists(Path.Combine(externalCache,"mods","note.txt")),
+            "rollback after a manually moved backup isolates incompatible shaders and leaves the moved folder alone");
+        File.WriteAllText(active,"other file");
+        Blocked(()=>Deploy(missing,home,"v1.1.0"),"an occupied active cache path blocks a cache-breaking upgrade");
+        Check(!missing.NeedsRecovery && LocalFiles.VersionAt(missing.Root)=="v1.0.0" && File.ReadAllText(active)=="other file",
+            "an occupied cache path is never overwritten or moved by an upgrade");
+
         var root=Path.Combine(home,"install");
         var installer=new Installer(root);
         var data=Path.Combine(root,LocalFiles.PrivateFolder);
@@ -232,6 +268,12 @@ internal static class CacheChecks
             string parked=Directory.EnumerateDirectories(Snapshot(rollback),"later-cache-*").Single();
             Check(File.Exists(Item(live)) && !File.Exists(Item(parked)) && File.Exists(Path.Combine(parked,"mods","note.txt")) &&
                   LocalFiles.VersionAt(root)=="v1.2.0","rollback restores the warm cache and cleans only the registered retired cache");
+            // Simulate interruption after moving previous-cache back, before removing pending.txt.
+            LocalFiles.Text(pending,rollback);
+            installer.Recover();
+            Check(!installer.NeedsRecovery && File.Exists(Item(live)) && Last()==prevId &&
+                  Directory.EnumerateDirectories(Snapshot(rollback),"later-cache-*").Single()==parked,
+                "recovery leaves an already-restored warm cache in place without retiring it twice");
             var fake=Path.Combine(Snapshot(rollback),"later-cache-"+Guid.NewGuid().ToString("N"));
             var hidden=Shader(fake,'7');
             Deploy(installer,home,"v1.2.0");

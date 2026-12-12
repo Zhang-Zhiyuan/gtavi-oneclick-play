@@ -155,6 +155,37 @@ internal static class Program
         Check(Import(target, package, language.Name) != null && GameTextLanguage.Read(target) == "en", "healthy backup can replace damaged game data");
     }
 
+    static void RepairIncomplete(string home)
+    {
+        string root = Install(home, "incomplete");
+        Slot(root, "Lost", 5, "progress");
+        Slot(root, "Other", 1, "unrelated");
+        var point = SavePoints.Create(root, Token).Point!;
+        using var backup = SavePoints.Open(root, point, Token);
+        string damaged = Version(root, "Lost", 5);
+        string manifest = Path.Combine(damaged, "manifest");
+        string original = LocalFiles.Hash(manifest);
+        File.Delete(Path.Combine(damaged, "0"));
+        var incomplete = SaveManager.Read(root);
+        Check(incomplete.Issues.Count == 1 && incomplete.Slots.Single().Name == "Other", "missing blob is reported as an incomplete slot");
+        Reject(() => SavePoints.Create(root, Token), "incomplete profile cannot replace a healthy automatic backup");
+        Reject(() => Import(root, backup, "Other"), "repair cannot replace an unrelated healthy slot");
+        var preview = SaveManager.Preview(root, Token);
+        Directory.CreateDirectory(Version(root, "Lost", 6));
+        Reject(() => SaveManager.Import(root, backup, ["Lost"], preview, Token), "repair stops when a new revision appears after preview");
+        Reject(() => Import(root, backup, "Lost", "Other"), "repair cannot silently overwrite a healthy slot in the same batch");
+        using (File.Open(manifest, FileMode.Open, FileAccess.Read, FileShare.Read))
+            SaveManager.Import(root, backup, ["Lost"], SaveManager.Preview(root, Token), Token);
+        Check(Get(root, "Lost").Highest == 7 && File.ReadAllText(Get(root, "Lost").Files[0]) == "progress" &&
+            LocalFiles.Hash(manifest) == original && !File.Exists(Path.Combine(damaged, "0")) &&
+            Get(root, "Other").Highest == 1 && SaveManager.Read(root).Issues.Count == 0,
+            "recovery adds a complete revision while retaining damaged originals and unrelated saves");
+        File.WriteAllText(Path.Combine(Version(root, "Lost", 7), "manifest"), "bad");
+        Import(root, backup, "Lost");
+        Check(Get(root, "Lost").Highest == 8 && File.ReadAllText(Path.Combine(Version(root, "Lost", 7), "manifest")) == "bad" &&
+            SavePoints.Create(root, Token) == (point, false), "a malformed manifest is retained and restored progress reuses the verified snapshot");
+    }
+
     static void Recovery(string root)
     {
         string work = Path.Combine(root, LocalFiles.PrivateFolder, "save-import");
@@ -273,6 +304,12 @@ internal static class Program
             Check(snapshot.Slots.Count == live.Slots.Count && snapshot.Slots.All(s => Digest(s) == Digest(Get(copy, s.Name))),
                 "real profile snapshot verifies all slot contents");
             string before = Digest(Get(copy, story.Name));
+            string removedBlob = Get(copy, story.Name).Files[0];
+            File.Delete(removedBlob);
+            SaveManager.Import(copy, snapshot, [story.Name], SaveManager.Preview(copy, Token), Token);
+            Check(!File.Exists(removedBlob) && Get(copy, story.Name).Highest == 2 &&
+                live.Slots.All(s => Digest(s) == Digest(Get(copy, s.Name))),
+                "actual story revision missing a blob can be restored without changing any other slot");
             File.WriteAllBytes(Get(copy, story.Name).Files[0], [0]);
             string? saved = Import(copy, snapshot, story.Name);
             Check(saved != null && File.Exists(saved) && Digest(Get(copy, story.Name)) == before &&
@@ -362,7 +399,26 @@ internal static class Program
         RenderPending();
         Check(preview.SelectedNames.SequenceEqual([rows[0].Name]) && confirm.IsEnabled &&
             rows.All(r => r.Details.Contains("将替换")), "import preview checkboxes and conflict labels");
-        preview.Close(); win.Close();
+        preview.Close();
+        File.Delete(Get(root, "SideSlot").Files[0]);
+        ((Button)win.FindName("RefreshSavesButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        elapsed.Restart();
+        while ((list.Items.Count != 2 || !restoreButton.IsEnabled) && elapsed.Elapsed.TotalSeconds < 8) { RenderPending(); Thread.Sleep(15); }
+        Check(list.Items.Count == 2 && restoreButton.IsEnabled && ((Button)win.FindName("ImportZipButton")).IsEnabled &&
+            ((Button)win.FindName("ImportFolderButton")).IsEnabled && !backupButton.IsEnabled &&
+            !((Button)win.FindName("ExportAllButton")).IsEnabled,
+            "incomplete profile keeps recovery available but disables incomplete backups");
+        var damaged = SaveManager.Preview(root, Token);
+        var repair = new SaveImportWindow(inventory.Slots, damaged, (SavePoint)points.SelectedItem);
+        var choice = ((ItemsControl)repair.FindName("Choices")).Items.Cast<ImportChoice>().Single();
+        Check(choice.Name == "SideSlot" && choice.Details.Contains("修复") && !((Button)repair.FindName("Confirm")).IsEnabled,
+            "repair picker lists only matching incomplete slots and leaves non-story data unchecked");
+        repair.Close();
+        var unmatched = new SaveImportWindow(damaged.Slots, damaged);
+        Check(!((Button)unmatched.FindName("Confirm")).IsEnabled && ((TextBlock)unmatched.FindName("Hint")).Text.Contains("其他备份"),
+            "backup without the missing slot cannot repair a different slot");
+        unmatched.Close();
+        win.Close();
         BackupLaunch(home);
         app.Shutdown();
     }
@@ -441,6 +497,7 @@ internal static class Program
             Recovery(target);
             BackupChecks(home);
             if (args is ["--native", var root]) NativeRoundTrip(root, home);
+            RepairIncomplete(home);
             Ui(source, home);
             Console.WriteLine($"{passed} checks passed");
         }

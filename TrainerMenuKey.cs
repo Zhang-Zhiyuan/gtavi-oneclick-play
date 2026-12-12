@@ -7,7 +7,8 @@ namespace LarpManager;
 internal static class TrainerMenuKey
 {
     internal const string Default = "Home";
-    // Kerosene v0.10.1, LARP layer. F2, F6, F7, F9 and F10 are reserved by the runtime.
+    // Kerosene v0.10.1's LARP parser recognizes F5/F8, including for automatic
+    // assignments. LARP 1.3.0 itself handles both in WM_KEYDOWN.
     static readonly Dictionary<int, string> Keys = new()
     {
         [0x24] = Default, [0x23] = "End", [0x21] = "Page Up", [0x22] = "Page Down",
@@ -15,7 +16,8 @@ internal static class TrainerMenuKey
         [0x6f] = "Num /", [0x6d] = "Num -", [0x6b] = "Num +",
         [0x70] = "F1", [0x72] = "F3", [0x73] = "F4", [0x74] = "F5", [0x77] = "F8", [0x7a] = "F11", [0x7b] = "F12"
     };
-    internal static IEnumerable<string> Choices => Keys.Values;
+    internal static bool ConflictsWithGame(string key) => key is "F5" or "F8";
+    internal static IEnumerable<string> Choices => Keys.Values.Where(key => !ConflictsWithGame(key));
     internal readonly record struct Menu(string Key, bool QuickToolsEnabled);
     static readonly string[] Other = ["clean_key", "ghost_key", "noclip_key", "first_person_key"];
     // At most four explicit actions can occupy the first five automatic choices.
@@ -30,7 +32,7 @@ internal static class TrainerMenuKey
             return int.TryParse(raw.AsSpan(2, end - 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int vk)
                 ? Keys.GetValueOrDefault(vk) : null;
         }
-        return Choices.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
+        return Keys.Values.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
     }
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
     // Kerosene 0.10.1's visual settings writer prepends this header directly to

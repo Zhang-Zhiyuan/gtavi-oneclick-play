@@ -207,6 +207,11 @@ internal static class VodkaChecks
                 older.Environment["LARP_MNK_BINDINGS"]==Path.Combine(runtime.Data,"bindings.ini"),"legacy provider, saves, cache and bindings isolated");
             Check(!runtime.Command(first,game,"series-s","auto","fsr2",Old).Environment.ContainsKey("LARP_MFG_UNLOCKER") &&
                 runtime.Command(first,game,"series-s","auto","off",Ada).Environment["LARP_FRAME_GENERATION"]=="off","off and FSR do not load community provider");
+            Reject(()=>runtime.Command(second,game,"series-s","auto","community2",Old),
+                "a direct command also rejects an unavailable community provider");
+            var relative=runtime.Command(second,Path.GetRelativePath(Environment.CurrentDirectory,game),"series-s","auto","off",Ada);
+            Check(relative.Environment["LARP_GAME_DIR"]==game && relative.ArgumentList[1]==Path.Combine(game,LocalFiles.GameExe),
+                "relative game paths are resolved before switching to the versioned build directory");
         }
         finally{Environment.SetEnvironmentVariable("LARP_MFG_UNLOCKER",inherited);}
         string prefsFile=Path.Combine(home,"preferences.json");
@@ -273,6 +278,44 @@ internal static class VodkaChecks
         switcher.SelectedIndex=0;
         Check(header.Text.Contains("7900"),"returning to LARP restores its selected Radeon device");
         mixed.Close();
+        prefs.Engine="vodka"; prefs.VodkaFrames="community2";
+        var changed=new MainWindow(prefs,service,false,home,[Old]);
+        var modes=(ComboBox)changed.FindName("VodkaFrameBox");
+        var play=(Button)changed.FindName("PlayButton");
+        var reason=(TextBlock)changed.FindName("ReleaseNote");
+        Check(!play.IsEnabled && ((Button)changed.FindName("InstallButton")).IsEnabled && reason.Text.Contains("社区插帧组件"),
+            "a 20 series card cannot start community FG with a native-only installation but can repair it");
+        modes.SelectedIndex=1;
+        Check(play.IsEnabled && !reason.Text.Contains("社区插帧组件"),"FSR immediately restores play without reinstalling VODKA");
+        modes.SelectedIndex=4;
+        Check(!play.IsEnabled && reason.Text.Contains("社区插帧组件"),"switching to community 4x repeats the dependency check");
+        modes.SelectedIndex=0;
+        Check(play.IsEnabled && !reason.Text.Contains("社区插帧组件"),"turning off FG also restores play");
+        ((TextBox)changed.FindName("GameBox")).Text="";
+        modes.SelectedIndex=1;
+        Check(!play.IsEnabled && reason.Text.Contains("游戏本体目录") && !reason.Text.Contains("已就绪"),
+            "VODKA explains a missing game directory even when its own files are complete");
+        changed.Close();
+        string crash=EngineCrash.Log(root);
+        string record="unix time 1797102701, process 29608\r\nlarp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x19f4f58";
+        foreach (var (offset, hint) in new[]{("19f4f58","原目录"),("3e42541","ttdb_graphics.ttpf"),("2237178","appdata0.rpf"),
+            ("2237320","appdata0.rpf"),("1ce6e13",".rpf"),("29defb1",".rpf"),("2219650","DLAA"),("2215c35","编译超时"),("23cf683","编译超时")})
+        {
+            LocalFiles.Text(crash, record.Replace("19f4f58",offset)+"\r\n");
+            var last=EngineCrash.Latest(root)!;
+            Check(last.Description(true).Contains(hint) && !last.Description().Contains(hint),
+                "VODKA v0.6.3 fault advice applies only to the matching title site "+offset);
+        }
+        LocalFiles.Text(crash,record.Replace("0x80000003","0xc0000005").Replace("19f4f58","2215c35")+"\r\n");
+        Check(EngineCrash.Latest(root)!.Description(true).Contains("编译超时"),"known VODKA timeout can also report an access violation");
+        foreach (var (name,other) in new[]{("longer offset",record+"0"),("different build",record.Replace("b99f876b","b99f876c")),
+            ("different code",record.Replace("0x80000003","0xc0000005")),
+            ("stack frame",record.Replace("19f4f58","22106e0")+"\r\n  #1  larp-image-b99f876b74d4a77f.dll+0x2237178")})
+        {
+            File.AppendAllText(crash,other+"\r\n");
+            Check(EngineCrash.Latest(root)!.Description(true).Contains("不能单独确定原因"),
+                "ignore a mismatched VODKA fault site in a "+name);
+        }
         using (var observer=Process.GetCurrentProcess())
         {
             Check(!GameWindow.HasRenderedFrame("Americas 60 fps 0 draws/frame") && GameWindow.HasRenderedFrame("Americas 54 fps 1,024 draws/frame"),

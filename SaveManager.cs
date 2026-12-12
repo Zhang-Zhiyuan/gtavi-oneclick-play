@@ -52,8 +52,16 @@ internal static class SaveManager
     internal static SaveInventory Preview(string root, CancellationToken ct)
     {
         var current = Read(root);
-        RequireComplete(current);
+        if (!current.CanRestore) RequireComplete(current);
         return current with { Content = SavePoints.Fingerprint(current.Slots, ct) };
+    }
+
+    static void VerifyRepairState(SaveInventory expected, SaveInventory current)
+    {
+        if (!current.CanRestore) RequireComplete(current);
+        if (!expected.CanRestore || expected.Incomplete.Count != current.Incomplete.Count ||
+            expected.Incomplete.Any(p => current.Incomplete.GetValueOrDefault(p.Key) != p.Value))
+            throw new IOException("待修复的存档已变化，请刷新后重新核对。");
     }
 
     internal static void Export(string root, string? name, string dest, CancellationToken ct)
@@ -177,7 +185,7 @@ internal static class SaveManager
     {
         string profile = NativeSaves.Profile(root);
         var current = NativeSaves.Scan(profile);
-        RequireComplete(current);
+        VerifyRepairState(preview, current);
         var content = SavePoints.Fingerprint(current.Slots, ct);
         if (preview.Content != null && preview.Content != content)
             throw new IOException("预览后本机存档内容发生变化，请重新核对。");
@@ -185,6 +193,9 @@ internal static class SaveManager
         var shown = ByName(preview);
         var chosen = slots.Where(s => selection.Contains(s.Name)).ToList();
         if (chosen.Count == 0 || chosen.Count != selection.Count) throw new IOException("请选择要导入的存档。");
+        bool repair = current.Incomplete.Count > 0;
+        if (repair && (chosen.Count != 1 || !current.Incomplete.ContainsKey(NativeSaves.FolderName(chosen[0].Name))))
+            throw new IOException("请先从备份中选择一个与损坏槽位同名的存档进行修复。");
         foreach (var slot in chosen)
             if (local.GetValueOrDefault(slot.Name)?.Stamp != shown.GetValueOrDefault(slot.Name)?.Stamp)
                 throw new IOException("本机存档在预览后已更新，请重新导入并核对。");
@@ -193,14 +204,18 @@ internal static class SaveManager
             throw new IOException("导入后将超过本游戏 256 MB 的存档容量。");
         string work = Transaction(root), ready = Path.Combine(work, "ready"), before = Path.Combine(work, "before");
         string? backup = null;
+        string? repairVersion = null;
         bool committed = false;
         try
         {
-            CopyTree(profile, ready, ct);
+            if (!repair) CopyTree(profile, ready, ct);
             foreach (var slot in chosen)
             {
-                string folder = Path.Combine(ready, NativeSaves.FolderName(slot.Name));
-                string version = "v" + checked((local.GetValueOrDefault(slot.Name)?.Highest ?? 0) + 1).ToString(CultureInfo.InvariantCulture);
+                string name = NativeSaves.FolderName(slot.Name);
+                string folder = Path.Combine(ready, name);
+                ulong highest = repair ? current.Incomplete[name] : local.GetValueOrDefault(slot.Name)?.Highest ?? 0;
+                string version = "v" + checked(highest + 1).ToString(CultureInfo.InvariantCulture);
+                if (repair) repairVersion = Path.Combine(name, version);
                 SavePackage.CopyVersion(slot, Path.Combine(folder, version), ct);
                 var staged = NativeSaves.ReadContainer(folder);
                 if (staged?.Name != slot.Name) throw new InvalidDataException("无法校验暂存的槽位。");
@@ -208,15 +223,26 @@ internal static class SaveManager
             }
             if (replaced.Count > 0) backup = BackupReplaced(root, backupLabel, replaced, ct);
             var latest = NativeSaves.Scan(profile);
-            RequireComplete(latest);
+            VerifyRepairState(current, latest);
             if (latest.Slots.Count != local.Count || latest.Slots.Any(s => local.GetValueOrDefault(s.Name)?.Stamp != s.Stamp) ||
                 SavePoints.Fingerprint(latest.Slots, ct) != content)
                 throw new IOException("导入期间游戏更新了存档，请重新读取后再试。");
             ct.ThrowIfCancellationRequested();
             LocalFiles.RequireStopped(root);
-            Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
-            if (Directory.Exists(profile)) Directory.Move(profile, before);
-            Directory.Move(ready, profile);
+            if (repairVersion != null)
+            {
+                // Append one validated revision atomically. Never move or remove
+                // unreadable originals, even if another slot is also damaged.
+                string destination = Path.Combine(profile, repairVersion);
+                LocalFiles.NoLinks(destination);
+                Directory.Move(Path.Combine(ready, repairVersion), destination);
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
+                if (Directory.Exists(profile)) Directory.Move(profile, before);
+                Directory.Move(ready, profile);
+            }
             committed = true;
             return backup;
         }

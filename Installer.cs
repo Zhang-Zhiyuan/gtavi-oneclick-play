@@ -180,7 +180,7 @@ public sealed partial class Installer
         bool switchPlatform=GraphicsAdapters.Installed(Root) is {} installed && installed!=release.Platform;
         RecordVersion(prior);
         bool separateCache=switchPlatform || release.SeparateCache(prior) || (existing && prior==null);
-        bool hadCache=Directory.Exists(Path.Combine(Root,"cache"));
+        bool hadCache=separateCache && CacheDirectoryExists(Path.Combine(Root,"cache"));
         var snapshot=new Snapshot {Id=Guid.NewGuid().ToString("N"),BeforeVersion=prior,AfterVersion=release.BuildTag,PriorSnapshot=LastId(),
             SaveCache=separateCache && hadCache, RestoreEmptyCache=separateCache && !hadCache};
         if(ReadOwned() is {} ownedFiles)snapshot.BeforeOwned=ownedFiles;
@@ -293,8 +293,35 @@ public sealed partial class Installer
         using var guard=LocalFiles.Lock(Root);LocalFiles.RequireStopped(Root);RecoverLocked();
         var info=PreviousRelease()??throw new IOException("尚无可还原的上一版。");
         if(LocalFiles.VersionAt(Root)!=info.AfterVersion)throw new IOException("组件版本已被其他程序更改，请重新检查安装。");
-        VerifyBackup(info);LocalFiles.Text(Pending,info.Id);Restore(info);
+        VerifyBackup(info);
+        if(info.SaveCache || info.RestoreEmptyCache)
+        {
+            CacheDirectoryExists(Path.Combine(Root,"cache"));
+            var dir=SnapshotDir(info.Id);
+            if(info.SaveCache && !CacheDirectoryExists(Path.Combine(dir,"previous-cache")))
+            {
+                // A user may have moved the old cache after a successful upgrade.
+                // Journal a cold rollback before touching binaries. During recovery a
+                // missing archive alone can also mean the old cache was never moved.
+                info.SaveCache=false;
+                info.RestoreEmptyCache=true;
+                LocalFiles.Save(Path.Combine(dir,"snapshot.json"),info);
+            }
+        }
+        LocalFiles.Text(Pending,info.Id);Restore(info);
         CleanAfterUpdate(null,CancellationToken.None);
+    }
+    static bool CacheDirectoryExists(string path)
+    {
+        LocalFiles.NoLinks(path);
+        try
+        {
+            if(!File.GetAttributes(path).HasFlag(FileAttributes.Directory))
+                throw new IOException("缓存路径被同名文件占用："+path);
+            return true;
+        }
+        catch(FileNotFoundException){return false;}
+        catch(DirectoryNotFoundException){return false;}
     }
     void VerifyBackup(Snapshot s)
     {
@@ -326,10 +353,10 @@ public sealed partial class Installer
         var previousCache=Path.Combine(dir,"previous-cache");
         // A release installed before its first launch can have no cache to back up.
         // Its successor's incompatible cache still needs to be retired on rollback.
-        if(s.RestoreEmptyCache || (s.SaveCache && Directory.Exists(previousCache)))
+        if(s.RestoreEmptyCache || (s.SaveCache && CacheDirectoryExists(previousCache)))
         {
-            var live=Path.Combine(Root,"cache");LocalFiles.NoLinks(previousCache);LocalFiles.NoLinks(live);
-            if(Directory.Exists(live))
+            var live=Path.Combine(Root,"cache");
+            if(CacheDirectoryExists(live))
             {
                 s.RetiredCacheId=Guid.NewGuid().ToString("N");
                 var newer=Path.Combine(dir,"later-cache-"+s.RetiredCacheId);

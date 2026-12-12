@@ -13,6 +13,7 @@ public partial class MainWindow
     bool VodkaSelected => Value(EngineBox) == "vodka";
     GraphicsCard? VodkaCard => VodkaRuntime.Card(cards);
     VodkaRuntime Vodka => new(VodkaRootBox.Text, releases.Feed);
+    const string VodkaMissingGame = "请选择包含 " + LocalFiles.GameExe + " 的游戏本体目录。";
 
     void SetupEngines()
     {
@@ -46,6 +47,7 @@ public partial class MainWindow
         void UpdateNote() => VodkaFrameNote.Text = AspectHint(Value(VodkaResolutionBox),
             SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight) + frameNote;
         VodkaResolutionBox.SelectionChanged += (_, _) => UpdateNote();
+        VodkaFrameBox.SelectionChanged += (_, _) => { if (VodkaSelected) RefreshVodka(); };
         UpdateNote();
     }
     async void Engine_Changed(object sender, SelectionChangedEventArgs e)
@@ -72,7 +74,11 @@ public partial class MainWindow
         bool ready = false, damaged = false;
         try { var runtime = Vodka; runtime.ValidateLocation(RootBox.Text, GameBox.Text); build = runtime.ReadInstalled(out damaged); ready = runtime.Ready(build); }
         catch (Exception ex) { issue = ex.Message; }
-        var unsupported = VodkaRuntime.Unsupported(VodkaCard);
+        var card = VodkaCard;
+        var unsupported = VodkaRuntime.Unsupported(card);
+        bool gameFound = LocalFiles.GameExists(GameBox.Text);
+        string? frameIssue = ready && build != null && card != null
+            ? VodkaRuntime.FrameIssue(build, VodkaRuntime.FrameMode(Value(VodkaFrameBox), card)) : null;
         int compare = offer != null && build != null ? ReleaseInfo.CompareVersions(offer.Tag, build.Tag) : 0;
         bool conflict = offer != null && build != null && VodkaRuntime.DifferentArchive(build, offer);
         LocalVersion.Text = build?.Tag ?? (damaged ? "待修复" : "未安装");
@@ -82,15 +88,19 @@ public partial class MainWindow
             damaged ? "安装记录损坏，可校验并修复。" :
             build == null ? (bundled ? "可部署内置引擎。" : "首次部署将下载 VODKA 官方稳定版。") :
             compare > 0 ? "更新将保留共享进度与 VODKA 键位。" :
-            !ready ? "运行文件不完整，请先校验并修复。" : "已就绪。使用此引擎可继续共享存档中的进度。";
-        if (!conflict && compare >= 0 && (!ready || compare > 0)) note += "缺少的运行库需联网下载。";
+            !ready ? "运行文件不完整，请先校验并修复。" : "";
+        if (frameIssue != null)
+            note += frameIssue + (conflict || compare < 0 ? "" : $"也可点击「{InstallButton.Content}」补齐组件。");
+        if (!conflict && compare >= 0 && (!ready || compare > 0 || frameIssue != null)) note += "缺少的运行库需联网下载。";
+        if (!gameFound) note += VodkaMissingGame;
+        if (note.Length == 0) note = "已就绪。使用此引擎可继续共享存档中的进度。";
         string? checkStatus = vodkaChecking != null ? "正在检查 VODKA 官方发布。 " : vodkaError;
         ReleaseNote.Text = issue ?? unsupported ?? checkStatus + note;
         VodkaPanel.IsEnabled = !busy;
         CheckButton.IsEnabled = !busy && vodkaChecking == null && launcherChecking == null;
         InstallButton.IsEnabled = !busy && (vodkaChecking == null || bundled) && issue == null && unsupported == null && compare >= 0 && !conflict;
         SaveButton.IsEnabled = !busy && unsupported == null;
-        PlayButton.IsEnabled = SaveButton.IsEnabled && issue == null && ready && LocalFiles.GameExists(GameBox.Text);
+        PlayButton.IsEnabled = SaveButton.IsEnabled && issue == null && frameIssue == null && ready && gameFound;
         RefreshLauncher();
     }
     async Task CheckVodka(bool automatic)
@@ -140,7 +150,7 @@ public partial class MainWindow
             if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
             progress.Report(new("正在连接两套引擎的存档…"));
             await Task.Run(() => SharedSaves.Connect(larp, runtime, game, ct), ct);
-        }, "VODKA 和所需运行库已通过校验，可以启动游戏。", true);
+        }, "", true, () => "VODKA 和所需运行库已通过校验。" + (LocalFiles.GameExists(GameBox.Text) ? "可以启动游戏。" : VodkaMissingGame));
     }
     void VodkaRoot_Click(object sender, RoutedEventArgs e)
     {

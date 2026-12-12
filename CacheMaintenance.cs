@@ -100,15 +100,7 @@ public sealed partial class Installer
                 else
                 {
                     string previous = Path.Combine(SnapshotDir(id), "previous-cache");
-                    LocalFiles.NoLinks(previous);
-                    try
-                    {
-                        if (!File.GetAttributes(previous).HasFlag(FileAttributes.Directory))
-                            throw new IOException("回退缓存目录无法识别。");
-                        keptRollbackCache = previous;
-                    }
-                    catch (FileNotFoundException) { }
-                    catch (DirectoryNotFoundException) { }
+                    if (CacheDirectoryExists(previous)) keptRollbackCache = previous;
                 }
             }
             expected = snapshot.BeforeVersion;

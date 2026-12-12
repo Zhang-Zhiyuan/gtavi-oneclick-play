@@ -3,12 +3,25 @@ using System.Text.RegularExpressions;
 
 namespace LarpManager;
 
-internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bool Gpu, bool FirstLaunchSignature)
+internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bool Gpu, string? TitleOffset)
 {
     internal static string Log(string root) => Path.Combine(LocalFiles.BasePath(root), "data", NativeSaves.TitleId, "crashes.log");
     string Summary => (Gpu ? "显卡设备异常" : "引擎异常") + (Code == "" ? "" : " " + Code);
+    // The first site was reproduced locally. The rest follow VODKA v0.6.3
+    // launcher/src-tauri/src/process.rs (diagnose_run), limited to this title build.
+    internal bool FirstLaunchSignature => Code == "0x80000003" && TitleOffset == "19f4f58";
+    string? VodkaHint => FirstLaunchSignature ? "曾在 VODKA 新目录首启时遇到此异常。可在原目录重试一次，无需重新部署。若仍失败，请校验引擎文件。" :
+        (Code, TitleOffset) switch
+    {
+        ("0x80000003", "3e42541") => @"请检查游戏本体目录中的 data\ttdb\graphics\ttdb_graphics.ttpf 是否完整。",
+        ("0x80000003", "2237178" or "2237320") => "请检查游戏本体目录中的 appdata0.rpf 是否完整。",
+        ("0x80000003", "1ce6e13" or "29defb1") => "请检查游戏本体的 .rpf 资源包是否完整。",
+        ("0x80000003", "2219650") => "如果使用 Series S 和原生画质或 DLAA，可尝试超分质量或性能档。",
+        ("0x80000003" or "0xC0000005", "2215c35" or "23cf683") => "可能出现长时间卡顿或编译超时。请保留着色器缓存，退出后重试。",
+        _ => null
+    };
     internal string Description(bool vodka = false) => $"{Time.ToLocalTime():yyyy-MM-dd HH:mm:ss}  ·  {Summary}。" +
-        (vodka && FirstLaunchSignature ? "曾在 VODKA 新目录首启时遇到此异常。可先在原目录重试当前版本，无需重新部署。" :
+        (vodka && VodkaHint is {} hint ? hint :
         Gpu ? "可先关闭插帧或降低纹理占用后重试。" :
         "这条记录不能单独确定原因。若反复出现，请先校验引擎文件。");
 
@@ -32,11 +45,12 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
         bool gpu = header.Groups[3].Value.StartsWith("host", StringComparison.Ordinal);
         var code = Regex.Match(header.Groups[4].Value, @"\b0x([0-9a-fA-F]{8})\b");
         if (!gpu && !code.Success) return null;
-        // Only offer this specific workaround for the title build and offset
-        // reproduced on a fresh VODKA path. The exception code alone is generic.
-        bool firstLaunch = !gpu && header.Groups[4].Value.Contains(
-            "0x80000003 at larp-image-b99f876b74d4a77f.dll+0x19f4f58", StringComparison.OrdinalIgnoreCase);
-        return new(DateTimeOffset.FromUnixTimeSeconds(unix), pid, code.Success ? "0x" + code.Groups[1].Value.ToUpperInvariant() : "", gpu, firstLaunch);
+        // Match the complete fault site in the header only, never a caller in the stack.
+        var site = gpu ? null : Regex.Match(header.Groups[4].Value,
+            @"\A\s*0x[0-9a-f]{8} at larp-image-b99f876b74d4a77f\.dll\+0x([0-9a-f]{1,8})(?=\s|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return new(DateTimeOffset.FromUnixTimeSeconds(unix), pid, code.Success ? "0x" + code.Groups[1].Value.ToUpperInvariant() : "", gpu,
+            site is { Success: true } ? site.Groups[1].Value.ToLowerInvariant() : null);
     }
 
     internal static EngineCrash? ForSession(string? root, int pid, DateTimeOffset started)
