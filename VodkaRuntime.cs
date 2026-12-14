@@ -59,7 +59,7 @@ internal sealed class VodkaRuntime
         .OrderBy(c => Hardware.NativeDlssLimit(c.Name) switch { 2 => 0, > 2 => 1, _ => 2 }).FirstOrDefault();
 
     internal static string? Unsupported(GraphicsCard? card) =>
-        card == null ? "VODKA 需要 NVIDIA GeForce RTX。Radeon 可选择 LarpCity 的 AMD 版。" :
+        card == null ? "本启动器的 VODKA 模式适用于 GeForce RTX。Radeon 可选择 LarpCity 的 AMD 版。" :
         !Environment.Is64BitProcess || !Avx2.IsSupported || !Bmi1.IsSupported || !Bmi2.IsSupported || !Fma.IsSupported || !Lzcnt.IsSupported
             ? "VODKA 需要 Windows x64 和支持 x86-64-v3 的处理器。" : null;
 

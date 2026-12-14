@@ -253,7 +253,7 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="VODKA 与 LarpCity 有什么区别？" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,7"/>
-                                <TextBlock Style="{StaticResource Help}" Text="VODKA 是独立维护的 GeForce RTX 分支。按 F10 可调整画面和键位，按 F9 可切换性能面板。它支持 16:10 和超宽屏。"/>
+                                <TextBlock Style="{StaticResource Help}" Text="本启动器为 GeForce RTX 提供 VODKA。按 F10 可调整画面和键位，按 F9 可切换性能面板。支持 16:10 和超宽屏。"/>
                                 <TextBlock Style="{StaticResource Help}" Margin="0,5,0,0" Text="LarpCity 提供 NVIDIA 和 AMD 两版，提供画质预设、剧情修改器和硬件监控。两套引擎共用本体和存档，键位、画面设置和着色器缓存各自保存。"/>
                                 <TextBlock Margin="0,7,0,0"><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink><Run Text="　"/><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka/releases/latest" RequestNavigate="Share_RequestNavigate">官方发布页</Hyperlink></TextBlock>
                             </StackPanel>

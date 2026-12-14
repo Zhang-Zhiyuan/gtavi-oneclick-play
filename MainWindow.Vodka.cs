@@ -42,7 +42,7 @@ public partial class MainWindow
         string frameNote = VodkaRuntime.Unsupported(card) ?? (limit > 0
             ? "这块显卡使用 NVIDIA 官方 Streamline 插帧。开启插帧会同时启用 DLSS 超分和 Reflex。"
             : card != null && Hardware.SupportsCommunityDlssFg(card.Name)
-                ? "开启插帧会同时启用 DLSS 超分和 Reflex。社区 DLSS 使用 VODKA 上游的 MFG-Unlocker，实际可用倍率取决于显卡和驱动。"
+                ? "开启插帧会同时启用 DLSS 超分和 Reflex。社区 DLSS 使用 MFG-Unlocker。请在游戏前台按 F9 核对实际帧率，切到后台时插帧可能暂停。"
                 : "此显卡可选择 FSR 2×。开启插帧会同时启用 DLSS 超分和 Reflex。");
         void UpdateNote() => VodkaFrameNote.Text = AspectHint(Value(VodkaResolutionBox),
             SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight) + frameNote;

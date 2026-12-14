@@ -11,6 +11,17 @@ internal static class StartupChecks
 
     internal static void Run(string home)
     {
+        Check(GameWindow.IsInputIndicator("UAC_InputIndicatorOverlayWnd") &&
+              GameWindow.IsInputIndicator("UAC Input Indicator") &&
+              !GameWindow.IsInputIndicator("sgaWindowClass") &&
+              !GameWindow.IsInputIndicator("IME") &&
+              !GameWindow.IsInputIndicator("UAC_InputIndicatorOverlayWndOther"),
+            "both engines limit startup suppression to the two input indicator classes");
+        Check(!GameWindow.HasRenderedFrame("Americas") &&
+              !GameWindow.HasRenderedFrame("Americas | LarpCity v1.3.1 60 fps 0 draws/frame") &&
+              GameWindow.HasRenderedFrame("Americas | LarpCity v1.3.1 60 fps 11 draws/frame") &&
+              GameWindow.HasRenderedFrame("Americas | larp 27 fps 36.5 ms/frame 6933 draws/frame"),
+            "real engine titles require a nonzero draw count on the game window");
         string root = Path.Combine(home, "Larp");
         var progress = new PipelineProgress();
         string statusLog = Path.Combine(home, "session.log");
@@ -42,7 +53,25 @@ internal static class StartupChecks
         Check(!progress.Ready && progress.Text.Contains("等待"), "zero pending alone does not assert input readiness");
         File.AppendAllText(statusLog, "INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input made=84429\n");
         progress.Poll(statusLog);
-        Check(progress.Ready && progress.Text.Contains("接收输入"), "engine confirmation ends pipeline tracking");
+        Check(!progress.Ready && progress.Text.Contains("接收输入"), "menu input does not finish scene pipeline tracking");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: 11 draws/frame; 0 without a host pipeline (0 being made)\n");
+        progress.Poll(statusLog,TimeSpan.FromMinutes(2));
+        Check(!progress.Ready && progress.Text.Length == 0, "idle menus do not report a stalled compiler");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: 1 draws/frame; 0 without a host pipeline (21976 being made)\n");
+        progress.Poll(statusLog,TimeSpan.FromMinutes(3));
+        Check(!progress.Ready && progress.Text.Contains("场景") && progress.Text.Contains(21976.ToString("N0")) &&
+              !progress.Text.Contains("比上次"), "first world queue does not compare with menu counts");
+        File.AppendAllText(statusLog, "INFO larp_gpu::host: skipped (0 being made)\n");
+        progress.Poll(statusLog,TimeSpan.FromMinutes(4));
+        Check(!progress.Ready && progress.Text.Contains("等待") && !progress.Text.Contains("接收输入"),
+            "an empty world queue still waits for the engine's phase confirmation");
+        const string phases = "INFO larp_gpu::pipeline::make: pipelines: the title's render phases are built, it was held until every queued pipeline was made queued_at_its_start=0 ms=0\n";
+        File.AppendAllText(statusLog,phases);
+        progress.Poll(statusLog,TimeSpan.FromMinutes(5));
+        Check(progress.Ready && progress.Text.Contains("场景图形管线已就绪"), "world phase completion ends tracking");
+        var warm = new PipelineProgress();
+        warm.Poll(statusLog);
+        Check(warm.Ready, "a warm start can report menu and scene completion in a single read");
         string crash = EngineCrash.Log(root);
         Check(EngineCrash.Latest(root) == null, "missing crash history is normal");
         var now = DateTimeOffset.UtcNow;

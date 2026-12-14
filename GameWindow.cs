@@ -7,7 +7,8 @@ namespace LarpManager;
 
 internal static class GameWindow
 {
-    // VODKA v0.5.5 picks the first visible top-level HWND owned by its process.
+    // LarpCity 1.3.1 and VODKA 0.7.0 both use the first visible top-level
+    // window owned by the game when they bind the swap chain.
     // A Chinese IME can create two visible 50×50 helpers before the first present.
     const uint EventObjectShow = 0x8002;
     delegate bool Visitor(nint hwnd, nint unused);
@@ -24,6 +25,9 @@ internal static class GameWindow
     internal static bool HasRenderedFrame(string title) =>
         Regex.IsMatch(title, @"(?<![\w.,])[1-9][0-9,]* draws/frame\b", RegexOptions.CultureInvariant);
 
+    internal static bool IsInputIndicator(string windowClass) =>
+        windowClass is "UAC_InputIndicatorOverlayWnd" or "UAC Input Indicator";
+
     // Called on the launcher's dispatcher, which delivers out-of-context window events.
     internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null,
         bool vodka = true, string? crashRoot = null, DateTimeOffset started = default)
@@ -35,21 +39,19 @@ internal static class GameWindow
             if (hwnd == 0 || GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != pid || !IsWindowVisible(hwnd)) return;
             var name = new StringBuilder(128);
             GetClassName(hwnd, name, name.Capacity);
-            switch (name.ToString())
+            string windowClass = name.ToString();
+            if (IsInputIndicator(windowClass))
             {
-                case "UAC_InputIndicatorOverlayWnd":
-                case "UAC Input Indicator":
-                    if (vodka) ShowWindowAsync(hwnd, 0);
-                    break;
-                case "sgaWindowClass":
-                    var title = new StringBuilder(256);
-                    GetWindowText(hwnd, title, title.Capacity);
-                    presented |= HasRenderedFrame(title.ToString());
-                    break;
+                ShowWindowAsync(hwnd, 0);
+                return;
             }
+            if (windowClass != "sgaWindowClass") return;
+            var title = new StringBuilder(256);
+            GetWindowText(hwnd, title, title.Capacity);
+            presented |= HasRenderedFrame(title.ToString());
         }
         WindowEvent onShow = (_,_,hwnd,obj,child,_,_) => { if (obj == 0 && child == 0) Inspect(hwnd); };
-        nint hook = vodka ? SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0) : 0;
+        nint hook = SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0);
         var timer = Stopwatch.StartNew();
         TimeSpan nextCheck = TimeSpan.Zero;
         try
@@ -70,7 +72,7 @@ internal static class GameWindow
                     nextCheck = timer.Elapsed.Add(TimeSpan.FromSeconds(2));
                 }
                 if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
-                await Task.Delay(vodka && timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
+                await Task.Delay(timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
             }
             // Only the worker owns the LARP process handle and can reliably
             // retrieve its exit code. It already records that code in the log.
