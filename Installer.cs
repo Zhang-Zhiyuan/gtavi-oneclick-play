@@ -163,20 +163,21 @@ public sealed partial class Installer
             throw new InvalidDataException("larp.exe 与发布包中的构建清单不一致。");
     }
     public Task Install(string zip,ReleaseInfo release,string? game,IProgress<WorkProgress> progress,CancellationToken ct,
-        bool allowCompatibilitySwitch=false)
-        =>Task.Run(()=>InstallCore(zip,release,game,progress,ct,allowCompatibilitySwitch),ct);
+        bool allowPinnedSwitch=false)
+        =>Task.Run(()=>InstallCore(zip,release,game,progress,ct,allowPinnedSwitch),ct);
     void InstallCore(string zip,ReleaseInfo release,string? game,IProgress<WorkProgress> progress,CancellationToken ct,
-        bool allowCompatibilitySwitch)
+        bool allowPinnedSwitch)
     {
         using var guard=LocalFiles.Lock(Root);LocalFiles.RequireStopped(Root);RecoverLocked();
         bool existing=LocalFiles.HasInstallation(Root);
         var completeVersion=LocalFiles.VersionAt(Root);
         var prior=completeVersion??KnownVersion();
-        // Only a deliberate switch to the pinned trainer build can cross the downgrade guard.
+        // Only a deliberate switch to a pinned local build can cross the downgrade guard.
         // Extract still verifies the entire archive before changing any runtime files.
         if(prior!=null && ReleaseInfo.CompareVersions(release.BuildTag,prior)<0 &&
-            !(allowCompatibilitySwitch && Releases.Packaged && release==Releases.Compatible(release.Platform)))
-            throw new IOException("所选版本低于本机版本。请使用还原点，或在「安装与恢复」中选择内置兼容版。");
+            !(allowPinnedSwitch && Releases.Packaged &&
+              (release==Releases.Compatible(release.Platform) || Releases.CanReturnToStable(prior,release))))
+            throw new IOException("所选版本低于本机版本。请在「安装与恢复」中使用还原点或可用的内置版本。");
         bool switchPlatform=GraphicsAdapters.Installed(Root) is {} installed && installed!=release.Platform;
         RecordVersion(prior);
         bool separateCache=switchPlatform || release.SeparateCache(prior) || (existing && prior==null);

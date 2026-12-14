@@ -12,7 +12,7 @@ $neededArchives = @($community.Project.ItemGroup.CommunityArchive | Where-Object
     $community.Project.ItemGroup.CommunityPart | Where-Object { $_.Archive -eq $source -and !(Test-Part $_) } | Select-Object -First 1
 })
 $larp = @(
-    foreach ($catalog in 'stable.json','compatible.json') {
+    foreach ($catalog in 'stable.json','compatible.json','preview.json') {
         Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $catalog) | ConvertFrom-Json
     }
 )

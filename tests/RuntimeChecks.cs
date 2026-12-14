@@ -238,6 +238,14 @@ internal static class RuntimeChecks
             var expected = Releases.BuiltIn(card.Platform).BuildTag;
             Check(deploy.IsEnabled && ((TextBlock)fresh.FindName("OnlineVersion")).Text == expected,
                 $"offline first launch offers {expected} even when the release cache is empty or stale");
+            var preview = (Button)fresh.FindName("PreviewButton");
+            var channel = (ComboBox)fresh.FindName("Channel");
+            channel.SelectedIndex=1;
+            Check(preview.IsEnabled && preview.Content.ToString()!.Contains("v1.4-rc.1") &&
+                ((TextBlock)fresh.FindName("ChannelCaption")).Text=="内置候选版" &&
+                ((TextBlock)fresh.FindName("OnlineVersion")).Text==Releases.BuiltIn(card.Platform,"preview").BuildTag,
+                $"offline {card.Platform} preview is explicitly selectable, with stable deployment still available");
+            channel.SelectedIndex=0;
             deploy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitUntil(() => deploy.IsEnabled);
             Check(LocalFiles.VersionAt(freshRoot) == expected && ((Button)fresh.FindName("PlayButton")).IsEnabled &&
@@ -868,7 +876,7 @@ internal static class RuntimeChecks
         {
             try
             {
-                installer.Install(previousZip, release, game, Progress, Token, allowCompatibilitySwitch: allow).GetAwaiter().GetResult();
+                installer.Install(previousZip, release, game, Progress, Token, allowPinnedSwitch: allow).GetAwaiter().GetResult();
                 throw new Exception("Unexpected downgrade");
             }
             catch (IOException ex) when (ex.Message.Contains("低于本机版本")) { }
@@ -877,7 +885,28 @@ internal static class RuntimeChecks
         Reject(compatible with { Sha256 = new string('0', 64) }, true);
         Check(installer.KnownVersion() == stable.BuildTag && File.ReadAllText(marker) == stable.BuildTag && Unchanged(),
             $"{platform} refuses implicit downgrades and unpinned compatibility offers");
-        installer.Install(previousZip, compatible, game, Progress, Token, allowCompatibilitySwitch: true).GetAwaiter().GetResult();
+        var preview = Releases.BuiltIn(platform,"preview");
+        var previewZip = service.Package(preview,Progress,Token).GetAwaiter().GetResult();
+        installer.Install(previewZip,preview,game,Progress,Token).GetAwaiter().GetResult();
+        var previewHash = amd ? "82357eacf2a2c56ca0da674718ee200ee2d2af29c8525cae67db0310588e87cb"
+                              : "e3a956e4aa90b1059eb6ba79c0af3ea16ab7e2195807a9386b4594464e4dc174";
+        Check(installer.KnownVersion()==preview.BuildTag && GraphicsAdapters.Installed(root)==platform &&
+            LocalFiles.Hash(engine)==previewHash && !File.Exists(marker) && Unchanged() &&
+            !Launch().Environment.ContainsKey(StoryTrainer.LaunchVariable),
+            $"{platform} preview package installs offline, isolating the old cache and trainer");
+        LocalFiles.Text(marker,preview.BuildTag);
+        Reject(stable,false);
+        Reject(stable with {Sha256=new string('0',64)},true);
+        installer.Install(zip,stable,game,Progress,Token,allowPinnedSwitch:true).GetAwaiter().GetResult();
+        Check(LocalFiles.Hash(engine)==newHash && !File.Exists(marker) && Unchanged(),
+            $"{platform} explicit preview to pinned stable return preserves personal files");
+        installer.Rollback();
+        Check(LocalFiles.Hash(engine)==previewHash && File.ReadAllText(marker)==preview.BuildTag && Unchanged(),
+            $"{platform} restoring preview restores its own cache");
+        installer.Rollback();
+        Check(LocalFiles.Hash(engine)==newHash && File.ReadAllText(marker)==stable.BuildTag && Unchanged(),
+            $"{platform} restoring stable restores the original cache");
+        installer.Install(previousZip, compatible, game, Progress, Token, allowPinnedSwitch: true).GetAwaiter().GetResult();
         var switched = Launch();
         Check(installer.RollbackVersion() == stable.BuildTag && !File.Exists(marker) && Unchanged() &&
             LocalFiles.Hash(engine) == oldHash && ManagedRuntime.IsEngine(root, switched.FileName) &&

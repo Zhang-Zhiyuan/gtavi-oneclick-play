@@ -246,6 +246,11 @@ internal static class CacheChecks
                   "links, locked and unknown files, saves, current and fallback caches survive");
             held.Dispose();
             installer.SetAutoCleanCache(true);
+            var blobs = Directory.GetDirectories(Path.Combine(old,"pipelines"),"blobs-windows-*").Single();
+            var v2 = Put(Path.Combine(blobs,"warm-manifest-v2.bin"), [.."VICMAN02"u8, ..new byte[40]]);
+            var wrong = Put(Path.Combine(blobs,"warm-manifest-v1.bin"),File.ReadAllBytes(v2));
+            Check(installer.ScanArchivedCache(default).Selection is {} planV2 && planV2.ContainsKey(v2) && !planV2.ContainsKey(wrong),
+                "1.4 warm manifest requires the matching filename, header and archived driver directory");
             string bad=Put(Path.Combine(home,"incomplete.zip"),"bad package"u8.ToArray());
             var rejected=new ReleaseInfo("v1.3.0",false,DateTimeOffset.UtcNow,"larp-v1.3.0-windows-FULL.zip",
                 1,11,new string('0',64),"FULL",DateTimeOffset.UtcNow);
@@ -253,6 +258,7 @@ internal static class CacheChecks
                 "an invalid update is rejected");
             Check(File.Exists(added) && LocalFiles.VersionAt(root)=="v1.2.0","failed update never runs maintenance");
             Deploy(installer,home,"v1.2.0");
+            Check(!File.Exists(v2) && File.Exists(wrong),"only matching 1.4 warm manifests are removed");
             Check(installer.CleanupMessage?.Contains("已清理")==true && !File.Exists(added) && !File.Exists(locked) &&
                   File.Exists(readOnly) && File.Exists(Item(prev)) && File.Exists(Item(live)),
                   "a successful repair retries deferred files and leaves both retained generations");

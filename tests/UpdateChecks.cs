@@ -98,6 +98,42 @@ internal static class UpdateChecks
             ReleaseInfo.CompareVersions("v1.4.0-rc.3-test10","v1.4.0-rc.3-test2")>0,"numbered test builds compare naturally");
 
         string build = Path.Combine(home, "BUILD.txt");
+        var shortRc = Releases.BuiltIn(GpuPlatform.Nvidia, "preview");
+        var shortAmd = Releases.BuiltIn(GpuPlatform.Amd, "preview");
+        var beforeRc = shortRc with { Tag="v1.3.1-rc.4", Asset=RuntimeName("v1.3.1-rc.4") };
+        var withdrawn = shortRc with { Tag="v1.4.0-rc.1", Asset=RuntimeName("v1.4.0-rc.1") };
+        var later = shortRc with { Tag="v1.4-rc.2", Asset=RuntimeName("v1.4-rc.2") };
+        Check(ReleaseInfo.CompareVersions(shortRc.Tag, "v1.3.1") > 0 &&
+              ReleaseInfo.CompareVersions(shortRc.Tag, "v1.4.0") < 0 &&
+              ReleaseInfo.CompareVersions(shortRc.Tag, withdrawn.Tag) == 0 &&
+              ReleaseInfo.CompareVersions(shortAmd.BuildTag, shortRc.Tag) == 0 &&
+              ReleaseInfo.CompareVersions("v1.4-amd-rc.10", later.Tag) > 0,
+              "compact RCs compare with patch zero, numeric suffixes and the AMD release");
+        Check(!ReleaseInfo.Supports("v1.4",GpuPlatform.Nvidia) && !ReleaseInfo.Supports("v1.4-rc.1/other",GpuPlatform.Amd) &&
+              !ReleaseInfo.Supports("v1.4-amd-rc.1",GpuPlatform.Nvidia) &&
+              !ReleaseInfo.Matches(shortRc.Tag,shortAmd.Asset,GpuPlatform.Nvidia) &&
+              !ReleaseInfo.Matches(shortRc.Tag,shortRc.Asset.Replace("FULL","UPDATE"),GpuPlatform.Nvidia),
+              "short tags only admit supported RC full packages on their own platform");
+        var candidates = JsonSerializer.SerializeToElement(new[]{
+            Entry(beforeRc.Tag,"2026-12-13T00:00:00Z"),
+            Row(shortRc.Tag,true,"2026-12-14T06:07:15Z",Asset(shortRc.Asset,shortRc.Bytes,"sha256:"+shortRc.Sha256),
+                Asset(shortAmd.Asset,shortAmd.Bytes,"sha256:"+shortAmd.Sha256))});
+        foreach(var pin in new[]{shortRc,shortAmd})
+        {
+            var selected = Releases.SelectRelease(candidates,true,pin.Platform)!;
+            File.WriteAllText(build,$"LarpCity {pin.BuildTag} - Windows {pin.Platform} (FULL) [Test]\nBranch: main");
+            Check(pin.Preview && selected.BuildTag==pin.BuildTag && LocalFiles.BuildVersion(home)==pin.BuildTag &&
+                Releases.IsBundled(selected) && !Releases.IsBundled(selected with {Preview=false}) &&
+                !Releases.IsBundled(selected with {Sha256=Hash}) &&
+                Releases.SelectRelease(candidates,false,pin.Platform)==null && selected.SeparateCache("v1.3.1"),
+                $"{pin.Platform} preview channel, installed header, exact package and stable channel isolation");
+        }
+        if(Releases.Packaged)
+        {
+            ReleaseInfo? Pick(ReleaseInfo? version) => Releases.PreferredOffer(version,GpuPlatform.Nvidia,"preview");
+            Check(Pick(null)==shortRc && Pick(beforeRc)==shortRc && Pick(withdrawn)==shortRc && Pick(later)==later,
+                "offline RC supersedes stale/withdrawn packages without blocking later official previews");
+        }
         File.WriteAllText(build, "LarpCity v1.3.1 - Windows AMD (FULL)");
         Check(LocalFiles.BuildVersion(home) == "v1.3.1-amd" && GraphicsAdapters.Installed(home) == GpuPlatform.Amd,
             "a shared release tag with an AMD build header identifies the Radeon package");

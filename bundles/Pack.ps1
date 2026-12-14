@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string[]]$Archives)
 $ErrorActionPreference = 'Stop'
 # Keep the original ZIP bytes, including local headers and central directory.
-# Large compressed members (DLSS, FSR, etc.) can be identical across all four ZIPs.
+# Large compressed members (DLSS, FSR, etc.) can be identical across all LARP ZIPs.
 $offsets = @{}
 $index = [ordered]@{}
 $path = Join-Path $Directory 'larp.bin'

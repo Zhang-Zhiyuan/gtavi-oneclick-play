@@ -10,7 +10,7 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LarpCity 与 VODKA 部署和设置</Description>
-    <Version>1.15.2</Version>
+    <Version>1.17.2</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildProjectDirectory)/artifacts/bundles</BundleDirectory>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>
@@ -30,6 +30,7 @@
     <ProjectReference Include="bundles/dlssg/CommunityDlssgBundle.csproj" />
     <EmbeddedResource Include="bundles/stable.json" LogicalName="LarpManager.stable.json" />
     <EmbeddedResource Include="bundles/compatible.json" LogicalName="LarpManager.compatible.json" />
+    <EmbeddedResource Include="bundles/preview.json" LogicalName="LarpManager.preview.json" />
     <EmbeddedResource Include="bundles/vodka.json" LogicalName="LarpManager.vodka.json" />
     <EmbeddedResource Include="bundles/community-dlssg.props" LogicalName="LarpManager.community-dlssg.xml" />
     <EmbeddedResource Include="$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe" Condition="Exists('$(BundleDirectory)/larp-keycaps-v1.3.0-nvidia.exe')" LogicalName="LarpManager.keycaps-nvidia.exe" />
@@ -56,9 +57,11 @@
       <_Pin Include="$(BundleDirectory)/larp-v1.3.0-amd-windows-amd-FULL.zip" Expected="E767D83F171E1FBBE5526382F6FC766B973D24FCB01E4C45D59FA1BDEA256F73" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.1-windows-FULL.zip" Expected="646510D49837CAD8B7EFC6ADB5B48A7E1ABCAD36DA95A07BEE05CDE66E6DD7A8" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.1-amd-windows-amd-FULL.zip" Expected="CC0A6FC2A5E7551D432A38A36B60C4F24F2ACA9F9630CE2B7064AAB55F50FA50" />
-      <_Pin Include="$(BundleDirectory)/larp.bin" Expected="3945345F6A93411C9E89338565DE1D73A138162D3885A869453329D9263EDDB7" />
-      <_Pin Include="$(BundleDirectory)/larp-index.json" Expected="2F32895FF165042D3B6F1704B25DC7B5D7C11965D700756B63E021034C73B898" />
-      <_Pin Include="$(BundleDirectory)/vodka-v0.7.0-win64.zip" Expected="5B13C9A6B0DF6579185E0D856C015AFACCED2A65D93D4817838BA18F98880A19" />
+      <_Pin Include="$(BundleDirectory)/larp-v1.4-rc.1-windows-FULL.zip" Expected="17181FA18CB0397FE26D7822078A945E681CDF602F65DDC22A3D59F1656A8E53" />
+      <_Pin Include="$(BundleDirectory)/larp-v1.4-amd-rc.1-windows-amd-FULL.zip" Expected="A227724D3F138E346609EE0232D626884B0EB75C1D921F90021C87FE828C1714" />
+      <_Pin Include="$(BundleDirectory)/larp.bin" Expected="637CF9CF934810A0ACFF06D733E4012B6E37366A1466EED7DE599586B303404D" />
+      <_Pin Include="$(BundleDirectory)/larp-index.json" Expected="6EEAF650DE9013E2CD1DDEEBEC116FCCA512D070297630F8B437028578353B4D" />
+      <_Pin Include="$(BundleDirectory)/vodka-v0.7.1-win64.zip" Expected="6A71A72E4FF896DDA4811592E2CF4F1107B3929305F9E206E0D177A18BF158FF" />
     </ItemGroup>
     <Error Condition="!Exists('%(_Pin.Identity)')" Text="Missing runtime file. Run bundles/Prepare.ps1 before publishing." />
     <GetFileHash Files="@(_Pin)" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_VerifiedPin" /></GetFileHash>

@@ -12,8 +12,10 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
     internal static string PlatformTag(string tag, GpuPlatform? platform) =>
         platform == GpuPlatform.Amd && !tag.Contains("-amd",StringComparison.OrdinalIgnoreCase)
             ? Regex.Replace(tag, @"^(v[\d.]+)", "$1-amd", RegexOptions.IgnoreCase) : tag;
+    // v1.4-rc.1 omits the patch number. Keep the real tag for downloads and BUILD.txt.
+    internal const string BuildPattern = @"\bv\d+\.\d+(?:\.\d+|(?=(?:-amd)?-rc\.\d+\b))(?:[.-][0-9A-Za-z]+)*";
     internal static bool Supports(string tag, GpuPlatform platform) =>
-        tag.Length <= 80 && Regex.IsMatch(tag, @"\Av\d{1,8}\.\d{1,8}\.\d{1,8}(?:\.\d{1,8})?(?:-amd(?:\.\d+)?)?(?:-(?:rc|alpha|beta)(?:[.-][a-z0-9]+)*)?\z", RegexOptions.IgnoreCase) &&
+        tag.Length <= 80 && Regex.IsMatch(tag, @"\Av\d{1,8}\.\d{1,8}(?:(?:-amd)?-rc\.\d{1,8}|\.\d{1,8}(?:\.\d{1,8})?(?:-amd(?:\.\d+)?)?(?:-(?:rc|alpha|beta)(?:[.-][a-z0-9]+)*)?)\z", RegexOptions.IgnoreCase) &&
         (platform == GpuPlatform.Amd || !tag.Contains("-amd",StringComparison.OrdinalIgnoreCase));
     internal static bool Matches(string tag,string name,GpuPlatform platform)
     {
@@ -42,7 +44,7 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
         if(CacheNote.Contains("FULL",StringComparison.OrdinalIgnoreCase) || CacheNote.Contains("PARTIAL",StringComparison.OrdinalIgnoreCase)) return true;
         if(CacheNote.Contains("NONE",StringComparison.OrdinalIgnoreCase))
         {
-            var versions=Regex.Matches(CacheNote,@"\bv\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9]+)*").Select(x=>x.Value.TrimEnd('.')).ToArray();
+            var versions=Regex.Matches(CacheNote,BuildPattern,RegexOptions.IgnoreCase).Select(x=>x.Value).ToArray();
             return !versions.Contains(current,StringComparer.OrdinalIgnoreCase);
         }
         return true;
@@ -51,8 +53,8 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
     {
         static (Version core,string suffix) Parts(string tag)
         {
-            var m=Regex.Match(tag.Replace("-amd","",StringComparison.OrdinalIgnoreCase),@"^[vV](\d+\.\d+\.\d+(?:\.\d+)?)(?:-(.*))?$");
-            return (Version.TryParse(m.Groups[1].Value, out var v) ? new Version(v.Major,v.Minor,v.Build,Math.Max(0,v.Revision)) : new Version(0,0),m.Groups[2].Value);
+            var m=Regex.Match(tag.Replace("-amd","",StringComparison.OrdinalIgnoreCase),@"^[vV](\d+\.\d+(?:\.\d+){0,2})(?:-(.*))?$");
+            return (Version.TryParse(m.Groups[1].Value, out var v) ? new Version(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision)) : new Version(0,0),m.Groups[2].Value);
         }
         var x=Parts(a);var y=Parts(b);var result=x.core.CompareTo(y.core);if(result!=0)return result;
         if(x.suffix=="" || y.suffix=="")return (x.suffix=="").CompareTo(y.suffix=="");
@@ -89,6 +91,7 @@ public sealed class Releases
     internal string Home => home;
     static readonly IReadOnlyList<ReleaseInfo> pins = LoadPins("stable");
     static readonly IReadOnlyList<ReleaseInfo> compatibility = LoadPins("compatible");
+    static readonly IReadOnlyList<ReleaseInfo> previews = LoadPins("preview");
     static T Catalog<T>(string name) where T : class
     {
         using var data=typeof(Releases).Assembly.GetManifestResourceStream($"LarpManager.{name}.json")!;
@@ -100,10 +103,24 @@ public sealed class Releases
         foreach(var r in rows) r.Validate();
         return rows;
     }
-    public static ReleaseInfo BuiltIn(GpuPlatform platform) => pins.Single(r=>r.Platform==platform);
+    public static ReleaseInfo BuiltIn(GpuPlatform platform, string channel = "stable") =>
+        (channel=="preview" ? previews : pins).Single(r=>r.Platform==platform);
     internal static ReleaseInfo Compatible(GpuPlatform platform) => compatibility.Single(r=>r.Platform==platform);
-    internal static bool IsBundled(ReleaseInfo release) => !release.Preview && pins.Concat(compatibility).Any(pin =>
-        pin.Tag == release.Tag && pin.Asset == release.Asset && pin.Bytes == release.Bytes &&
+    internal static bool CanReturnToStable(string? current, ReleaseInfo target) =>
+        Packaged && target == BuiltIn(target.Platform) &&
+        previews.Any(p => p.BuildTag.Equals(current, StringComparison.OrdinalIgnoreCase));
+    internal static ReleaseInfo? PreferredOffer(ReleaseInfo? online, GpuPlatform platform, string channel)
+    {
+        var pin = BuiltIn(platform, channel);
+        if (channel == "preview" && !Packaged) return online;
+        if (online == null) return pin;
+        int order = ReleaseInfo.CompareVersions(online.BuildTag, pin.BuildTag);
+        // The withdrawn v1.4.0-rc.1 can remain in a local release cache.
+        if (order < 0 || (order == 0 && pin.Preview && online.Tag != pin.Tag)) return pin;
+        return online;
+    }
+    internal static bool IsBundled(ReleaseInfo release) => pins.Concat(compatibility).Concat(previews).Any(pin =>
+        pin.Preview == release.Preview && pin.Tag == release.Tag && pin.Asset == release.Asset && pin.Bytes == release.Bytes &&
         pin.Sha256.Equals(release.Sha256,StringComparison.OrdinalIgnoreCase));
     public static bool Packaged => LarpRuntimeBundles.Content.Included;
     internal static GitHubAsset? BundledVodka { get; } = Packaged ? Catalog<GitHubAsset>("vodka") : null;

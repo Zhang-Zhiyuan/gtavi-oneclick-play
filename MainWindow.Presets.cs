@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     bool changingPreset;
     GraphicsPreset? recommendedPreset;
-    GraphicsCard? TargetCard => cards.FirstOrDefault(card => card.Platform == TargetPlatform);
+    GraphicsCard? TargetCard => VodkaSelected ? VodkaCard : cards.FirstOrDefault(card => card.Platform == TargetPlatform);
     GraphicsPreset? SelectedPreset => GraphicsPreset.All.FirstOrDefault(p => p.Tier.ToString() == Value(PresetBox));
 
     void SetupPresets()
@@ -23,11 +23,11 @@ public partial class MainWindow
     {
         PresetBox.SelectionChanged += (_,_) =>
         {
-            if (!changingPreset && SelectedPreset is {} preset) ApplyPreset(preset);
+            if (!switchingEngines && !changingPreset && SelectedPreset is {} preset) ApplyPreset(preset);
         };
         GraphicsFields.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_,e) =>
         {
-            if (!changingPreset && e.OriginalSource != PresetBox) MatchPreset();
+            if (!switchingEngines && !changingPreset && e.OriginalSource != PresetBox) MatchPreset();
         }));
     }
 
@@ -47,7 +47,7 @@ public partial class MainWindow
 
     void ApplyPreset(GraphicsPreset preset)
     {
-        nvidiaSelection = null;
+        if (!VodkaSelected) nvidiaSelection = null;
         changingPreset=true;
         try
         {

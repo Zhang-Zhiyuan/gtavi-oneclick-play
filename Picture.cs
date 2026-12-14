@@ -201,6 +201,11 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         // destination is in use or the game's language profile fails validation.
         (string Path, string? Text)[] changes = [(options, nextOptions), (managerRate, nextRate),
             (providerPath, nextProvider), (settings, nextPicture), ..launchFiles];
+        Commit(changes, saveLanguage);
+    }
+
+    internal static void Commit(IReadOnlyList<(string Path, string? Text)> changes, Action? saveLanguage)
+    {
         var written = new Stack<(string Path, byte[]? Previous)>();
         try
         {
@@ -262,7 +267,7 @@ public static class IniFile
         Entries(file, null, quotedValues);
     static IEnumerable<(string Key, string Value)> Entries(string file, string? scope, bool quotedValues = false)
     {
-        if(!File.Exists(file)) yield break;
+        if (!File.Exists(file)) yield break;
         string current="";
         foreach(var line in File.ReadLines(file))
         {
@@ -283,6 +288,40 @@ public static class IniFile
         foreach (var (scope, values) in changes)
             if (values.Count > 0) next = Merge(next, scope, values, gameSettings, quotedValues);
         return next == prior ? null : next;
+    }
+    // GetPrivateProfileIntW uses the first matching section and the first
+    // occurrence of each key in it. Leave shadowed entries and comments alone.
+    internal static string UpdateWindowsProfile(string prior, string scope, Dictionary<string,string> defaults,
+        Func<string,string,bool> keep)
+    {
+        static string? Header(string line)
+        {
+            line = line.TrimStart();
+            int end = line.IndexOf(']');
+            return line.StartsWith('[') && end > 0 ? line[1..end].Trim() : null;
+        }
+        var eol = prior.Contains("\r\n") ? "\r\n" : "\n";
+        var lines = prior.Replace("\r\n", "\n").Split('\n').ToList();
+        if (lines[^1] == "") lines.RemoveAt(lines.Count - 1);
+        int header = lines.FindIndex(line => string.Equals(Header(line), scope, StringComparison.OrdinalIgnoreCase));
+        if (header < 0) return Merge(prior, scope, defaults, gameSettings: false, quotedValues: false);
+        var pending = new Dictionary<string,string>(defaults, StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        int pos = header + 1;
+        for (; pos < lines.Count && pending.Count > 0 && Header(lines[pos]) == null; pos++)
+        {
+            var match = Assignment.Match(lines[pos]);
+            if (!match.Success) continue;
+            var key = match.Groups[2].Value;
+            if (!pending.Remove(key, out var value)) continue;
+            var old = match.Groups[4];
+            if (keep(key, old.Value.Trim())) continue;
+            lines[pos] = lines[pos][..old.Index] + value + lines[pos][(old.Index + old.Length)..];
+            changed = true;
+        }
+        if (!changed && pending.Count == 0) return prior;
+        lines.InsertRange(pos, pending.Select(pair => pair.Key + " = " + pair.Value));
+        return string.Join(eol, lines) + eol;
     }
     static string Merge(string prior,string scope,Dictionary<string,string> values, bool gameSettings, bool quotedValues)
     {

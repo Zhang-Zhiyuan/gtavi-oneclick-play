@@ -373,9 +373,12 @@ internal static class Program
         string header = "unix time 1797044598, process 31932\nlarp: unhandled exception 0x80000003 at test.dll";
         LocalFiles.Text(EngineCrash.Log(root), header);
         ((Button)win.FindName("LarpCrashButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        ((Button)win.FindName("VodkaCrashButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(((TextBlock)win.FindName("LarpCrashNote")).Text.Contains("0x80000003") &&
-            !((TextBlock)win.FindName("VodkaCrashNote")).Text.Contains("0x80000003"), "each engine reads its own crash history");
+        bool found = ((TextBlock)win.FindName("LarpCrashNote")).Text.Contains("0x80000003");
+        var engines = (ComboBox)win.FindName("EngineBox");
+        engines.SelectedIndex = 1;
+        ((Button)win.FindName("LarpCrashButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(found && !((TextBlock)win.FindName("LarpCrashNote")).Text.Contains("0x80000003"), "each engine reads its own crash history");
+        engines.SelectedIndex = 0;
         var inventory = SaveManager.Read(root);
         var noStory = new SaveImportWindow(inventory.Slots, inventory, (SavePoint)points.SelectedItem);
         Check(noStory.SelectedNames.Count == 0 && !((Button)noStory.FindName("Confirm")).IsEnabled,

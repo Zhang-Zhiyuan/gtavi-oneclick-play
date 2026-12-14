@@ -65,8 +65,15 @@ internal static class StoryTrainer
         return new(true, Enabled(root), healthy, tools);
     }
 
-    static string CompatibleEngine(string root)
+    static string CompatibleEngine(string root, VodkaRuntime? vodka = null)
     {
+        if (vodka != null)
+        {
+            var build = vodka.Installed();
+            if (build == null || !vodka.Ready(build) || !VodkaRuntime.SupportsTrainer(build))
+                throw new IOException("请先部署支持原生插件的 VODKA v0.7.1 或更新版本。");
+            return Path.Combine(vodka.BuildPath(build), "vodka.exe");
+        }
         var original = Path.Combine(root, "bin", "larp.exe");
         string engine = File.Exists(original) ? ManagedRuntime.EnginePath(root, original, "60") : original;
         if (!ManagedRuntime.IsEngine(root, engine))
@@ -76,8 +83,12 @@ internal static class StoryTrainer
 
     static void CheckOtherHosts(string root, string engine)
     {
-        var folders = new[] { Path.Combine(root, "mods"), Path.Combine(root, "bin", "mods"),
-            Path.Combine(Path.GetDirectoryName(engine)!, "mods"),
+        var bin = Path.GetDirectoryName(engine)!;
+        bool vodka = Path.GetFileName(engine).Equals("vodka.exe", StringComparison.OrdinalIgnoreCase);
+        if (vodka && File.Exists(Path.Combine(bin, "xinput1_4.dll")))
+            throw new IOException("VODKA 目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
+        var folders = vodka ? new[] { Path.Combine(bin, "mods") } : new[] {
+            Path.Combine(root, "mods"), Path.Combine(root, "bin", "mods"), Path.Combine(bin, "mods"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "larp", "mods") };
         foreach (var dir in folders)
             foreach (var name in new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName })
@@ -88,6 +99,11 @@ internal static class StoryTrainer
     internal static void ConfigureLaunch(string root, System.Diagnostics.ProcessStartInfo start)
     {
         if (!Enabled(root) || !ManagedRuntime.IsEngine(root, start.FileName)) return;
+        CheckLaunch(root, start);
+    }
+
+    static void CheckLaunch(string root, System.Diagnostics.ProcessStartInfo start)
+    {
         var state = Read(root);
         if (!state.HostHealthy) throw new IOException("故事模式修改器文件不完整，请先修复或停用修改器。");
         if (!state.Healthy) throw new IOException(state.QuickTools == TrainerQuickTools.Status.Conflict
@@ -97,7 +113,29 @@ internal static class StoryTrainer
         start.Environment[LaunchVariable] = "1";
     }
 
-    internal static void SetEnabled(string root, bool on)
+    // VODKA loads a separate native mod directory before the game starts.
+    // Keep a single verified installation and the user's menu configuration.
+    internal static void PrepareVodka(string root, VodkaRuntime vodka, VodkaBuild build, System.Diagnostics.ProcessStartInfo start)
+    {
+        if (!Enabled(root) || !VodkaRuntime.SupportsTrainer(build)) return;
+        if (!string.Equals(start.FileName, Path.Combine(vodka.BuildPath(build), "vodka.exe"), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("VODKA 启动路径与安装记录不一致。");
+        string folder = Folder(root), mods = Path.Combine(folder, "mods");
+        CheckLaunch(root, start);
+        LocalFiles.NoLinks(mods);
+        foreach (var file in Directory.EnumerateFiles(mods))
+        {
+            var ext = Path.GetExtension(file);
+            if (!ext.Equals(".dll", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".asi", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName }.Contains(Path.GetFileName(file), StringComparer.OrdinalIgnoreCase))
+                throw new IOException("修改器目录发现其他插件，请先移出或停用修改器。" + Path.GetFileName(file));
+        }
+        TrainerQuickTools.Ensure(folder);
+        TrainerMenuKey.PrepareForLaunch(root);
+        start.Environment["LARP_MODS_DIR"] = mods;
+    }
+
+    internal static void SetEnabled(string root, bool on, VodkaRuntime? vodka = null)
     {
         using var guard = LocalFiles.Lock(root);
         var state = Read(root);
@@ -107,7 +145,7 @@ internal static class StoryTrainer
         if (on)
         {
             if (!state.Healthy) throw new IOException("请先修复修改器文件。");
-            CheckOtherHosts(root, CompatibleEngine(root));
+            CheckOtherHosts(root, CompatibleEngine(root, vodka));
             LocalFiles.Text(flag, "1\n");
         }
         else File.Delete(flag);
@@ -150,10 +188,12 @@ internal static class StoryTrainer
         return (bytes, false);
     }
 
-    internal static async Task Install(string root, IProgress<WorkProgress> progress, CancellationToken token, HttpClient? client = null)
+    internal static async Task Install(string root, IProgress<WorkProgress> progress, CancellationToken token, HttpClient? client = null, VodkaRuntime? vodka = null)
     {
         using var guard = LocalFiles.Lock(root);
-        var engine = CompatibleEngine(root);
+        using var runtimeLock = vodka?.Lock();
+        vodka?.RequireStopped();
+        var engine = CompatibleEngine(root, vodka);
         var before = Read(root);
         if (before.Installed) LocalFiles.RequireStopped(root);
         if (!before.Installed || before.Enabled) CheckOtherHosts(root, engine);

@@ -76,7 +76,7 @@ public static class LocalFiles
         var build = Path.Combine(root,"BUILD.txt");
         if (!File.Exists(build)) return null;
         var first = File.ReadLines(build).Take(3).ToArray();
-        var match = Regex.Match(string.Join(" ", first), @"\bv\d+\.\d+\.\d+(?:[.-][0-9A-Za-z]+)*", RegexOptions.IgnoreCase);
+        var match = Regex.Match(string.Join(" ", first), ReleaseInfo.BuildPattern, RegexOptions.IgnoreCase);
         // The v1.3.1 Radeon package uses the shared release tag and names AMD only in the platform field.
         return match.Success ? ReleaseInfo.PlatformTag(match.Value, GraphicsAdapters.FromBuildHeader(first[0])) : null;
     }
@@ -179,6 +179,12 @@ public sealed class Preferences
     public string VodkaConsole {get;set;}="series-s";
     public string VodkaResolution {get;set;}="auto";
     public string VodkaFrames {get;set;}="off";
+    public string? VodkaInput {get;set;}
+    public string? VodkaPerformanceHud {get;set;}
+    public bool? VodkaHudOnLeft {get;set;}
+    public string VodkaFps {get;set;}="default";
+    public string VodkaStreamBudget {get;set;}="default";
+    public bool VodkaAutoClean {get;set;}=true;
     public string InstallRoot {get;set;}="";
     public string GameDir {get;set;}="";
     public string Channel {get;set;}="stable";

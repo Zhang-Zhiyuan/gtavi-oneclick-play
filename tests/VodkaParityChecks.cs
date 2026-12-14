@@ -1,0 +1,213 @@
+using System.Net;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using LarpManager;
+
+internal static partial class VodkaChecks
+{
+    sealed class TrainerArchive(byte[] data) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) });
+    }
+
+    static void Parity(string home, string game, Application app)
+    {
+        Directory.CreateDirectory(home);
+        var fake = new Source { Tag = "v0.7.1" };
+        using var http = new HttpClient(fake);
+        var service = new Releases(home, http);
+        string shared = Path.Combine(home, "Larp"), root = Path.Combine(home, "Vodka");
+        var runtime = new VodkaRuntime(root, service.Feed);
+        var offer = runtime.Latest(default).GetAwaiter().GetResult();
+        var quiet = new Quiet();
+        var archive = Path.Combine(home, "local.zip");
+        File.WriteAllBytes(archive, [1]);
+        Reject(() => runtime.Install(offer, shared, game, Old, quiet, default, archive).GetAwaiter().GetResult(),
+            "VODKA refuses unofficial local bytes before running dependency setup");
+        File.WriteAllBytes(archive, fake.Zip);
+        int before = fake.Requests;
+        runtime.Install(offer, shared, game, Old, quiet, default, archive).GetAwaiter().GetResult();
+        var first = runtime.Installed()!;
+        Check(fake.Requests == before && runtime.Ready(first), "verified local VODKA ZIP works without fetching release");
+        SharedSaves.Connect(shared, runtime, game, default);
+        Check(SharedSaves.HasStore(shared) && !LocalFiles.HasInstallation(shared), "standalone VODKA has a shared progress root without a LARP installation");
+
+        var launch = runtime.Command(first, game, "series-s", "3440x1440", "community2", Old, "mnk", "detailed", "144", "2500");
+        var env = launch.Environment;
+        Check(env["LARP_MNK"] == "1" && env["LARP_PROMPTS"] == "keys" && env["LARP_PERF_OVERLAY"] == "medium" &&
+            env["LARP_FRAME_RATE"] == "144" && env["LARP_RESOLUTION"] == "3440x1440" &&
+            launch.ArgumentList.TakeLast(2).SequenceEqual(new[] { "--stream-budget", "2500" }), "keyboard, detailed HUD, rate, ultrawide and stream budget reach VODKA");
+        var pad = runtime.Command(first, game, "series-x", "auto", "off", Old, "pad", "mini").Environment;
+        Check(pad["LARP_MNK"] == "0" && pad["LARP_PROMPTS"] == "auto" && pad["LARP_PERF_OVERLAY"] == "mini" &&
+            !pad.ContainsKey("LARP_FRAME_RATE"), "gamepad-only launch disables keyboard translation and respects the title frame rate");
+        var auto = runtime.Command(first, game, "series-x", "auto", "off", Old, "auto", "hardware").Environment;
+        Check(auto["LARP_MNK"] == "1" && auto["LARP_PROMPTS"] == "auto" && auto["LARP_PERF_OVERLAY"] == "off",
+            "automatic input stays available with hardware-only HUD");
+        Reject(() => runtime.Command(first, game, "series-s", "auto", "off", Old, "invalid"), "invalid VODKA control mode rejected");
+        Reject(() => runtime.Command(first, game, "series-s", "auto", "off", Old, fps:"1001"), "excessive frame limit rejected");
+        Reject(() => runtime.Command(first, game, "series-s", "auto", "off", Old, budget:"0"), "invalid stream budget rejected");
+        var amd = runtime.Command(first, game, "series-s", "auto", "fsr2", Radeon).Environment;
+        Check(amd["LARP_UPSCALER"] == "fsr" && amd["LARP_FRAME_GENERATOR"] == "fsr" && amd["LARP_FRAME_GENERATION"] == "2x" &&
+            amd["LARP_REFLEX"] == "off" && !amd.ContainsKey("LARP_DLSS_PATH") && !amd.ContainsKey("LARP_STREAMLINE_DIR") &&
+            !amd.ContainsKey("LARP_MFG_UNLOCKER") && VodkaRuntime.FrameMode("community2", Radeon) == "off", "Radeon never selects NVIDIA features");
+        Check(VodkaRuntime.IsRadeon(Radeon) && VodkaRuntime.Card([Radeon, Ada]) == Ada &&
+            VodkaRuntime.Card([new("AMD Radeon RX 6700 XT", GpuPlatform.Amd)]) != null, "supported Radeon families and mixed-GPU routing");
+
+        var prefs = new Preferences { Engine="vodka", InstallRoot=shared, VodkaRoot=root, GameDir=game, Input="auto", Console="series-x" };
+        prefs.Store(home);
+        var ini = Path.Combine(root, LocalFiles.Picture);
+        var keys = Path.Combine(runtime.Data, "bindings.ini");
+        LocalFiles.Text(ini, "[picture]\n# personal\nframe_rate = 40\nupscaler = dlss\nupscaler_mode = quality\nfirst_person_fov = 90\n[untested]\nrt_dynamic_shadows = on\n");
+        LocalFiles.Text(keys, "# keys\nenabled = off\nNativeAim=0 # saved\nMoveLeft = Z\n");
+        Check(VodkaProfile.InputFlags(keys, "pad") == null && VodkaProfile.InputFlags(keys, "auto") is {} automatic &&
+            automatic.Contains("enabled = 1") && automatic.Contains("NativeAim=0"), "automatic detection enables keyboard input without changing the mouse camera preference");
+        GameTextLanguage.Apply(shared, "en");
+        var radeon = new MainWindow(prefs, service, false, home, [Radeon]);
+        Check(((Button)radeon.FindName("PlayButton")).IsEnabled && ((ComboBox)radeon.FindName("FrameGen")).Items.Count == 2 &&
+            !((ComboBox)radeon.FindName("Reflex")).IsEnabled && ((ComboBox)radeon.FindName("Upscaler")).SelectedItem!.ToString()!.Contains("FSR"),
+            "VODKA Radeon UI selects FSR, with NVIDIA frame generation and Reflex unavailable");
+        radeon.Close();
+        foreach (var (gpu, expected) in new (GraphicsCard, string[])[]
+        {
+            (Old, ["关闭", "FSR 2×", "社区 DLSS-G 2×", "社区 DLSS-G 3×（实验）", "社区 DLSS-G 4×（实验）"]),
+            (new("GeForce RTX 3070", GpuPlatform.Nvidia), ["关闭", "FSR 2×", "社区 DLSS-G 2×", "社区 DLSS-G 3×（实验）", "社区 DLSS-G 4×（实验）"]),
+            (Ada, ["关闭", "NVIDIA 官方 DLSS 2×"]),
+            (Blackwell, ["关闭", "NVIDIA 官方 DLSS 2×", "NVIDIA 官方 DLSS 3×", "NVIDIA 官方 DLSS 4×"]),
+            (Radeon, ["关闭", "FSR 2×"])
+        })
+        {
+            var cardWindow = new MainWindow(prefs, service, false, home, [gpu]);
+            var list = (ComboBox)cardWindow.FindName("FrameGen");
+            var labels = list.Items.Cast<object>().Select(x => x.ToString()).ToArray();
+            Check(labels.SequenceEqual(expected), $"{gpu.Name} VODKA shows only supported multipliers ({string.Join(", ", labels)})");
+            for (int i = 1; i < list.Items.Count; i++)
+            {
+                list.SelectedIndex = i;
+                var up = (ComboBox)cardWindow.FindName("Upscaler");
+                var latency = (ComboBox)cardWindow.FindName("Reflex");
+                Check(up.Items.Cast<object>().All(x => x.ToString()!.Contains("DLSS") || x.ToString()!.Contains("FSR")) &&
+                    (gpu.Platform == GpuPlatform.Amd ? !latency.IsEnabled : latency.Items.Cast<object>().All(x => x.ToString()!.StartsWith("开启"))) &&
+                    ((Button)cardWindow.FindName("PlayButton")).IsEnabled, $"{gpu.Name} {labels[i]} has no incompatible upscaler or Reflex options");
+            }
+            list.SelectedIndex = 0;
+            Check(((ComboBox)cardWindow.FindName("Upscaler")).Items.Cast<object>().Any(x => x.ToString()!.Contains("自带缩放")) &&
+                ((ComboBox)cardWindow.FindName("Reflex")).Items.Count == 4, $"{gpu.Name} turning off FG restores the full control list");
+            cardWindow.Close();
+        }
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        var win = new MainWindow(prefs, service, false, home, [Old]) { ShowActivated=false, ShowInTaskbar=false };
+        ComboBox Choice(string name) => (ComboBox)win.FindName(name);
+        Button ButtonAt(string name) => (Button)win.FindName(name);
+        void Save()
+        {
+            var button = ButtonAt("SaveButton");
+            if (!button.IsEnabled) throw new Exception("VODKA save disabled: " + ((TextBlock)win.FindName("ReleaseNote")).Text);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var until = DateTime.UtcNow.AddSeconds(12);
+            while (!button.IsEnabled && DateTime.UtcNow < until) app.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
+            string status = ((TextBlock)win.FindName("StatusText")).Text;
+            if (!status.Contains("设置已保存")) throw new Exception("VODKA save failed: " + status);
+        }
+        try
+        {
+            win.Show();
+            Check(Choice("Input").Items.Count == 3 && Choice("Input").SelectedIndex == 1 && Choice("Fps").Text == "40" &&
+                ButtonAt("TrainerInstall").IsEnabled && ButtonAt("SensorButton").IsEnabled,
+                "VODKA-only launch exposes input, trainer, sensors and native frame setting");
+            Choice("EngineBox").SelectedIndex = 0;
+            Choice("ConsoleMode").SelectedIndex = 1;
+            Choice("EngineBox").SelectedIndex = 1;
+            Choice("PresetBox").SelectedIndex = 3;
+            Choice("FrameGen").SelectedIndex = 2;
+            Check(((TextBlock)win.FindName("RenderNote")).Text.Contains("社区 DLSS-G 2×") &&
+                ((TextBlock)win.FindName("RenderNote")).Text.Contains("自动配置"), "VODKA shows automatic 2x setup before launch");
+            Choice("Input").SelectedIndex = 0;
+            Choice("MonitorMode").SelectedIndex = 1;
+            Choice("MonitorSide").SelectedIndex = 1;
+            Choice("Fps").Text = "144";
+            Choice("TextLanguage").SelectedIndex = 1;
+            Choice("EngineBox").SelectedIndex = 0;
+            Check(Choice("Input").Items.Count == 2 && Choice("Input").SelectedIndex == 1 && Choice("ConsoleMode").SelectedIndex == 1,
+                "VODKA changes never leak to the LARP controls");
+            Choice("EngineBox").SelectedIndex = 1;
+            Check(Choice("Fps").Text == "144" && Choice("Input").SelectedIndex == 0 && Choice("FrameGen").SelectedIndex == 2,
+                "returning to VODKA preserves pending edits");
+            Save();
+            var saved = Preferences.Load(home);
+            Check(saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
+                saved.VodkaInput == "mnk" && saved.VodkaPerformanceHud == "detailed" && saved.VodkaHudOnLeft == true &&
+                saved.Console == "series-x" && saved.Input == "auto", "VODKA preferences persist independently");
+            Check(GameTextLanguage.Read(shared) == "zh-hans" && !File.Exists(Path.Combine(shared, LocalFiles.Picture)),
+                "VODKA language uses the shared game profile without writing LARP graphics");
+            Check(File.ReadAllText(keys) == "# keys\nenabled = 1\nNativeAim=1 # saved\nMoveLeft = Z\n",
+                "direct mouse mode restores only disabled flags, retaining custom bindings and comments");
+            string rendered = File.ReadAllText(ini);
+            Check(rendered.Contains("first_person_fov = 90") && rendered.Contains("# personal") &&
+                VodkaProfile.Values(root)["rt_local_shadows"] == "medium", "VODKA presets write real detail fields and retain unrelated F10 settings");
+            LocalFiles.Text(ini, rendered.Replace("upscaler_mode = quality", "upscaler_mode = balanced"));
+            Choice("Fps").Text = "60";
+            Choice("Input").SelectedIndex = 2;
+            Save();
+            Check(Preferences.Load(home).VodkaInput == "pad" && VodkaProfile.Load(root, Preferences.Load(home), Old) is { Fps:"60", Quality:"balanced" },
+                "saving another setting merges a live F10 change and clears the high-rate override");
+            var prior = File.ReadAllBytes(ini);
+            var picture = VodkaProfile.Load(root, saved, Old);
+            Reject(() => VodkaProfile.Store(runtime, saved, home, picture, picture with { Quality="performance" },
+                new Dictionary<string,string>(), () => throw new IOException("locked profile")), "failed language write triggers VODKA rollback");
+            Check(prior.SequenceEqual(File.ReadAllBytes(ini)) && Preferences.Load(home).VodkaInput == "pad", "VODKA rolls back settings and preferences together");
+        }
+        finally { win.Close(); SynchronizationContext.SetSynchronizationContext(context); }
+
+        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string pinned)
+        {
+            using var client = new HttpClient(new TrainerArchive(File.ReadAllBytes(pinned)));
+            StoryTrainer.Install(shared, quiet, default, client, runtime).GetAwaiter().GetResult();
+            StoryTrainer.PrepareVodka(shared, runtime, first, launch);
+            string mods = Path.Combine(StoryTrainer.Folder(shared), "mods");
+            Check(launch.Environment["LARP_MODS_DIR"] == mods && launch.Environment[StoryTrainer.LaunchVariable] == "1" &&
+                StoryTrainer.Read(shared).Healthy && TrainerMenuKey.Effective(shared) == "Home" &&
+                !File.Exists(Path.Combine(runtime.BuildPath(first), "xinput1_4.dll")), "VODKA-only trainer uses its native mod directory with quick tools");
+            TrainerMenuKey.Set(shared, "End");
+            StoryTrainer.SetEnabled(shared, false, runtime);
+            var plain = runtime.Command(first, game, "series-s", "auto", "off", Old);
+            StoryTrainer.PrepareVodka(shared, runtime, first, plain);
+            Check(!plain.Environment.ContainsKey("LARP_MODS_DIR") && TrainerMenuKey.Effective(shared) == "End", "disabling trainer retains the shared shortcut");
+            StoryTrainer.SetEnabled(shared, true, runtime);
+            LocalFiles.Text(Path.Combine(mods,"extra.asi"), "foreign");
+            Reject(() => StoryTrainer.PrepareVodka(shared, runtime, first, plain), "unknown private plugins cannot be loaded through VODKA");
+            File.Delete(Path.Combine(mods, "extra.asi"));
+        }
+        void Upgrade(string tag)
+        {
+            fake.Tag = tag;
+            runtime.Install(runtime.Latest(default).GetAwaiter().GetResult(), shared, game, Old, quiet, default, autoClean:false).GetAwaiter().GetResult();
+        }
+        var shader = Path.Combine(runtime.CacheFor(first), "shaders", "01", new string('b',62));
+        var data = new byte[44]; "VSH2"u8.CopyTo(data); data[8] = 32; "DXBC"u8.CopyTo(data.AsSpan(12));
+        LocalFiles.AtomicWrite(shader, f => f.Write(data));
+        string custom = Path.Combine(runtime.CacheFor(first),"other.txt");
+        LocalFiles.Text(custom,"keep");
+        Upgrade("v0.7.2");
+        var second = runtime.Installed()!;
+        Check(runtime.Previous(second)?.Id == first.Id && runtime.CacheFor(second) != runtime.CacheFor(first) &&
+            runtime.ReviewCaches(default).Count == 0, "VODKA protects active and rollback cache");
+        runtime.Restore(quiet,default,true);
+        Check(runtime.Installed()!.Id == first.Id && File.Exists(shader), "verified VODKA rollback restores the previous cache");
+        runtime.Restore(quiet,default,true);
+        Upgrade("v0.7.3");
+        var candidate = runtime.ReviewCaches(default);
+        Check(candidate.Count == 1, "only recognized files in superseded VODKA caches are offered");
+        LocalFiles.AtomicWrite(shader, f => f.Write(data));
+        Check(runtime.ReviewCaches(default, candidate).Count == 0 && File.Exists(shader), "changed VODKA cache is skipped after preview");
+        Check(runtime.ReviewCaches(default, runtime.ReviewCaches(default)).Count == 1 && !File.Exists(shader) && File.ReadAllText(custom)=="keep",
+            "VODKA cleanup preserves unrelated files and shared data");
+        var current = runtime.Installed()!;
+        LocalFiles.Text(Path.Combine(runtime.BuildPath(second),"vodka.exe"),"bad backup");
+        Reject(() => runtime.Restore(quiet,default,true), "VODKA rejects a damaged fallback");
+        Check(runtime.Installed()!.Id == current.Id, "rollback failure leaves activation unchanged");
+    }
+}

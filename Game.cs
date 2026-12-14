@@ -116,44 +116,51 @@ public static class Game
 
     public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
         bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null,
-        Action<int, string>? onLog = null)
+        Action<int, string>? onLog = null, Preferences? vodka = null)
     {
         ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
-        foreach (var arg in new[] { "--run-game", root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
+        if (vodka != null) game = Path.GetFullPath(game);
+        string engineRoot = vodka?.VodkaRoot ?? root;
+        string name = vodka == null ? "LARP" : "VODKA";
+        foreach (var arg in new[] { vodka == null ? "--run-game" : "--run-vodka", root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
             hudOnLeft ? "left" : "right", "--report-start" }) start.ArgumentList.Add(arg);
+        if (vodka != null)
+            foreach (var arg in new[] { engineRoot, vodka.VodkaResolution, vodka.VodkaFrames, vodka.VodkaFps, vodka.VodkaStreamBudget })
+                start.ArgumentList.Add(arg);
         var started = DateTimeOffset.UtcNow;
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
         using var output = worker.StandardOutput;
         string? line = await output.ReadLineAsync(ct);
-        if (line == null) throw new IOException("LARP 启动进程未返回结果，请检查运行日志。");
-        var reply = JsonSerializer.Deserialize<LaunchReply>(line) ?? throw new IOException("未能读取 LARP 启动状态。");
+        if (line == null) throw new IOException($"{name} 启动进程未返回结果，请检查运行日志。");
+        var reply = JsonSerializer.Deserialize<LaunchReply>(line) ?? throw new IOException($"未能读取 {name} 启动状态。");
         if (reply.Error != null) throw new IOException(reply.Error);
         Process engine;
         try { engine = Process.GetProcessById(reply.ProcessId); }
         catch (ArgumentException)
         {
-            throw EngineCrash.Exit("LARP 在显示画面前已退出，请查看运行日志。", root, reply.ProcessId, started);
+            throw EngineCrash.Exit($"{name} 在显示画面前已退出，请查看运行日志。", engineRoot, reply.ProcessId, started, vodka != null);
         }
         using (engine)
         {
             onStarted?.Invoke();
             if (reply.LogName is { } logName && Path.GetFileName(logName) == logName &&
                 logName.EndsWith("-" + id[..8] + ".log", StringComparison.Ordinal))
-                onLog?.Invoke(engine.Id, Path.Combine(root, "logs", logName));
-            return await GameWindow.WaitForGame(engine, ct, vodka: false, crashRoot: root, started: started);
+                onLog?.Invoke(engine.Id, Path.Combine(engineRoot, "logs", logName));
+            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null, crashRoot: engineRoot, started: started);
         }
     }
 
     public static int RunWorker(string[] args)
     {
-        if (args.Length is < 6 or > 9 || !Guid.TryParseExact(args[5], "N", out _) ||
-            args.Length == 9 && args[8] != "--report-start") return 2;
+        bool isVodka = args.Length > 0 && args[0] == "--run-vodka";
+        if ((isVodka ? args.Length != 14 : args.Length is < 6 or > 9) || !Guid.TryParseExact(args[5], "N", out _) ||
+            args.Length >= 9 && args[8] != "--report-start") return 2;
         string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
         bool hudOnLeft = args.Length >= 8 && args[7] == "left";
-        bool pending = args.Length == 9;
+        bool pending = args.Length >= 9;
         void Reply(int pid, string? error, string? logName = null)
         {
             if (!pending) return;
@@ -165,27 +172,61 @@ public static class Game
         try
         {
             string root = LocalFiles.BasePath(args[1]);
-            new Installer(root).Recover();
+            var vodka = isVodka ? new VodkaRuntime(args[9], new Releases().Feed) : null;
+            string game = LocalFiles.BasePath(args[2]);
+            string engineRoot = vodka?.Root ?? root;
+            if (vodka == null) new Installer(root).Recover();
+            else
+            {
+                vodka.ValidateLocation(root, game);
+                if (!vodka.Managed || !LocalFiles.GameExists(game)) throw new IOException("请检查 VODKA 和游戏本体目录。");
+            }
+            string? engineVersion;
+            GpuPlatform? platform;
             Process engine;
             StreamWriter writer;
             string log;
+            string? menuWarning = null;
             using (var guard = LocalFiles.Lock(root))
             {
+                using var runtimeLock = vodka?.Lock();
                 LocalFiles.RequireStopped(root);
                 var cards = GraphicsAdapters.Detect();
-                var platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
-                var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
-                var start = Engine(root, LocalFiles.BasePath(args[2]), args[3], args[4], gpu, monitorMode);
-                if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
-                CommunityDlssg.PrepareForLaunch(root, start);
-                StoryTrainer.PrepareForLaunch(root, start);
-                start.Environment.Remove(TrainerSpawns.Variable);
-                foreach (var folder in new[] { "logs", "data", "cache" })
+                ProcessStartInfo start;
+                if (vodka != null)
                 {
-                    string path = Path.Combine(root, folder);
+                    vodka.RequireStopped();
+                    var card = VodkaRuntime.Card(cards);
+                    if (VodkaRuntime.Unsupported(card) is {} issue) throw new IOException(issue);
+                    var build = vodka.Installed() ?? throw new IOException("请先部署 VODKA。");
+                    if (!vodka.Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
+                    SharedSaves.ConnectLocked(root, vodka, default);
+                    start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13]);
+                    start.RedirectStandardOutput = start.RedirectStandardError = true;
+                    LocalFiles.NoLinks(vodka.CacheFor(build));
+                    Directory.CreateDirectory(vodka.CacheFor(build));
+                    StoryTrainer.PrepareVodka(root, vodka, build, start);
+                    menuWarning = VodkaRuntime.PrepareCommunityFrames(start);
+                    engineVersion = "VODKA " + build.Tag;
+                    platform = card!.Platform;
+                }
+                else
+                {
+                    platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
+                    var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
+                    start = Engine(root, game, args[3], args[4], gpu, monitorMode);
+                    if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
+                    CommunityDlssg.PrepareForLaunch(root, start);
+                    StoryTrainer.PrepareForLaunch(root, start);
+                    engineVersion = LocalFiles.VersionAt(root);
+                }
+                start.Environment.Remove(TrainerSpawns.Variable);
+                foreach (var folder in isVodka ? new[] { "logs", "data" } : new[] { "logs", "data", "cache" })
+                {
+                    string path = Path.Combine(engineRoot, folder);
                     LocalFiles.NoLinks(path); Directory.CreateDirectory(path);
                 }
-                log = Path.Combine(root, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
+                log = Path.Combine(engineRoot, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
                 writer = new StreamWriter(new FileStream(log, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
                 if (start.Environment.TryGetValue(StoryTrainer.LaunchVariable, out var trainerOn) && trainerOn == "1")
                 {
@@ -193,16 +234,26 @@ public static class Game
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     { writer.WriteLine("快捷领取武器未连接，可使用修改器主菜单。" + ex.Message); }
                 }
-                try { engine = Process.Start(start) ?? throw new IOException("无法启动 larp.exe。"); }
+                try { engine = Process.Start(start) ?? throw new IOException("无法启动 " + Path.GetFileName(start.FileName)); }
                 catch { writer.Dispose(); throw; }
             }
             using (writer)
             using (engine)
             {
-                writer.WriteLine($"{DateTime.Now:O}  {LocalFiles.VersionAt(root)}  {args[3]}  {args[4]}  PID {engine.Id}");
-                writer.WriteLine($"基础帧率目标 {engine.StartInfo.Environment["LARP_FRAME_RATE"]} FPS · {engine.StartInfo.FileName}");
+                writer.WriteLine($"{DateTime.Now:O}  {engineVersion}  {args[3]}  {args[4]}  PID {engine.Id}");
+                string target = engine.StartInfo.Environment.TryGetValue("LARP_FRAME_RATE", out var fps) ? fps + " FPS" : "游戏设置";
+                writer.WriteLine($"基础帧率目标 {target} · {engine.StartInfo.FileName}");
+                if (vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
+                    writer.WriteLine("已通过 VODKA 原生插件目录启用故事模式修改器。");
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
-                if (community)
+                bool vodkaCommunity = vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
+                if (vodkaCommunity)
+                {
+                    var env = engine.StartInfo.Environment;
+                    writer.WriteLine($"VODKA 已请求社区 DLSS-G {env["LARP_FRAME_GENERATION"]}，超分 {env["LARP_UPSCALER"]}，Reflex {env["LARP_REFLEX"]}。菜单及加载画面可能暂停插帧。");
+                    if (menuWarning != null) writer.WriteLine(menuWarning);
+                }
+                else if (community)
                     writer.WriteLine($"已选择社区 DLSS-G {CommunityDlssg.Version} · NVIDIA Streamline 2.14.16");
                 else if (engine.StartInfo.Environment.TryGetValue("LARP_FG_BACKEND", out var backend) && backend == "ngx")
                     writer.WriteLine("本机使用 NVIDIA 官方 NGX 帧生成后端，插帧开关由画面设置决定。");
@@ -214,7 +265,8 @@ public static class Game
                 {
                     while (await stream.ReadLineAsync().ConfigureAwait(false) is string line)
                     {
-                        string? notice = community ? CommunityDlssg.RuntimeNotice(line) : null;
+                        string? notice = vodkaCommunity ? VodkaRuntime.FrameNotice(line) :
+                            community ? CommunityDlssg.RuntimeNotice(line) : null;
                         lock (gate)
                         {
                             writer.WriteLine(line);
@@ -230,7 +282,7 @@ public static class Game
                 var finished = Task.WhenAll(output, errors, exited, spawned);
                 if (PerformanceMode.ShowsHardware(monitorMode))
                 {
-                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, GraphicsAdapters.Installed(root), hudOnLeft); }
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft); }
                     catch (Exception ex) { WriteLine("无法启动硬件监控。"+ex.Message); }
                 }
                 finished.GetAwaiter().GetResult();

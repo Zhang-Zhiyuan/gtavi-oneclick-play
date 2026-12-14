@@ -9,7 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using LarpManager;
 
-internal static class VodkaChecks
+internal static partial class VodkaChecks
 {
     static readonly GraphicsCard Old = new("NVIDIA GeForce RTX 2080 Ti", GpuPlatform.Nvidia);
     static readonly GraphicsCard Ada = new("NVIDIA GeForce RTX 4080", GpuPlatform.Nvidia);
@@ -74,6 +74,99 @@ internal static class VodkaChecks
         try{action();}catch(Exception e) when(e is IOException or InvalidDataException or OperationCanceledException){Check(true,name);return;}
         throw new Exception("Unexpected success: "+name);
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern uint GetPrivateProfileInt(string section, string key, int fallback, string path);
+
+    static void CommunityMenu(string home, VodkaRuntime runtime, VodkaBuild build, string game)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(home, "MFG test")).FullName;
+        string file = Path.Combine(folder, "RTX40MFG-UI.ini");
+        string privateProfile = Path.Combine(folder, ".oneclick-mfg.json");
+        string standalone = Path.Combine(folder, "RTXMFG-Universal.json");
+        const string manual = """{"followGame":false,"mode":"fixed","multiplier":4}""";
+        LocalFiles.Text(standalone, manual);
+        ProcessStartInfo Start(string mode, GraphicsCard card)
+        {
+            var start = runtime.Command(build, game, "series-s", "auto", mode, card);
+            start.WorkingDirectory = folder;
+            return start;
+        }
+        uint Read(string key) => GetPrivateProfileInt("Overlay", key, -1, file);
+        foreach (var (mode, card) in new[] { ("off", Old), ("fsr2", Old), ("community2", Ada), ("community4", Blackwell) })
+            Check(VodkaRuntime.PrepareCommunityFrames(Start(mode, card)) == null && !File.Exists(file) && !File.Exists(privateProfile),
+                $"{card.Name} {mode} non-community launch never creates MFG preferences");
+        var first = Start("community2", Old);
+        first.Environment["RTX_MFG_CONFIG_PATH"] = standalone;
+        first.Environment["RTX_MFG_ACTIVE_MULTIPLIER"] = "4";
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 45,
+            "clean launch sets the two values read by MFG through Windows profile APIs");
+        Check(first.Environment["RTX_MFG_CONFIG_PATH"] == privateProfile && !first.Environment.ContainsKey("RTX_MFG_ACTIVE_MULTIPLIER") &&
+            File.ReadAllText(standalone) == manual && File.ReadAllText(privateProfile).Contains("\"multiplier\":2"),
+            "the launcher's 2x choice takes precedence without editing standalone 4x preferences");
+        var before = File.GetLastWriteTimeUtc(file);
+        LocalFiles.Text(privateProfile, manual);
+        foreach (var mode in new[] { "community2", "community3", "community4" })
+        {
+            var start = Start(mode, new("NVIDIA GeForce RTX 3070", GpuPlatform.Nvidia));
+            var env = start.Environment;
+            var warning = VodkaRuntime.PrepareCommunityFrames(start);
+            var config = LocalFiles.Read<JsonElement>(privateProfile);
+            Check(env["LARP_FRAME_GENERATION"] == mode[^1]+"x" && env["LARP_FRAME_GENERATOR"] == "dlss" &&
+                env["LARP_UPSCALER"] == "dlss" && env["LARP_REFLEX"] == "on" &&
+                warning == null && File.GetLastWriteTimeUtc(file) == before && config.GetProperty("followGame").GetBoolean() &&
+                config.GetProperty("mode").GetString() == "follow" && config.GetProperty("multiplier").GetInt32() == mode[^1]-'0',
+                $"{mode} follows launcher multiplier without rewriting prepared preferences");
+        }
+        var repeated = File.GetLastWriteTimeUtc(privateProfile);
+        Check(VodkaRuntime.PrepareCommunityFrames(Start("community4", Old)) == null &&
+            File.GetLastWriteTimeUtc(privateProfile) == repeated, "unchanged MFG profile is reused");
+        const string original = "[Other]\r\nFirstLaunchMenuShown=0\r\n[overlay]\r\nFirstLaunchMenuShown=0\r\nToggleKey=8\r\nLayoutScale=1.333333\r\n[Keybinds]\r\n; keep this\r\n";
+        LocalFiles.Text(file, original);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 45 &&
+            File.ReadAllText(file) == original.Replace("0\r\nToggleKey=8","1\r\nToggleKey=45"),
+            "existing first-run flag and Backspace are fixed without touching layout or other sections");
+        File.WriteAllText(file, "[Overlay]\r\nToggleKey = 119\r\n[Custom]\r\nNote=保留\r\n", System.Text.Encoding.Unicode);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 119 &&
+            File.ReadAllText(file).Contains("Note=保留"), "explicit hotkey and Unicode settings survive");
+        const string bom = "[Overlay]\r\nFirstLaunchMenuShown=1\r\nToggleKey=118\r\n; 已设置\r\n";
+        File.WriteAllText(file, bom, System.Text.Encoding.UTF8);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 118 &&
+            File.ReadAllText(file) == bom, "Win32 can read an existing first section originally hidden by a UTF-8 BOM");
+        const string duplicateKeys = "[Overlay]\r\nFirstLaunchMenuShown=0\r\nToggleKey=8 ; original\r\nFirstLaunchMenuShown=1\r\nToggleKey=119\r\n";
+        LocalFiles.Text(file, duplicateKeys);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 45 &&
+            File.ReadAllText(file) == duplicateKeys.Replace("=0\r\nToggleKey=8", "=1\r\nToggleKey=45"),
+            "duplicate MFG keys update only the first occurrence read by Windows");
+        const string second = "[Overlay]\r\nFirstLaunchMenuShown=1\r\nToggleKey=8\r\n";
+        const string effective = "[ overlay ] ; active\r\nToggleKey=119\r\n; custom\r\n";
+        LocalFiles.Text(file, effective + second);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 119 &&
+            File.ReadAllText(file).StartsWith(effective) && File.ReadAllText(file).EndsWith(second),
+            "missing keys are added to the first Overlay section without changing the active custom hotkey");
+        const string configured = "[Overlay]\r\nFirstLaunchMenuShown=1\r\nToggleKey=119\r\n[Overlay]\r\nFirstLaunchMenuShown=0\r\nToggleKey=8";
+        LocalFiles.Text(file, configured);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 119 &&
+            File.ReadAllText(file) == configured, "an inactive duplicate section causes no preference rewrites");
+        File.WriteAllBytes(file, [0xfe, 0x80, 0xff]);
+        Check(VodkaRuntime.PrepareCommunityFrames(first) != null && File.ReadAllBytes(file).SequenceEqual(new byte[]{0xfe,0x80,0xff}),
+            "unreadable MFG preferences are left intact with a non-fatal notice");
+        var redirected = Path.Combine(home, "MFG redirected");
+        SaveJunction.Create(redirected, folder);
+        try
+        {
+            var linked = Start("community3", Old);
+            linked.WorkingDirectory = redirected;
+            Reject(() => VodkaRuntime.PrepareCommunityFrames(linked), "a redirected MFG profile directory is never written");
+        }
+        finally { Directory.Delete(redirected, false); }
+        Check(VodkaRuntime.FrameNotice("DLSS frame generation: on, 1 generated to each frame of the title (2x)") == null &&
+            VodkaRuntime.FrameNotice("DLSS frame generation: running status=0x0 presented_each=1") == null &&
+            VodkaRuntime.FrameNotice("DLSS frame generation: running status=0x2 presented_each=2") == null &&
+            VodkaRuntime.FrameNotice("DLSS frame generation: running status=0x0 presented_each=2")?.Contains("2×") == true &&
+            VodkaRuntime.FrameNotice("MFG Unlocker: could not load the DLL")?.Contains("未能加载") == true,
+            "only healthy runtime readings confirm a multiplier, never a request or menu frame");
+    }
     public static void Run(string home)
     {
         var source=new Source();
@@ -84,7 +177,7 @@ internal static class VodkaChecks
         var runtime=new VodkaRuntime(root,service.Feed);
         var quiet=new Quiet();
         Check(!VodkaRuntime.ValidTag("../v1.2.3") && !VodkaRuntime.ValidTag("v1.2.3-beta") && VodkaRuntime.ValidTag(source.Tag),"stable release tag boundary");
-        Check(VodkaRuntime.Card([Radeon])==null && VodkaRuntime.Card([new("GeForce GTX 1080",GpuPlatform.Nvidia)])==null,"AMD and GTX compatibility gate");
+        Check(VodkaRuntime.Card([Radeon])==Radeon && VodkaRuntime.Card([new("AMD Radeon RX 5700 XT", GpuPlatform.Amd), new("GeForce GTX 1080",GpuPlatform.Nvidia)])==null,"only recognized RDNA 2+ or RTX hardware passes the compatibility gate");
         Check(VodkaRuntime.Card([Old,Blackwell,Ada])==Ada,"mixed RTX machines restrict generation to native");
         Reject(()=>new VodkaRuntime(game,service.Feed).ValidateLocation(larp,game),"game directory protected");
         Reject(()=>new VodkaRuntime(Path.Combine(larp,"data"),service.Feed).ValidateLocation(larp,game),"LARP child excluded");
@@ -101,7 +194,7 @@ internal static class VodkaChecks
         {
             int initialRequests=source.Requests;
             var future=offer with {Tag="v9.0.0"};
-            Check(pin.Tag=="v0.7.0" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
+            Check(pin.Tag=="v0.7.1" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
                 VodkaRuntime.PreferredOffer(null)==pin && VodkaRuntime.PreferredOffer(offer)==pin,
                 "offline and stale feeds prefer the bundled stable VODKA");
             Check(VodkaRuntime.PreferredOffer(future)==future &&
@@ -202,6 +295,7 @@ internal static class VodkaChecks
             Check(newest.Environment["LARP_FRAME_GENERATION"]=="4x" && newest.Environment["LARP_ULTRAWIDE"]=="1" &&
                 !newest.Environment.ContainsKey("LARP_MFG_UNLOCKER"),"50 series native 4x and ultrawide");
             var older=runtime.Command(first,game,"series-s","auto","community2",Old);
+            CommunityMenu(home, runtime, first, game);
             Check(older.Environment["LARP_MFG_UNLOCKER"]==Path.Combine(runtime.BuildPath(first),"mfg","MFGUnlocker.dll") &&
                 older.Environment["LARP_DATA_DIR"]==runtime.Data && older.Environment["LARP_CACHE_DIR"]==runtime.Cache &&
                 older.Environment["LARP_MNK_BINDINGS"]==Path.Combine(runtime.Data,"bindings.ini"),"legacy provider, saves, cache and bindings isolated");
@@ -225,9 +319,14 @@ internal static class VodkaChecks
         var combo=(ComboBox)window.FindName("EngineBox"); var tabs=(TabControl)window.FindName("Tabs");
         combo.SelectedIndex=1;
         var saved=LocalFiles.Read<Preferences>(prefsFile);
-        Check(saved.Engine=="vodka" && saved.Console=="series-x" && saved.Input=="auto" && tabs.SelectedItem==window.FindName("VodkaTab") &&
+        Check(saved.Engine=="vodka" && saved.Console=="series-x" && saved.Input=="auto" && tabs.SelectedItem==window.FindName("GraphicsTab") &&
             ((TabItem)window.FindName("SavesTab")).Visibility==Visibility.Visible &&
             ((Button)window.FindName("PlayButton")).IsEnabled,"engine switch persists without touching LARP settings and selects playable runtime");
+        Check(new[] { "LaunchTab", "GraphicsTab", "SavesTab", "InstallationTab" }.All(name =>
+            ((TabItem)window.FindName(name)).Visibility == Visibility.Visible) &&
+            ((FrameworkElement)window.FindName("VodkaPanel")).Visibility == Visibility.Visible &&
+            ((FrameworkElement)window.FindName("LarpPanel")).Visibility == Visibility.Collapsed,
+            "VODKA shows all four tabs with the right maintenance tools");
         if (Releases.BundledVodka is {} bundled)
         {
             var action=(Button)window.FindName("InstallButton");
@@ -280,7 +379,7 @@ internal static class VodkaChecks
         mixed.Close();
         prefs.Engine="vodka"; prefs.VodkaFrames="community2";
         var changed=new MainWindow(prefs,service,false,home,[Old]);
-        var modes=(ComboBox)changed.FindName("VodkaFrameBox");
+        var modes=(ComboBox)changed.FindName("FrameGen");
         var play=(Button)changed.FindName("PlayButton");
         var reason=(TextBlock)changed.FindName("ReleaseNote");
         Check(!play.IsEnabled && ((Button)changed.FindName("InstallButton")).IsEnabled && reason.Text.Contains("社区插帧组件"),
@@ -329,10 +428,19 @@ internal static class VodkaChecks
             try { GameWindow.WaitForGame(exited).GetAwaiter().GetResult(); throw new Exception("early exit accepted"); }
             catch(IOException ex) { Check(ex.Message.Contains("7"),"early exit reports the actual process exit code"); }
         }
-        prefs.Engine="vodka";var amdWindow=new MainWindow(prefs,service,false,home,[Radeon]);
+        prefs.Engine="vodka";var amdWindow=new MainWindow(prefs,service,false,home,[new("Radeon RX 5700 XT",GpuPlatform.Amd)]);
         Check(!((Button)amdWindow.FindName("PlayButton")).IsEnabled && !((Button)amdWindow.FindName("InstallButton")).IsEnabled &&
             ((TextBlock)amdWindow.FindName("ReleaseNote")).Text.Contains("RTX"),"unsupported hardware explains available engine and blocks launch");
-        amdWindow.Close(); app.Shutdown();
+        amdWindow.Close();
+        var parityRoot = Path.Combine(home, "parity");
+        try { Parity(parityRoot, game, app); }
+        finally
+        {
+            var link = NativeSaves.Profile(Path.Combine(parityRoot, "Vodka"));
+            if (new DirectoryInfo(link).LinkTarget == NativeSaves.Profile(Path.Combine(parityRoot, "Larp")))
+                Directory.Delete(link, false);
+            app.Shutdown();
+        }
         LocalFiles.Text(Path.Combine(root,"active.json"),"{}");
         Check(runtime.ReadInstalled(out bool damaged)==null && damaged,"unreadable activation receipt allows repair");
         runtime.Install(updated,larp,game,Ada,quiet,default).GetAwaiter().GetResult();

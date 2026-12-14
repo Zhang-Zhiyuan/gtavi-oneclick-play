@@ -6,9 +6,13 @@ using System.Text.RegularExpressions;
 
 namespace LarpManager;
 
-internal sealed record VodkaBuild(string Tag, string Id, string ArchiveHash, bool LegacyFrames);
+internal sealed record VodkaBuild(string Tag, string Id, string ArchiveHash, bool LegacyFrames)
+{
+    public string? CacheId { get; init; }
+    public VodkaBuild? Rollback { get; init; }
+}
 
-internal sealed class VodkaRuntime
+internal sealed partial class VodkaRuntime
 {
     internal const string Repository = "https://github.com/skuza-oss/vodka";
     internal const string AssetName = "vodka-win64.zip";
@@ -35,8 +39,10 @@ internal sealed class VodkaRuntime
         this.feed = feed;
     }
 
-    internal static readonly string[] Resolutions = ["3840x2400","3840x2160","2560x1600","2560x1440",
+    internal static readonly string[] Resolutions = ["3840x2400","3840x2160","3440x1440","2560x1600","2560x1440",
         "1920x1200","1920x1080","1680x1050","1664x936","1280x800","1280x720"];
+    // VODKA accepts at most three generated frames per rendered frame.
+    internal static readonly string[] DlssModes = ["2x", "3x", "4x"];
     internal static bool ValidTag(string? tag) => tag != null && Regex.IsMatch(tag, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
     internal Task<GitHubAsset> Latest(CancellationToken ct) => feed.Find(GitHubReleases.Vodka, false, ValidTag,
         (tag, name) => ValidTag(tag) && name == AssetName, ct);
@@ -56,21 +62,33 @@ internal sealed class VodkaRuntime
     internal static GraphicsCard? Card(IReadOnlyList<GraphicsCard> cards) => cards
         .Where(c => c.Platform == GpuPlatform.Nvidia && Regex.IsMatch(c.Name, @"\bGeForce\s+RTX", RegexOptions.IgnoreCase))
         // A mixed RTX system must never enable a community provider on a 40/50 series card.
-        .OrderBy(c => Hardware.NativeDlssLimit(c.Name) switch { 2 => 0, > 2 => 1, _ => 2 }).FirstOrDefault();
+        .OrderBy(c => Hardware.NativeDlssLimit(c.Name) switch { 2 => 0, > 2 => 1, _ => 2 }).FirstOrDefault()
+        ?? cards.FirstOrDefault(IsRadeon);
+
+    // Only offer VODKA's experimental Radeon route for identifiable RDNA 2+
+    // families. A generic "AMD Radeon Graphics" string is not enough.
+    internal static bool IsRadeon(GraphicsCard card) => card.Platform == GpuPlatform.Amd &&
+        Regex.IsMatch(card.Name, @"\bRadeon\s+(?:(?:RX\s*|Pro\s+W)[679]\d{3}|(?:6[68]0|7[468]0|8[189]0)M)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal static string? Unsupported(GraphicsCard? card) =>
-        card == null ? "本启动器的 VODKA 模式适用于 GeForce RTX。Radeon 可选择 LarpCity 的 AMD 版。" :
+        card == null || (card.Platform == GpuPlatform.Amd ? !IsRadeon(card) : !Hardware.SupportsDlss(card.Name))
+            ? "VODKA 需要 GeForce RTX 或可识别的 RDNA 2 及更新 Radeon（实验性）。也可选择 LarpCity。" :
         !Environment.Is64BitProcess || !Avx2.IsSupported || !Bmi1.IsSupported || !Bmi2.IsSupported || !Fma.IsSupported || !Lzcnt.IsSupported
             ? "VODKA 需要 Windows x64 和支持 x86-64-v3 的处理器。" : null;
 
+    internal static bool SupportsTrainer(VodkaBuild build) =>
+        ValidTag(build.Tag) && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") >= 0;
+
     internal static string FrameMode(string? mode, GraphicsCard card)
     {
-        if (mode is not ("native2" or "native3" or "native4" or "community2" or "community3" or "community4" or "fsr2")) return "off";
+        if (card.Platform == GpuPlatform.Amd) return mode == "fsr2" ? mode : "off";
+        if (mode is null || (mode != "fsr2" && !DlssModes.Any(m => mode == "native" + m[0] || mode == "community" + m[0]))) return "off";
         int native = Hardware.NativeDlssLimit(card.Name);
         if (native > 0 && (mode.StartsWith("native") || mode.StartsWith("community") || mode == "fsr2"))
             return "native" + Math.Clamp(mode[^1] - '0', 2, Math.Min(native, 4));
         if (mode == "fsr2") return mode;
-        if (mode is "community2" or "community3" or "community4" && Hardware.SupportsCommunityDlssFg(card.Name)) return mode;
+        if (mode.StartsWith("community", StringComparison.Ordinal) && Hardware.SupportsCommunityDlssFg(card.Name)) return mode;
         return "off";
     }
     internal static string? FrameIssue(VodkaBuild build, string mode) =>
@@ -104,6 +122,7 @@ internal sealed class VodkaRuntime
         if (!Managed) throw new IOException("无法识别 VODKA 安装目录。");
         var build = LocalFiles.Read<VodkaBuild>(ActivePath);
         LocalFiles.NoLinks(BuildPath(build));
+        LocalFiles.NoLinks(CacheFor(build));
         return build;
     }
     internal VodkaBuild? ReadInstalled(out bool damaged)
@@ -125,7 +144,8 @@ internal sealed class VodkaRuntime
     static readonly string[] RuntimeLicenses = ["sdl3-license.txt", @"D3D12\LICENSE.txt", @"D3D12\LICENSE-CODE.txt",
         @"dlss\LICENSE.txt", @"fsr\LICENSE.md", @"streamline\license.txt", @"streamline\3rd-party-licenses.md",
         @"streamline\nvngx_dlss.license.txt", @"streamline\reflex.license.txt"];
-    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", "RTX40MFG-UI.ini", "RTX40MFG-UI-layout.ini"];
+    const string MfgMenu = "RTX40MFG-UI.ini";
+    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", MfgMenu, "RTX40MFG-UI-layout.ini"];
     static bool HasBytes(string path)
     {
         LocalFiles.NoLinks(path);
@@ -238,12 +258,15 @@ internal sealed class VodkaRuntime
     }
 
     internal async Task<GitHubAsset?> Install(GitHubAsset? offer, string larp, string game, GraphicsCard card,
-        IProgress<WorkProgress> progress, CancellationToken ct)
+        IProgress<WorkProgress> progress, CancellationToken ct, string? localArchive = null, bool autoClean = true)
     {
         if (Unsupported(card) is {} error) throw new IOException(error);
         ct.ThrowIfCancellationRequested();
         if (offer != null && (offer.Preview || offer.Name != AssetName || !ValidTag(offer.Tag) || !GitHubReleases.ValidHash(offer.Sha256)))
             throw new InvalidDataException("无效的 VODKA 正式版。");
+        if (localArchive != null && (offer == null || new FileInfo(localArchive).Length != offer.Bytes ||
+            !string.Equals(LocalFiles.Hash(localArchive), offer.Sha256, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("本地 ZIP 与所选 VODKA 官方版本的大小或 SHA-256 不一致。");
         ValidateLocation(larp, game);
         Directory.CreateDirectory(Root);
         if (!File.Exists(OwnerPath)) LocalFiles.Text(OwnerPath, Owner);
@@ -271,7 +294,13 @@ internal sealed class VodkaRuntime
         if (old != null && ReleaseInfo.CompareVersions(old.Tag, offer.Tag) > 0) throw new IOException("已安装更新的 VODKA。");
         if (old != null && DifferentArchive(old, offer))
             throw new IOException("VODKA 同版本安装包的校验值发生变化，已保留本机版本。");
-        var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, legacy);
+        bool upgrading = old != null && old.Tag != offer.Tag;
+        var previous = old == null ? null : Previous(old);
+        var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, legacy)
+        {
+            CacheId = upgrading ? Guid.NewGuid().ToString("N") : old?.CacheId,
+            Rollback = upgrading ? old! with { Rollback = null } : previous
+        };
         string stage = BuildPath(build);
         string archive = stage + ".zip";
         LocalFiles.NoLinks(stage);
@@ -279,7 +308,14 @@ internal sealed class VodkaRuntime
         bool activated = false;
         try
         {
-            if (await Releases.CopyBundledVodka(offer, archive, ct).ConfigureAwait(false))
+            if (localArchive != null)
+            {
+                File.Copy(localArchive, archive);
+                if (!string.Equals(LocalFiles.Hash(archive), offer.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("复制过程中本地 VODKA 安装包发生了变化。");
+                progress.Report(new($"已校验本地 VODKA {offer.Tag}。"));
+            }
+            else if (await Releases.CopyBundledVodka(offer, archive, ct).ConfigureAwait(false))
                 progress.Report(new($"已校验内置 VODKA {offer.Tag}。"));
             else
                 await feed.Download(GitHubReleases.Vodka, offer, archive, progress, ct).ConfigureAwait(false);
@@ -305,9 +341,13 @@ internal sealed class VodkaRuntime
                 }
             }
             ct.ThrowIfCancellationRequested();
+            if (upgrading) MarkCache(old!);
+            MarkCache(build);
             LocalFiles.Save(ActivePath, build);
             activated = true;
-            if (old != null) Retire(BuildPath(old));
+            var retired = upgrading ? previous : old;
+            if (retired != null && retired.Id != build.Id && retired.Id != build.Rollback?.Id) Retire(BuildPath(retired));
+            if (autoClean) CleanAfterActivation(progress, ct);
         }
         finally
         {
@@ -322,8 +362,14 @@ internal sealed class VodkaRuntime
         string script = Path.Combine("scripts", "get-runtimes.ps1");
         LocalFiles.NoLinks(inventory);
         LocalFiles.NoLinks(Path.Combine(old, script));
-        if (!File.Exists(inventory) || !File.Exists(Path.Combine(old, script)) ||
-            LocalFiles.Hash(Path.Combine(old, script)) != LocalFiles.Hash(Path.Combine(stage, script))) return;
+        if (!File.Exists(inventory) || !File.Exists(Path.Combine(old, script))) return;
+        var previousVerifier = LocalFiles.Hash(Path.Combine(old, script));
+        var nextVerifier = LocalFiles.Hash(Path.Combine(stage, script));
+        // 0.7.1 changed PowerShell argument handling but kept the same vendor file pins.
+        // The new upstream verifier still rechecks every staged dependency before activation.
+        if (previousVerifier != nextVerifier &&
+            !(previousVerifier == "8e44dc51ab7df96418235f0c9cdd56697036c687e870ad997c33f4997136d9cb" &&
+              nextVerifier == "e66ce7a7b1cb8355d909d739f9b1f049ca7a0e3a6c9eafd31247703c2af6647b")) return;
         Dictionary<string,string> files;
         try { files = LocalFiles.Read<Dictionary<string,string>>(inventory); }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException) { return; }
@@ -361,7 +407,83 @@ internal sealed class VodkaRuntime
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
     }
 
-    internal ProcessStartInfo Command(VodkaBuild build, string game, string console, string resolution, string frames, GraphicsCard card)
+    // Run under the installation lock. A saved fixed/dynamic plug-in preset
+    // wins even over its environment multiplier. Route this child to a private
+    // follow-game profile so VODKA can still step down on unsupported hardware.
+    internal static string? PrepareCommunityFrames(ProcessStartInfo start)
+    {
+        var env = start.Environment;
+        if (!env.ContainsKey("LARP_MFG_UNLOCKER")) return null;
+        int multiplier = env["LARP_FRAME_GENERATION"] switch
+        {
+            "2x" => 2, "3x" => 3, "4x" => 4,
+            _ => throw new InvalidDataException("VODKA 社区插帧倍率无效。")
+        };
+        string profile = Path.Combine(start.WorkingDirectory, ".oneclick-mfg.json");
+        LocalFiles.NoLinks(profile);
+        var config = System.Text.Json.JsonSerializer.Serialize(new { followGame = true, mode = "follow", multiplier });
+        if (!File.Exists(profile) || new FileInfo(profile).Length != config.Length || File.ReadAllText(profile) != config)
+            LocalFiles.Text(profile, config);
+        env["RTX_MFG_CONFIG_PATH"] = profile;
+        env.Remove("RTX_MFG_ACTIVE_MULTIPLIER");
+
+        // Like VODKA's launcher, mark the first-run panel seen before the
+        // first foreground present. The UI reads a separate INI beside vodka.exe.
+        string file = Path.Combine(start.WorkingDirectory, MfgMenu);
+        LocalFiles.NoLinks(file);
+        try
+        {
+            string prior = "";
+            Encoding encoding = new UTF8Encoding(false, true);
+            if (File.Exists(file))
+            {
+                using var reader = new StreamReader(file, encoding);
+                prior = reader.ReadToEnd();
+                encoding = reader.CurrentEncoding;
+                if (prior.Contains('\0') || prior.Contains('\uFFFD')) throw new InvalidDataException("文件编码无法识别。");
+            }
+            // Win32's profile reader treats a UTF-8 BOM as part of the first
+            // heading. Transcode marked Unicode files to its UTF-16LE format.
+            bool transcode = encoding.GetPreamble().Length != 0 && encoding.CodePage != Encoding.Unicode.CodePage;
+            if (transcode) encoding = Encoding.Unicode;
+            // VK_BACK also means Back in both the game and Kerosene.
+            // Use VK_INSERT only for the default or an unset binding.
+            string updated = IniFile.UpdateWindowsProfile(prior, "Overlay", new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["FirstLaunchMenuShown"] = "1", ["ToggleKey"] = "45"
+            }, (key, value) => key.Equals("FirstLaunchMenuShown", StringComparison.OrdinalIgnoreCase)
+                ? value == "1"
+                : value.Length != 0 && !Regex.IsMatch(value, @"^(?:0[xX])?0*[08]$"));
+            if (updated == prior && !transcode) return null;
+            LocalFiles.AtomicWrite(file, output =>
+            {
+                output.Write(encoding.GetPreamble());
+                output.Write(encoding.GetBytes(updated));
+            });
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return "未能保存 MFG 菜单偏好，保留原文件。首次启动时可能显示设置面板。" + ex.Message;
+        }
+    }
+
+    internal static string? FrameNotice(string line)
+    {
+        if (line.Contains("MFG Unlocker: could not load") || line.Contains("MFG Unlocker: could not resolve") ||
+            line.Contains("Streamline: not set up"))
+            return "VODKA 未能加载社区插帧所需的组件，详细原因见上一行。";
+        // 'on' means requested. Menus and loading screens may have no motion
+        // vectors. Only report a multiplier after Streamline observes it.
+        if (!line.Contains("DLSS frame generation: running", StringComparison.Ordinal)) return null;
+        string plain = Regex.Replace(line, @"\x1B\[[0-9;]*m", "");
+        if (!Regex.IsMatch(plain, @"\bstatus=0x0\b")) return null;
+        var match = Regex.Match(plain, @"\bpresented_each=([2-4])\b");
+        return match.Success ? $"VODKA 的 Streamline 已报告 {match.Groups[1].Value}× 插帧。" : null;
+    }
+
+    internal ProcessStartInfo Command(VodkaBuild build, string game, string console, string resolution, string frames, GraphicsCard card,
+        string input = "auto", string monitor = "off", string fps = "default", string budget = "default")
     {
         // Resolve a relative game-dir.txt in the same directory as the launcher's
         // existence check. The child runs in its own versioned build directory.
@@ -370,14 +492,33 @@ internal sealed class VodkaRuntime
         var start = new ProcessStartInfo(Path.Combine(path, "vodka.exe")) { WorkingDirectory = path, UseShellExecute = false, CreateNoWindow = true };
         var env = start.Environment;
         foreach (string key in env.Keys.Where(k => k.StartsWith("LARP_", StringComparison.OrdinalIgnoreCase)).ToArray()) env.Remove(key);
+        if (input is not ("mnk" or "auto" or "pad") || !Picture.ValidStreamBudget(budget) ||
+            (fps != "default" && fps != "20" && !FrameRates.Valid(fps)))
+            throw new InvalidDataException("VODKA 启动选项无效。");
+        env["LARP_LOG"] = "warn,vodka::mods=info,larp_hle::modules::gameinput::mnk=info,larp_gpu::pipeline::make=info,larp_gpu::host=info,larp_gpu::slfg=info,larp_gpu::dlss=info";
+        env["LARP_MNK"] = input == "pad" ? "0" : "1";
+        env["LARP_PROMPTS"] = input == "mnk" ? "keys" : "auto";
+        env["LARP_PERF_OVERLAY"] = PerformanceMode.NativePanel(monitor);
+        if (fps != "default") env["LARP_FRAME_RATE"] = fps;
         env["LARP_GAME_DIR"] = game;
         env["LARP_DATA_DIR"] = Data;
-        env["LARP_CACHE_DIR"] = Cache;
+        env["LARP_CACHE_DIR"] = CacheFor(build);
         env["LARP_MNK_BINDINGS"] = Path.Combine(Data, "bindings.ini");
         env["LARP_SHADER_REPLACE"] = Path.Combine(path, "shader-replace");
-        env["LARP_DLSS_PATH"] = Path.Combine(path, "dlss");
         env["LARP_FSR_PATH"] = Path.Combine(path, "fsr");
-        env["LARP_STREAMLINE_DIR"] = Path.Combine(path, "streamline");
+        if (card.Platform == GpuPlatform.Nvidia)
+        {
+            env["LARP_DLSS_PATH"] = Path.Combine(path, "dlss");
+            env["LARP_STREAMLINE_DIR"] = Path.Combine(path, "streamline");
+        }
+        else
+        {
+            if (!IsRadeon(card) || ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") < 0)
+                throw new IOException("Radeon 的实验性支持需要 VODKA v0.7.1 或更新版本。");
+            env["LARP_FRAME_GENERATOR"] = "fsr";
+            env["LARP_REFLEX"] = "off";
+            env["LARP_UPSCALER"] = VodkaProfile.Values(Root).GetValueOrDefault("upscaler") == "off" ? "off" : "fsr";
+        }
         if (resolution == "ultrawide") env["LARP_ULTRAWIDE"] = "1";
         else if (Resolutions.Contains(resolution)) env["LARP_RESOLUTION"] = resolution;
         string mode = FrameMode(frames, card);
@@ -386,38 +527,18 @@ internal sealed class VodkaRuntime
         if (mode != "off")
         {
             env["LARP_FRAME_GENERATOR"] = mode == "fsr2" ? "fsr" : "dlss";
-            env["LARP_UPSCALER"] = "dlss";
-            env["LARP_REFLEX"] = "on";
+            var picture = VodkaProfile.Values(Root);
+            (env["LARP_UPSCALER"], env["LARP_REFLEX"]) = VodkaProfile.FrameInputs(card.Platform,
+                picture.GetValueOrDefault("upscaler"), picture.GetValueOrDefault("reflex"));
         }
         if (mode.StartsWith("community", StringComparison.Ordinal))
-            env["LARP_MFG_UNLOCKER"] = Path.Combine(path, "mfg", "MFGUnlocker.dll");
+        {
+            env["LARP_MFG_UNLOCKER"] = Path.Combine(path, LegacyLibrary);
+            env["LARP_LOG"] += ",larp_gpu::dlssfg=info,larp_gpu::streamline=info";
+        }
         foreach (string arg in new[] { "run", Path.Combine(game, LocalFiles.GameExe), "--execute", "--console", console == "series-x" ? "series-x" : "series-s" })
             start.ArgumentList.Add(arg);
+        if (budget != "default") { start.ArgumentList.Add("--stream-budget"); start.ArgumentList.Add(budget); }
         return start;
-    }
-    internal async Task<bool> Start(string larp, string game, string console, string resolution, string frames, GraphicsCard card,
-        CancellationToken ct, Action? onStarted = null)
-    {
-        if (Unsupported(card) is {} error) throw new IOException(error);
-        ValidateLocation(larp, game);
-        if (!LocalFiles.GameExists(game)) throw new IOException("请先选择含游戏本体的目录。");
-        if (!File.Exists(ActivePath)) throw new IOException("请先部署 VODKA。");
-        DateTimeOffset started = default;
-        using var child = await Task.Run(() => {
-            using var saveLock = LocalFiles.Lock(larp);
-            using var guard = Lock();
-            RequireStopped();
-            LocalFiles.RequireStopped(larp);
-            var build = Installed() ?? throw new IOException("请先部署 VODKA。");
-            if (!Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
-            var command = Command(build, game, console, resolution, frames, card);
-            SharedSaves.ConnectLocked(larp, this, ct);
-            foreach (string dir in new[] { Data, Cache }) { LocalFiles.NoLinks(dir); Directory.CreateDirectory(dir); }
-            ct.ThrowIfCancellationRequested();
-            started = DateTimeOffset.UtcNow;
-            return Process.Start(command) ?? throw new IOException("无法启动 VODKA。");
-        }, ct);
-        onStarted?.Invoke();
-        return await GameWindow.WaitForGame(child, ct, crashRoot: Root, started: started);
     }
 }

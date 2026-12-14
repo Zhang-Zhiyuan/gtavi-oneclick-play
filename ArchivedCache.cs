@@ -20,28 +20,34 @@ internal sealed class CacheReport(bool collect)
 
 // Follow only LARP's known Windows cache layout inside an archived cache.
 // Keep the cache root, unknown entries and all rollback metadata in place.
-internal sealed class ArchivedCache(string root, CacheReport result, bool deleting, CacheReport? preview, CancellationToken token)
+internal sealed class ArchivedCache(string root, CacheReport result, bool deleting, CacheReport? preview, CancellationToken token, VodkaRuntime? vodka = null)
 {
     readonly Stopwatch sinceProcessCheck = Stopwatch.StartNew();
     static readonly Regex WindowsBlobs = new(@"\Ablobs-windows-v1-[a-f0-9]{64}-[a-f0-9]{16}-(?:plain|pix)\z",
         RegexOptions.CultureInvariant);
-    enum Format { Shader, Blob, PipelineList, ShaderList, Manifest }
+    enum Format { VodkaShader, Shader, Blob, PipelineList, ShaderList, Manifest, ManifestV2 }
 
     internal void Visit(string archive)
     {
         InDirectory(archive, dir =>
         {
-            InDirectory(Path.Combine(dir, "shaders"), shader => Buckets(shader, 62, Format.Shader));
+            InDirectory(Path.Combine(dir, "shaders"), shader => Buckets(shader, 62, vodka == null ? Format.Shader : Format.VodkaShader));
             InDirectory(Path.Combine(dir, "pipelines"), pipes =>
             {
                 Inspect(Path.Combine(pipes, "created-pipelines.bin"), Format.PipelineList);
                 Inspect(Path.Combine(pipes, "created-shaders.bin"), Format.ShaderList);
                 foreach (string blob in Directory.EnumerateDirectories(pipes))
                 {
+                    if (vodka != null && Path.GetFileName(blob) == "blobs")
+                    {
+                        InDirectory(blob, folder => Buckets(folder, 30, Format.Blob));
+                        continue;
+                    }
                     if (!WindowsBlobs.IsMatch(Path.GetFileName(blob))) continue;
                     InDirectory(blob, folder =>
                     {
                         Inspect(Path.Combine(folder, "warm-manifest-v1.bin"), Format.Manifest);
+                        Inspect(Path.Combine(folder, "warm-manifest-v2.bin"), Format.ManifestV2);
                         Buckets(folder, 30, Format.Blob);
                     });
                 }
@@ -74,9 +80,9 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
 
     static bool Recognized(Format format, ReadOnlySpan<byte> head, long length)
     {
-        if (format == Format.Shader)
+        if (format is Format.Shader or Format.VodkaShader)
         {
-            if (head.Length < 16 || !head.StartsWith("VSH1"u8) || !head[12..].StartsWith("DXBC"u8)) return false;
+            if (head.Length < 16 || !(head.StartsWith("VSH1"u8) || format == Format.VodkaShader && head.StartsWith("VSH2"u8)) || !head[12..].StartsWith("DXBC"u8)) return false;
             uint bytecode = BinaryPrimitives.ReadUInt32LittleEndian(head[8..]);
             return BinaryPrimitives.ReadUInt32LittleEndian(head[4..]) < 8 && bytecode >= 32 && bytecode <= length - 12;
         }
@@ -87,6 +93,7 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
             Format.PipelineList => head.StartsWith("VICPSOS1"u8),
             Format.ShaderList => head.StartsWith("VICPSHD1"u8),
             Format.Manifest => head.Length >= 40 && head.StartsWith("VICMAN01"u8),
+            Format.ManifestV2 => head.Length >= 48 && head.StartsWith("VICMAN02"u8),
             _ => false
         };
     }
@@ -127,7 +134,7 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
         token.ThrowIfCancellationRequested();
         if (deleting && sinceProcessCheck.Elapsed.TotalSeconds >= 2)
         {
-            try { LocalFiles.RequireStopped(root); }
+            try { if (vodka == null) LocalFiles.RequireStopped(root); else vodka.RequireStopped(); }
             catch (IOException) { result.Interrupted = true; throw new OperationCanceledException(); }
             sinceProcessCheck.Restart();
         }

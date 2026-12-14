@@ -65,8 +65,10 @@ public partial class MainWindow : Window
         GameBox.Text = prefs.GameDir;
         SetupChoices();
         SetupEngines();
+        larpKeyboardNote = KeyboardNote.Text;
+        VodkaAutoClean.IsChecked = prefs.VodkaAutoClean;
         RootBox.TextChanged += (_, _) => LarpCrashNote.Text = "可读取当前 LarpCity 目录下的最近一次异常记录。";
-        VodkaRootBox.TextChanged += (_, _) => VodkaCrashNote.Text = "可读取当前 VODKA 目录下的最近一次异常记录。";
+        VodkaRootBox.TextChanged += (_, _) => LarpCrashNote.Text = "可读取当前 VODKA 目录下的最近一次异常记录。";
         TrainerKeyBox.ItemsSource = TrainerMenuKey.Choices;
         TrainerKeyApply.IsEnabled = false;
         TrainerKeyBox.SelectionChanged += (_, _) => TrainerKeyApply.IsEnabled = TrainerKeyBox.SelectedItem is string;
@@ -81,6 +83,13 @@ public partial class MainWindow : Window
         Choose(MonitorSide, prefs.HudOnLeft ? "left" : "right");
         LoadInstallation();
         LoadOffer(); Refresh();
+        if (prefs.Engine == "vodka")
+        {
+            Choose(EngineBox, "vodka");
+            SwitchEngineFields();
+            Refresh();
+            if (!vodkaReady || !LocalFiles.GameExists(GameBox.Text)) Tabs.SelectedItem = InstallationTab;
+        }
         if(!VodkaSelected && (currentVersion==null || needsRepair || !LocalFiles.GameExists(GameBox.Text))) Tabs.SelectedItem=InstallationTab;
         initialized = true;
         EngineBox.SelectionChanged += Engine_Changed;
@@ -93,7 +102,13 @@ public partial class MainWindow : Window
         Quality.SelectionChanged += (_, _) => UpdateRenderNote();
         Resolution.SelectionChanged += (_, _) => UpdateRenderNote();
         Upscaler.SelectionChanged += (_, _) => UpdateRenderNote();
-        FrameGen.SelectionChanged += (_, _) => UpdateRenderNote();
+        FrameGen.SelectionChanged += (_, _) =>
+        {
+            UpdateRenderNote();
+            if (!VodkaSelected || switchingEngines || FrameGen.SelectedItem == null || loadingPicture) return;
+            ShowFrameInputs(Value(FrameGen) != "off", Value(Upscaler), Value(Reflex));
+            RefreshVodka();
+        };
         Fps.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_,_)=>UpdateFrameRateNote()));
         ConsoleMode.SelectionChanged += (_, _) => UpdateConsoleNote();
         StreamBudget.SelectionChanged += (_, _) => UpdateConsoleNote();
@@ -102,7 +117,7 @@ public partial class MainWindow : Window
         Activated += (_,_) =>
         {
             if (!initialized || busy) return;
-            if (!VodkaSelected) RefreshAfterGame();
+            RefreshAfterGame();
             if (Tabs.SelectedItem == SavesTab && !readingSaves) _ = ReadSavesAsync();
         };
         Loaded += async (_, _) => { if (networkOnLoad) await CheckUpdates(automatic: true); };
@@ -126,7 +141,6 @@ public partial class MainWindow : Window
         Set(Quality,("native","原生抗锯齿"),("ultra quality","超高质量"),("quality","质量"),("balanced","平衡"),("performance","性能"),("ultra performance","极致性能"),("default","游戏默认"));
         Set(Sharp,("default","游戏默认"),("off","关闭"));
         for(int i=1;i<=10;i++){ string v=(i/10m).ToString("0.#",CultureInfo.InvariantCulture);Set(Sharp,(v,v)); }
-        Set(Reflex,("on","开启"),("boost","开启 + Boost"),("off","关闭"),("default","游戏默认"));
         Set(Blur,("off","关闭"),("on","开启"),("default","游戏默认"));
         Fps.ItemsSource = FrameRates.Presets;
         Set(ConsoleMode,("series-s","Xbox Series S · 较省显存"),("series-x","Xbox Series X · 更高细节"));
@@ -152,7 +166,7 @@ public partial class MainWindow : Window
         Set(PlatformBox,("auto","自动识别"),("amd","AMD Radeon"),("nvidia","NVIDIA"));
     }
     string ChannelValue => Value(Channel);
-    GpuPlatform? TargetPlatform => Value(PlatformBox) switch
+    GpuPlatform? TargetPlatform => VodkaSelected ? VodkaCard?.Platform : Value(PlatformBox) switch
     {
         "amd"=>GpuPlatform.Amd, "nvidia"=>GpuPlatform.Nvidia, _=> cards.FirstOrDefault()?.Platform ?? installedPlatform
     };
@@ -161,15 +175,14 @@ public partial class MainWindow : Window
     {
         release=null;cachedOnly=false;bundledOffer=false;checkError=null;
         if(TargetPlatform is not {} platform)return;
-        release=releases.Cached(ChannelValue,platform);
-        var pin=Releases.BuiltIn(platform);
-        if(ChannelValue=="stable" && (release==null || ReleaseInfo.CompareVersions(release.BuildTag,pin.BuildTag)<0))
-        { release=pin;bundledOffer=true; }
-        else cachedOnly=release!=null;
+        var cached=releases.Cached(ChannelValue,platform);
+        release=Releases.PreferredOffer(cached,platform,ChannelValue);
+        bundledOffer=release!=null && release!=cached;
+        cachedOnly=release!=null && !bundledOffer;
     }
     void ShowDetails(string root, bool keepEdits = false)
     {
-        var values = Picture.ReadSettings(root);
+        var values = VodkaSelected ? VodkaProfile.Values(root) : Picture.ReadSettings(root);
         foreach (var option in GraphicsDetail.Options)
         {
             string current = values.GetValueOrDefault(option.Key, "default");
@@ -241,7 +254,7 @@ public partial class MainWindow : Window
         ShowGameLanguage();
     }
     bool CommunityAvailable => TargetCard is { Platform: GpuPlatform.Nvidia } nvidia &&
-        Hardware.SupportsCommunityDlssFg(nvidia.Name) && (currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
+        Hardware.SupportsCommunityDlssFg(nvidia.Name) && (VodkaSelected || currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
 
     Picture ForDisplay(Picture p)
     {
@@ -253,12 +266,17 @@ public partial class MainWindow : Window
 
     void RefreshAfterGame()
     {
-        if (settingsError != null) { LoadInstallation(); return; }
+        if (settingsError != null)
+        {
+            if (VodkaSelected) { LoadVodkaFields(); Refresh(); }
+            else LoadInstallation();
+            return;
+        }
         if (Value(TextLanguage) == loadedTextLanguage) ShowGameLanguage();
         LoadTrainerState(keepChoice: true);
         RefreshTrainer();
-        if (currentVersion == null || recovery || needsRepair || Switching) return;
-        try { RefreshGameSettings(RootBox.Text); }
+        if (!VodkaSelected && (currentVersion == null || recovery || needsRepair || Switching)) return;
+        try { RefreshGameSettings(EngineRoot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { Status("暂时无法刷新画面设置。" + ex.Message, true); }
     }
@@ -269,7 +287,7 @@ public partial class MainWindow : Window
     void RefreshGameSettings(string root, bool versionChanged = false)
     {
         if (savedPicture is not { } before) return;
-        var disk = ForDisplay(Picture.Load(root));
+        var disk = ForDisplay(VodkaSelected ? VodkaProfile.Load(root, prefs, VodkaCard) : Picture.Load(root));
         if (disk != before || versionChanged)
         {
             var merged = MergePicture(before, ReadPicture(false), disk);
@@ -300,33 +318,62 @@ public partial class MainWindow : Window
 
     void ShowPicture(Picture p)
     {
+        loadingPicture = true;
+        try { ShowPictureCore(p); }
+        finally { loadingPicture = false; }
+        if (VodkaSelected && initialized && !switchingEngines) RefreshVodka();
+    }
+
+    // Keep the UI and the worker on the same combination, even after
+    // switching engines, applying a preset or merging an F10 change.
+    void ShowFrameInputs(bool automatic, string upscaler, string reflex)
+    {
+        var platform = TargetPlatform;
+        bool nvidia = platform == GpuPlatform.Nvidia;
+        if (automatic && platform is {} gpu)
+            (upscaler, reflex) = VodkaProfile.FrameInputs(gpu, upscaler, reflex);
+        Upscaler.Items.Clear();
+        if (nvidia && (TargetCard == null || Hardware.SupportsDlss(TargetCard.Name)))
+            Set(Upscaler, ("dlss", "NVIDIA DLSS"));
+        Set(Upscaler, ("fsr", "AMD FSR"));
+        if (!automatic) Set(Upscaler, ("off", "游戏自带缩放"), ("default", "游戏默认"));
+        Choose(Upscaler, upscaler);
+        Reflex.IsEnabled = nvidia;
+        Reflex.Items.Clear();
+        Set(Reflex, ("on", "开启"), ("boost", "开启 + Boost"));
+        if (!automatic || !nvidia) Set(Reflex, ("off", "关闭"), ("default", "游戏默认"));
+        Choose(Reflex, reflex);
+    }
+
+    void ShowPictureCore(Picture p)
+    {
         p = ForDisplay(p);
         displayedPlatform = TargetPlatform;
         Resolution.Items.Clear();
-        Set(Resolution, ("default","游戏默认"));
-        foreach (var res in Picture.Resolutions)
+        if (VodkaSelected) Set(Resolution, ("auto","沿用游戏设置"), ("ultrawide","超宽屏 · 显示器原生"));
+        else Set(Resolution, ("default","游戏默认"));
+        foreach (var res in VodkaSelected ? VodkaRuntime.Resolutions : Picture.Resolutions)
         {
             if (res == "3840x1200" && !WideResolutionSupported) continue;
             Set(Resolution,(res,res.Replace("x"," × ")));
         }
-        Upscaler.Items.Clear();FrameGen.Items.Clear();
-        if(TargetPlatform==GpuPlatform.Nvidia && (TargetCard==null || Hardware.SupportsDlss(TargetCard.Name))) Set(Upscaler,("dlss","NVIDIA DLSS"));
-        Set(Upscaler,("fsr","AMD FSR"),("off","游戏自带缩放"),("default","游戏默认"));
+        FrameGen.Items.Clear();
         Set(FrameGen,("off","关闭"));
         int nativeLimit = TargetCard is {Platform:GpuPlatform.Nvidia} card ? Hardware.NativeDlssLimit(card.Name) : 0;
+        if (VodkaSelected) nativeLimit = Math.Min(4, nativeLimit);
         if (nativeLimit > 0)
             for (int multiplier = 2; multiplier <= nativeLimit; multiplier++)
                 Set(FrameGen, ($"{multiplier}x|dlss", $"NVIDIA 官方 DLSS {multiplier}×"));
         else Set(FrameGen,("2x|fsr","FSR 2×"));
         if (CommunityAvailable)
-            foreach (string mode in CommunityDlssg.Modes)
+            foreach (string mode in VodkaSelected ? VodkaRuntime.DlssModes : CommunityDlssg.Modes)
                 Set(FrameGen, (mode + "|" + CommunityDlssg.Provider, $"社区 DLSS-G {mode[0]}×" + (mode == "2x" ? "" : "（实验）")));
-        Set(FrameGen,("default","游戏默认"));
-        Reflex.IsEnabled=TargetPlatform==GpuPlatform.Nvidia;
+        if (!VodkaSelected) Set(FrameGen,("default","游戏默认"));
         loadedPicture=p;
-        Choose(Resolution,p.Resolution);Choose(Upscaler,p.Upscaler);Choose(Quality,p.Quality);
+        ShowFrameInputs(VodkaSelected && p.FrameGeneration != "off", p.Upscaler, p.Reflex);
+        Choose(Resolution,p.Resolution);Choose(Quality,p.Quality);
         Choose(FrameGen,p.FrameGeneration is "off" or "default" ? p.FrameGeneration : p.FrameGeneration+"|"+p.Generator);
-        Fps.Text=p.Fps;Choose(Sharp,p.Sharpening);Choose(Reflex,p.Reflex);Choose(Blur,p.Blur);
+        Fps.Text=p.Fps;Choose(Sharp,p.Sharpening);Choose(Blur,p.Blur);
         Choose(StreamBudget,p.StreamBudget);
         UpdateRenderNote();
         UpdateFrameRateNote();
@@ -341,7 +388,12 @@ public partial class MainWindow : Window
     Picture ReadPicture(bool validate=true)
     {
         var pic=PictureFromControls().ForPlatform(TargetPlatform,TargetCard);
-        if(validate)pic.Validate();return pic;
+        if (validate)
+        {
+            if (VodkaSelected) VodkaProfile.Validate(pic);
+            else pic.Validate();
+        }
+        return pic;
     }
     void UpdateRenderNote()
     {
@@ -359,14 +411,22 @@ public partial class MainWindow : Window
         string generation = Value(FrameGen);
         if (generation == "2x|fsr") message += " FSR 2× 每两帧之间生成一帧。";
         if (generation.EndsWith("|dlss", StringComparison.Ordinal))
-            message += " 使用 NVIDIA 官方 NGX 帧生成，实际倍率受显卡和驱动报告的上限限制。";
-        if (generation.EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal))
+            message += VodkaSelected ? " 使用 NVIDIA 官方 Streamline 帧生成，倍率受显卡和驱动限制。" :
+                " 使用 NVIDIA 官方 NGX 帧生成，实际倍率受显卡和驱动报告的上限限制。";
+        bool community = generation.EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal);
+        if (community && VodkaSelected)
         {
-            message += " 社区 DLSS-G 需要 R580 或更新驱动和 Windows 硬件加速 GPU 计划。LARP 会启用 Reflex。";
+            message += $" 社区 DLSS-G {generation[0]}× 会自动配置超分和 Reflex。加载时插帧可能暂停，进入剧情后按 F9 查看。插件菜单默认用 Insert 打开，无需手动设置。";
+        }
+        else if (community)
+        {
+            message += " 社区 DLSS-G 需要 R580 或更新驱动和 Windows 硬件加速 GPU 计划。游戏会启用 Reflex。";
             message += generation.StartsWith("2x|", StringComparison.Ordinal)
                 ? " 键鼠可从 2× 开始，按 F9 查看游戏的插帧统计。"
                 : " 高倍率会占用更多 GPU 时间。接近显示器刷新率时，可选能达到目标的最低倍率。";
         }
+        if (VodkaSelected && generation != "off" && !community)
+            message += TargetPlatform == GpuPlatform.Amd ? " Radeon 使用 FSR 超分和插帧。" : " 插帧需要超分和 Reflex，切到后台时可能暂停。";
         RenderNote.Text=AspectHint(Value(Resolution), SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight) + message;
     }
 
@@ -395,6 +455,12 @@ public partial class MainWindow : Window
     {
         string rate=Fps.Text.Trim();
         bool high=FrameRates.IsHigh(rate);
+        if (VodkaSelected)
+        {
+            FrameRateNote.Text = high ? $"VODKA 基础渲染目标为 {rate} FPS。插帧后的显示帧率请按 F9 查看。" :
+                "可沿用游戏内限制，选择 20、30、40、60 或输入 61–1000 FPS。此上限用于插帧前的基础渲染。";
+            return;
+        }
         FrameRateNote.Text=high
             ? $"基础渲染目标为 {rate} FPS。"
                 +(TargetPlatform==GpuPlatform.Nvidia && currentVersion=="v1.3.0" ? "官方 NVIDIA v1.3.0 将使用启动器内置的高帧率时钟。" :
@@ -472,7 +538,7 @@ public partial class MainWindow : Window
         trainerError = null;
         trainerMenuKey = TrainerMenuKey.Default;
         trainerPageEnabled = true;
-        if (currentVersion != null)
+        if (currentVersion != null || VodkaSelected || SharedSaves.HasStore(RootBox.Text))
             try
             {
                 trainer = StoryTrainer.Read(RootBox.Text);
@@ -484,21 +550,21 @@ public partial class MainWindow : Window
     void Refresh()
     {
         EngineBox.IsEnabled = !busy;
-        var selectedTab = Tabs.SelectedItem;
-        VodkaTab.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
-        GraphicsTab.Visibility = LaunchTab.Visibility = InstallationTab.Visibility =
-            VodkaSelected ? Visibility.Collapsed : Visibility.Visible;
-        if (selectedTab != SavesTab && (VodkaSelected ? selectedTab != VodkaTab : selectedTab == null || selectedTab == VodkaTab))
-            Tabs.SelectedItem = VodkaSelected ? VodkaTab : GraphicsTab;
+        VodkaPath.Visibility = VodkaPanel.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
+        LarpPath.Visibility = LarpPanel.Visibility = VodkaSelected ? Visibility.Collapsed : Visibility.Visible;
+        PathFields.IsEnabled = LaunchFields.IsEnabled = !busy;
+        GraphicsFields.IsEnabled = !busy && settingsError == null;
+        LogsButton.IsEnabled = Directory.Exists(Path.Combine(EngineRoot, "logs"));
         var card = VodkaSelected ? VodkaCard : TargetCard;
-        GpuLabel.Text = card?.Name ?? (VodkaSelected ? "未检测到 GeForce RTX" :
+        GpuLabel.Text = card?.Name ?? (VodkaSelected ? "未检测到兼容的显卡" :
             TargetPlatform is {} p ? p.Label()+" · 未检测到对应显卡" : "未识别显卡");
+        if (VodkaSelected && card?.Platform == GpuPlatform.Amd) GpuLabel.Text += " · 实验性";
         if (card is { DedicatedVideoBytes: > 0 }) GpuLabel.Text += $" · {card.DedicatedVideoBytes/(double)(1UL<<30):0.#} GiB";
         if (VodkaSelected) { RefreshVodka(); UpdateSaveButtons(); return; }
         EngineCaption.Text = "本机 LARP";
         CheckButton.ToolTip = "检查启动器和所选显卡的 LARP 版本";
         LocalVersion.Text=currentVersion??(needsRepair?"待修复":"未安装");
-        ChannelCaption.Text=bundledOffer?(Releases.Packaged?"内置稳定版":"已知稳定版"):ChannelValue=="preview"?"官方候选版":"官方稳定版";
+        ChannelCaption.Text=(bundledOffer?(Releases.Packaged?"内置":"已知"):"官方")+(ChannelValue=="preview"?"候选版":"稳定版");
         OnlineVersion.Text=release?.BuildTag??(checking!=null?"检查中…":"待检查");
         int compare=release!=null && currentVersion!=null ? ReleaseInfo.CompareVersions(release.BuildTag,currentVersion) : 1;
         bool canDeploy=release!=null && compare>=0;
@@ -513,6 +579,8 @@ public partial class MainWindow : Window
             cacheChange && compare>0?"升级后首次启动会重建着色器，旧缓存随还原点保留。":
             currentVersion==null?"部署 Windows "+TargetPlatform.Value.Label()+" 组件，首次启动会编译着色器。":
             compare==0?"当前版本一致，可以校验和修复运行文件。":
+            compare<0 && Releases.CanReturnToStable(currentVersion,Releases.BuiltIn(release.Platform)) && !release.Preview?
+                "本机为候选版。可在「安装与恢复」切回内置稳定版。":
             compare<0?"当前通道发布的版本早于本机版本。":"更新会保留现有设置、键位和存档。";
         if (!recovery && canDeploy && compare > 0 && !StoryTrainer.Supports(release!.BuildTag))
         {
@@ -528,35 +596,38 @@ public partial class MainWindow : Window
         else if(bundledOffer && release!=null) NetworkNote.Text=(Releases.Packaged?"内置完整包，可离线部署":"已知官方完整包")+" · Windows "+release.Platform.Label();
         else if(release!=null) NetworkNote.Text=(cachedOnly?"上次成功检查":"已检查官方发布")+" · "+release.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+" · Windows "+release.Platform.Label();
         else NetworkNote.Text="尚未取得官方完整包的版本和校验值。";
-        if(ChannelValue=="preview" && checking==null && checkError==null) NetworkNote.Text+=" 候选通道显示对应显卡的最新完整包。";
+        if(ChannelValue=="preview" && checking==null && checkError==null) NetworkNote.Text+=" 候选版供测试使用，日常游玩建议选择稳定版。";
         RefreshLauncher();
         CheckButton.IsEnabled=!busy && checking==null && launcherChecking==null;
         bool canConfigure = currentVersion != null || needsRepair || settingsError == null;
         InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null && canConfigure);
         var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
+        var preview=Releases.BuiltIn(TargetPlatform??GpuPlatform.Nvidia,"preview");
         bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
-        OfflineButton.Content="部署内置 "+Releases.BuiltIn(TargetPlatform??GpuPlatform.Nvidia).Tag;
+        bool canReturn=pin!=null && Releases.CanReturnToStable(currentVersion,pin);
+        OfflineButton.Content=(canReturn?"切回稳定版 ":"部署内置 ")+Releases.BuiltIn(TargetPlatform??GpuPlatform.Nvidia).Tag;
+        PreviewButton.Content="候选版 "+preview.Tag;
         CompatibilityButton.Content="修改器兼容版 "+Releases.Compatible(TargetPlatform??GpuPlatform.Nvidia).Tag;
-        OfflineButton.IsEnabled=!busy && !recovery && canPin && Releases.Packaged && canConfigure;
+        OfflineButton.IsEnabled=!busy && !recovery && (canPin || canReturn) && Releases.Packaged && canConfigure;
+        PreviewButton.IsEnabled=!busy && !recovery && pin!=null && Releases.Packaged && canConfigure &&
+            (currentVersion==null || ReleaseInfo.CompareVersions(preview.BuildTag,currentVersion)>=0);
         CompatibilityButton.IsEnabled=!busy && !recovery && pin!=null && Releases.Packaged && canConfigure;
         ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery && canConfigure;
         RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
         CacheFields.IsEnabled=!busy && currentVersion!=null && !needsRepair && !recovery;
-        PathFields.IsEnabled=!busy;
         ReleaseFields.IsEnabled=!busy;
-        GraphicsFields.IsEnabled=!busy && settingsError==null;
-        LaunchFields.IsEnabled=!busy;
         SaveButton.IsEnabled=!busy && !recovery && !needsRepair && currentVersion!=null && !Switching && settingsError==null;
         PlayButton.IsEnabled=SaveButton.IsEnabled && LocalFiles.GameExists(GameBox.Text);
-        LogsButton.IsEnabled=Directory.Exists(Path.Combine(RootBox.Text,"logs"));
         RefreshTrainer();
         UpdateSaveButtons();
     }
     void RefreshTrainer()
     {
-        bool trainerSupported = StoryTrainer.Supports(currentVersion);
+        bool trainerSupported = VodkaSelected ? vodkaTrainerSupported : StoryTrainer.Supports(currentVersion);
+        bool available = VodkaSelected ? vodkaReady : !recovery && !needsRepair && !Switching;
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
-        TrainerNote.Text = trainerError ?? (!trainerSupported ? "请在「安装与恢复」选择「修改器兼容版 v1.3.0」。" :
+        TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? "请先部署支持原生插件的 VODKA v0.7.1 或更新版本。" :
+            "请在「安装与恢复」选择「修改器兼容版 v1.3.0」。") :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
             !trainer.HostHealthy ? "修改器主文件待修复。" :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
@@ -565,11 +636,12 @@ public partial class MainWindow : Window
             !trainerPageEnabled ? "游戏菜单中已停用快捷工具，可在「扩展 → 扩展设置」重新启用。" :
             toolsOnly ? "已启用，下次启动游戏时会离线补齐快捷工具。" : "已启用，下次启动游戏时加载。");
         TrainerInstall.Content = !trainer.Installed ? "安装并启用" : toolsOnly ? "修复快捷工具" : "修复文件";
-        TrainerInstall.IsEnabled = !busy && trainerSupported && !recovery && !needsRepair && !Switching && trainerError == null &&
+        TrainerInstall.IsEnabled = !busy && trainerSupported && available && trainerError == null &&
             trainer.QuickTools != TrainerQuickTools.Status.Conflict;
         TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
             !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
-            !trainerSupported ? $"当前 LARP {currentVersion} 使用原版运行组件，修改器设置已保留。" :
+            !trainerSupported ? (VodkaSelected ? "修改器设置已保留，切换到兼容版本后生效。" :
+                $"当前 LARP {currentVersion} 使用原版运行组件，修改器设置已保留。") :
             TrainerMenuKey.ConflictsWithGame(trainerMenuKey) ?
                 $"当前呼出键 {trainerMenuKey} 还可能{(trainerMenuKey == "F5" ? "切换强制步行模式" : "切换载具镜头回正模式")}，建议改用 Home 或其他空闲键。" :
             !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
@@ -582,10 +654,13 @@ public partial class MainWindow : Window
         TrainerToggle.IsEnabled = !busy && (trainer.Enabled || (TrainerInstall.IsEnabled && trainer.Healthy));
     }
 
+    void TrainerJump_Click(object sender, RoutedEventArgs e) => TrainerCard.BringIntoView();
+
     async void TrainerInstall_Click(object sender, RoutedEventArgs e)
     {
         var root = RootBox.Text;
-        await Work((progress, token) => Task.Run(() => StoryTrainer.Install(root, progress, token), token),
+        var runtime = VodkaSelected ? Vodka : null;
+        await Work((progress, token) => Task.Run(() => StoryTrainer.Install(root, progress, token, vodka: runtime), token),
             !trainer.Installed ? "修改器已安装并启用。下次进入游戏按 Home 打开菜单。" :
             trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current ? "快捷工具已修复。" : "修改器文件已修复。", true);
     }
@@ -594,7 +669,8 @@ public partial class MainWindow : Window
     {
         var root = RootBox.Text;
         bool enable = !trainer.Enabled;
-        await Work((_, _) => Task.Run(() => StoryTrainer.SetEnabled(root, enable)),
+        var runtime = VodkaSelected ? Vodka : null;
+        await Work((_, _) => Task.Run(() => StoryTrainer.SetEnabled(root, enable, runtime)),
             enable ? "修改器已启用，下次启动游戏时加载。" : "修改器已停用，下次启动游戏时生效。", false);
     }
     async void TrainerKeyApply_Click(object sender, RoutedEventArgs e)
@@ -615,9 +691,15 @@ public partial class MainWindow : Window
         {
             InstallRoot=RootBox.Text, GameDir=GameBox.Text, Channel=ChannelValue, Platform=Value(PlatformBox),
             Engine=VodkaSelected ? "vodka" : "larp", VodkaRoot=VodkaRootBox.Text,
-            VodkaConsole=saveVodka ? Value(VodkaConsoleBox) : prefs.VodkaConsole,
-            VodkaResolution=saveVodka ? Value(VodkaResolutionBox) : prefs.VodkaResolution,
-            VodkaFrames=saveVodka ? Value(VodkaFrameBox) : prefs.VodkaFrames,
+            VodkaConsole=saveVodka ? Value(ConsoleMode) : prefs.VodkaConsole,
+            VodkaResolution=saveVodka ? Value(Resolution) : prefs.VodkaResolution,
+            VodkaFrames=saveVodka ? VodkaProfile.FrameOption(PictureFromControls()) : prefs.VodkaFrames,
+            VodkaInput=saveVodka ? Value(Input) : prefs.VodkaInput,
+            VodkaPerformanceHud=saveVodka ? Value(MonitorMode) : prefs.VodkaPerformanceHud,
+            VodkaHudOnLeft=saveVodka ? Value(MonitorSide) == "left" : prefs.VodkaHudOnLeft,
+            VodkaFps=saveVodka ? (FrameRates.IsHigh(Fps.Text.Trim()) ? Fps.Text.Trim() : "default") : prefs.VodkaFps,
+            VodkaStreamBudget=saveVodka ? Value(StreamBudget) : prefs.VodkaStreamBudget,
+            VodkaAutoClean=prefs.VodkaAutoClean,
             Console=saveLaunch ? Value(ConsoleMode) : prefs.Console,
             Input=saveLaunch ? Value(Input) : prefs.Input,
             PerformanceHud=saveLaunch ? Value(MonitorMode) : prefs.PerformanceHud,
@@ -645,9 +727,8 @@ public partial class MainWindow : Window
             var fresh=await releases.Check(channel,operation.Token,platform);
             if(checking==operation && !closing && !VodkaSelected)
             {
-                var pin=Releases.BuiltIn(platform);
-                bundledOffer=channel=="stable" && Releases.Packaged && ReleaseInfo.CompareVersions(fresh.BuildTag,pin.BuildTag)<0;
-                release=bundledOffer?pin:fresh;cachedOnly=false;checkError=null;
+                release=Releases.Packaged?Releases.PreferredOffer(fresh,platform,channel):fresh;
+                bundledOffer=release!=fresh;cachedOnly=false;checkError=null;
                 if(!busy) Status("已检查 LARP 官方发布。");
             }
         }
@@ -782,7 +863,7 @@ public partial class MainWindow : Window
         try
         {
             await PrepareSharedSaves();
-            if (VodkaSelected) { StorePreferences(saveVodka:true); Status("VODKA 启动设置已保存。"); }
+            if (VodkaSelected) { SaveVodkaSettings(); Status("VODKA 设置已保存，下次启动时生效。"); }
             else { SaveSettings(); Status("设置已保存，下次启动游戏时生效。"); }
         }
         catch(Exception ex){Status(ex.Message,true);}
@@ -805,26 +886,16 @@ public partial class MainWindow : Window
             watch.Token.ThrowIfCancellationRequested();
             if (!await ProtectProgress(watch.Token)) return;
             watch.Token.ThrowIfCancellationRequested();
-            bool rendered;
-            if (VodkaSelected)
-            {
-                StorePreferences(saveVodka:true);
-                if (VodkaRuntime.Unsupported(VodkaCard) is {} error) throw new IOException(error);
-                Status("正在启动 VODKA…");
-                rendered = await Vodka.Start(RootBox.Text, GameBox.Text, prefs.VodkaConsole, prefs.VodkaResolution,
-                    prefs.VodkaFrames, VodkaCard!, watch.Token, Observe);
-            }
-            else
-            {
-                SaveSettings();
-                Status("正在启动 LARP…");
-                rendered = await Game.Start(RootBox.Text,GameBox.Text,Value(ConsoleMode),Value(Input),Value(MonitorMode),
-                    prefs.HudOnLeft,watch.Token,Observe,(pid, log) => _ = ObservePipelines(pid, log, watch.Token));
-            }
-            string engine = VodkaSelected ? "VODKA" : "LARP";
-            Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
-                $"{engine} 仍在运行，尚未检测到主窗口出画面。" +
-                (VodkaSelected ? "首次启动可能仍在编译着色器。" : "可打开运行日志查看着色器编译进度。"));
+            bool useVodka = VodkaSelected;
+            string engine = useVodka ? "VODKA" : "LARP";
+            if (useVodka) SaveVodkaSettings(); else SaveSettings();
+            Status($"正在启动 {engine}…");
+            bool rendered = await Game.Start(RootBox.Text, GameBox.Text, Value(ConsoleMode), Value(Input), Value(MonitorMode),
+                Value(MonitorSide) == "left", watch.Token, Observe,
+                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null);
+            if (VodkaSelected == useVodka)
+                Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
+                    $"{engine} 仍在运行，尚未检测到主窗口出画面。可打开运行日志查看着色器编译进度。");
         }
         catch(OperationCanceledException) when(watch.IsCancellationRequested)
         {
@@ -841,9 +912,9 @@ public partial class MainWindow : Window
     async Task ObservePipelines(int pid, string log, CancellationToken stop)
     {
         int session = ++pipelineSession;
-        string root = RootBox.Text;
+        string root = Path.GetDirectoryName(Path.GetDirectoryName(log))!;
         bool Watching() => !closing && !stop.IsCancellationRequested && session == pipelineSession &&
-            !VodkaSelected && root == RootBox.Text;
+            root == EngineRoot;
         try
         {
             using var game = Process.GetProcessById(pid);
@@ -892,12 +963,12 @@ public partial class MainWindow : Window
         {
             activeWork=null;busy=false;
             CancelButton.Visibility=Visibility.Collapsed;ProgressBar.Visibility=Visibility.Collapsed;
-            if (VodkaSelected) Refresh(); else LoadInstallation(false);
+            if (VodkaSelected) { LoadTrainerState(); Refresh(); } else LoadInstallation(false);
             Status(result,error);
             if(quitAfterWork)Close();
         }
     }
-    async Task Deploy(string? local,ReleaseInfo? specific=null,bool compatibility=false)
+    async Task Deploy(string? local,ReleaseInfo? specific=null,bool explicitSwitch=false)
     {
         Installer installer;
         try{installer=new Installer(RootBox.Text);}catch(Exception ex){Status(ex.Message,true);return;}
@@ -909,11 +980,15 @@ public partial class MainWindow : Window
         var target=specific??release;
         if(target==null){Status("请选择显卡版本或检查官方发布。",true);return;}
         if(target.Platform!=TargetPlatform){Status("完整包与所选显卡版本不匹配。",true);return;}
-        bool downgrade = compatibility && currentVersion!=null && ReleaseInfo.CompareVersions(target.BuildTag,currentVersion)<0;
+        bool downgrade = explicitSwitch && currentVersion!=null && ReleaseInfo.CompareVersions(target.BuildTag,currentVersion)<0;
+        var edition = target==Releases.Compatible(target.Platform) ? "修改器兼容版" : "稳定版";
         if (downgrade &&
-            MessageBox.Show(this,$"将从 {currentVersion} 切换至修改器兼容版 {target.BuildTag}，保留存档与设置。首次启动可能重新编译着色器。继续吗？",
-                "切换至修改器兼容版",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        if (trainer.Enabled && StoryTrainer.Supports(currentVersion) && !StoryTrainer.Supports(target.BuildTag) &&
+            MessageBox.Show(this,$"将从 {currentVersion} 切换至{edition} {target.BuildTag}，保留存档与设置。首次启动可能重新编译着色器。继续吗？",
+                "切换至"+edition,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if (target.Preview && currentVersion!=target.BuildTag &&
+            MessageBox.Show(this,$"{target.BuildTag} 是候选测试版，可能出现卡顿或崩溃。首次启动可能需要重新编译着色器。故事模式修改器将暂停加载。存档和设置会保留。继续安装吗？",
+                "安装 LARP 候选版",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if (!target.Preview && trainer.Enabled && StoryTrainer.Supports(currentVersion) && !StoryTrainer.Supports(target.BuildTag) &&
             MessageBox.Show(this,$"安装 {target.BuildTag} 后将暂停加载故事模式修改器。可在「安装与恢复」切回兼容版。继续更新吗？",
                 "修改器兼容性",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         if(Switching && MessageBox.Show(this,"将此目录切换到 "+target.Platform.Label()+" 版，并备份原有运行文件和着色器缓存。继续吗？",
@@ -928,7 +1003,7 @@ public partial class MainWindow : Window
         await Work(async(progress,ct)=>
         {
             var zip=await releases.Package(target,progress,ct,local);
-            await installer.Install(zip,target,game,progress,ct,allowCompatibilitySwitch:downgrade);
+            await installer.Install(zip,target,game,progress,ct,allowPinnedSwitch:downgrade);
             if(initial!=null)
             {
                 using var guard=LocalFiles.Lock(installer.Root);
@@ -944,11 +1019,15 @@ public partial class MainWindow : Window
     }
     async void Offline_Click(object sender,RoutedEventArgs e)
     {
-        if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform));
+        if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform),explicitSwitch:true);
+    }
+    async void Preview_Click(object sender,RoutedEventArgs e)
+    {
+        if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform,"preview"));
     }
     async void Compatibility_Click(object sender,RoutedEventArgs e)
     {
-        if(TargetPlatform is {} platform)await Deploy(null,Releases.Compatible(platform),compatibility:true);
+        if(TargetPlatform is {} platform)await Deploy(null,Releases.Compatible(platform),explicitSwitch:true);
     }
     async void Zip_Click(object sender,RoutedEventArgs e)
     {
@@ -1005,8 +1084,8 @@ public partial class MainWindow : Window
     }
     void Crash_Click(object sender, RoutedEventArgs e)
     {
-        bool vodka = sender == VodkaCrashButton;
-        var note = vodka ? VodkaCrashNote : LarpCrashNote;
+        bool vodka = VodkaSelected;
+        var note = LarpCrashNote;
         string engine = vodka ? "VODKA" : "LarpCity";
         try
         {
@@ -1018,7 +1097,7 @@ public partial class MainWindow : Window
     }
     void Logs_Click(object sender,RoutedEventArgs e)
     {
-        try{Process.Start(new ProcessStartInfo(Path.Combine(RootBox.Text,"logs")){UseShellExecute=true});}
+        try{Process.Start(new ProcessStartInfo(Path.Combine(EngineRoot,"logs")){UseShellExecute=true});}
         catch(Exception ex){Status(ex.Message,true);}
     }
     void OpenWebsite(string address)
