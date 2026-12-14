@@ -30,6 +30,19 @@ public partial class MainWindow
         Dictionary<string,string> DetailChanges, string Console, string Input, string Monitor, string Side, string? Error);
     readonly Dictionary<bool, EngineDraft> drafts = new();
 
+    void ShowKeyboardNote()
+    {
+        var mode = Value(Input);
+        FollowLarpKeys.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
+        FollowLarpKeys.IsEnabled = mode != "pad";
+        KeyboardNote.Visibility = VodkaSelected || mode == "mnk" ? Visibility.Visible : Visibility.Collapsed;
+        KeyboardNote.Text = !VodkaSelected ? larpKeyboardNote : mode == "pad"
+            ? "仅使用手柄。切回键鼠或自动识别后，继续使用之前选择的键位。"
+            : FollowLarpKeys.IsChecked == true
+                ? "改键请用 LARP 的 F10 → Controls。未安装 LARP 时使用启动器默认键位。慢走、拖拽和部分载具操作有差异，鼠标灵敏度独立保留。"
+                : "使用 VODKA 独立键位。F10 → Controls 可改键，F6 锁定或释放鼠标。";
+    }
+
     void SwitchEngineFields()
     {
         bool target = VodkaSelected;
@@ -42,13 +55,11 @@ public partial class MainWindow
             {
                 Set(Input, ("pad", "仅手柄 · 禁用键鼠映射"));
                 Fps.ItemsSource = new[] { VodkaProfile.DefaultFps, "20" }.Concat(FrameRates.Presets).ToArray();
-                KeyboardNote.Text = "VODKA 使用独立键位。F10 → Controls 可改键，F6 锁定或释放鼠标，F5 切换强制步行模式。选择键鼠会启用直接鼠标视角和键帽，自动模式随设备切换提示。";
             }
             else
             {
                 if (Input.Items.OfType<Choice>().FirstOrDefault(c => c.Value == "pad") is {} pad) Input.Items.Remove(pad);
                 Fps.ItemsSource = FrameRates.Presets;
-                KeyboardNote.Text = larpKeyboardNote;
             }
             LarpCrashNote.Text = $"可读取当前 {(target ? "VODKA" : "LarpCity")} 目录下的最近一次异常记录。";
             SensorPreview.Visibility = Visibility.Collapsed;
@@ -72,6 +83,7 @@ public partial class MainWindow
                 RefreshAfterGame();
             }
             else LoadVodkaFields();
+            ShowKeyboardNote();
             UpdateConsoleNote();
             MatchPreset();
             LoadTrainerState(keepChoice: true);
@@ -166,7 +178,7 @@ public partial class MainWindow
             compare < 0 ? "保留本机较新的版本，可联网检查更新。" :
             damaged ? "安装记录损坏，可校验并修复。" :
             build == null ? (bundled ? "可部署内置引擎。" : "首次部署将下载 VODKA 官方稳定版。") :
-            compare > 0 ? "更新将保留共享进度与 VODKA 键位。" :
+            compare > 0 ? "更新将保留共享进度和键位设置。" :
             !ready ? "运行文件不完整，请先校验并修复。" : "";
         if (frameIssue != null)
             note += frameIssue + (conflict || compare < 0 ? "" : $"也可点击「{InstallButton.Content}」补齐组件。");
@@ -234,13 +246,14 @@ public partial class MainWindow
         }
         await Work(async (progress, ct) => {
             var runtime = Vodka;
-            string larp = RootBox.Text, game = GameBox.Text;
+            string larp = RootBox.Text, game = GameBox.Text, input = Value(Input);
             var card = VodkaCard!;
             StorePreferences();
             var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct, archive, prefs.VodkaAutoClean), ct);
             if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
             progress.Report(new("正在连接两套引擎的存档…"));
             await Task.Run(() => SharedSaves.Connect(larp, runtime, game, ct), ct);
+            await Task.Run(() => VodkaBindings.Refresh(prefs, runtime, input), ct);
             if (settingsError != null) LoadVodkaFields();
             else RefreshGameSettings(EngineRoot);
         }, "", true, () => "VODKA 和所需运行库已通过校验。" + (LocalFiles.GameExists(GameBox.Text) ? "可以启动游戏。" : VodkaMissingGame));
@@ -263,7 +276,13 @@ public partial class MainWindow
     async void VodkaRollback_Click(object sender, RoutedEventArgs e)
     {
         var runtime = Vodka;
-        await Work((progress, ct) => Task.Run(() => runtime.Restore(progress, ct, prefs.VodkaAutoClean), ct),
+        var selected = ReadPreferences();
+        selected.VodkaInput = Value(Input);
+        await Work((progress, ct) => Task.Run(() =>
+        {
+            runtime.Restore(progress, ct, selected.VodkaAutoClean);
+            VodkaBindings.Refresh(selected, runtime);
+        }, ct),
             "已还原 VODKA，游戏进度和设置已保留。", true);
     }
 

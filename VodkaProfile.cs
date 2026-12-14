@@ -110,8 +110,7 @@ internal static class VodkaProfile
             (setting.Section == "picture" ? picture : advanced)[key] = value;
         }
         var ini = IniFile.RenderGameSettings(path, false, ("picture", picture), ("untested", advanced));
-        var keys = Path.Combine(runtime.Data, "bindings.ini");
-        var keyboard = InputFlags(keys, next.VodkaInput);
-        Picture.Commit([(path, ini), (keys, keyboard), (Preferences.FilePath(preferencesFolder), JsonSerializer.Serialize(next, LocalFiles.Json))], saveLanguage);
+        var keyboard = VodkaBindings.Plan(next.InstallRoot, runtime, next.VodkaInput ?? next.Input, next.VodkaFollowLarpKeys);
+        Picture.Commit([(path, ini), keyboard, (Preferences.FilePath(preferencesFolder), JsonSerializer.Serialize(next, LocalFiles.Json))], saveLanguage);
     }
 }

@@ -128,7 +128,8 @@ public static class Game
         foreach (var arg in new[] { vodka == null ? "--run-game" : "--run-vodka", root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
             hudOnLeft ? "left" : "right", "--report-start" }) start.ArgumentList.Add(arg);
         if (vodka != null)
-            foreach (var arg in new[] { engineRoot, vodka.VodkaResolution, vodka.VodkaFrames, vodka.VodkaFps, vodka.VodkaStreamBudget })
+            foreach (var arg in new[] { engineRoot, vodka.VodkaResolution, vodka.VodkaFrames, vodka.VodkaFps, vodka.VodkaStreamBudget,
+                         vodka.VodkaFollowLarpKeys ? "larp" : "independent" })
                 start.ArgumentList.Add(arg);
         var started = DateTimeOffset.UtcNow;
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
@@ -156,7 +157,8 @@ public static class Game
     public static int RunWorker(string[] args)
     {
         bool isVodka = args.Length > 0 && args[0] == "--run-vodka";
-        if ((isVodka ? args.Length != 14 : args.Length is < 6 or > 9) || !Guid.TryParseExact(args[5], "N", out _) ||
+        if ((isVodka ? args.Length is not (14 or 15) : args.Length is < 6 or > 9) ||
+            (isVodka && args.Length == 15 && args[14] is not ("larp" or "independent")) || !Guid.TryParseExact(args[5], "N", out _) ||
             args.Length >= 9 && args[8] != "--report-start") return 2;
         string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
         bool hudOnLeft = args.Length >= 8 && args[7] == "left";
@@ -203,6 +205,9 @@ public static class Game
                     if (!vodka.Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
                     SharedSaves.ConnectLocked(root, vodka, default);
                     start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13]);
+                    bool follow = args.Length == 15 ? args[14] == "larp" : Preferences.Load().VodkaFollowLarpKeys;
+                    if (args[4] != "pad")
+                        start.Environment["LARP_MNK_BINDINGS"] = VodkaBindings.ApplyLocked(root, vodka, args[4], follow);
                     start.RedirectStandardOutput = start.RedirectStandardError = true;
                     LocalFiles.NoLinks(vodka.CacheFor(build));
                     Directory.CreateDirectory(vodka.CacheFor(build));
@@ -243,6 +248,8 @@ public static class Game
                 writer.WriteLine($"{DateTime.Now:O}  {engineVersion}  {args[3]}  {args[4]}  PID {engine.Id}");
                 string target = engine.StartInfo.Environment.TryGetValue("LARP_FRAME_RATE", out var fps) ? fps + " FPS" : "游戏设置";
                 writer.WriteLine($"基础帧率目标 {target} · {engine.StartInfo.FileName}");
+                if (isVodka && args[4] != "pad")
+                    writer.WriteLine("VODKA 键位文件 · " + engine.StartInfo.Environment["LARP_MNK_BINDINGS"]);
                 if (trainerMount != null || vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
                     writer.WriteLine($"已通过 {(isVodka ? "VODKA" : "LARP")} 原生插件目录启用故事模式修改器。");
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");

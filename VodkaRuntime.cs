@@ -510,7 +510,7 @@ internal sealed partial class VodkaRuntime
         env["LARP_GAME_DIR"] = game;
         env["LARP_DATA_DIR"] = Data;
         env["LARP_CACHE_DIR"] = CacheFor(build);
-        env["LARP_MNK_BINDINGS"] = Path.Combine(Data, "bindings.ini");
+        env["LARP_MNK_BINDINGS"] = VodkaBindings.PathFor(this, false);
         env["LARP_SHADER_REPLACE"] = Path.Combine(path, "shader-replace");
         env["LARP_FSR_PATH"] = Path.Combine(path, "fsr");
         if (card.Platform == GpuPlatform.Nvidia)

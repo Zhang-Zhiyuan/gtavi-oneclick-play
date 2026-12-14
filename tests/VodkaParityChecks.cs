@@ -118,7 +118,17 @@ internal static partial class VodkaChecks
             Check(Choice("Input").Items.Count == 3 && Choice("Input").SelectedIndex == 1 && Choice("Fps").Text == "40" &&
                 ButtonAt("TrainerInstall").IsEnabled && ButtonAt("SensorButton").IsEnabled,
                 "VODKA-only launch exposes input, trainer, sensors and native frame setting");
+            var follow = (CheckBox)win.FindName("FollowLarpKeys");
+            Check(follow.Visibility == Visibility.Visible && follow.IsChecked == true && follow.IsEnabled &&
+                ((TextBlock)win.FindName("KeyboardNote")).Text.Contains("LARP"), "automatic input follows LARP by default");
+            Save();
+            string mapped = VodkaBindings.PathFor(runtime, true);
+            Check(File.ReadAllText(mapped).Contains("Y = F, E") && File.ReadAllText(mapped).Contains("NativeAim = 0") &&
+                File.ReadAllText(keys).Contains("enabled = off") && File.ReadAllText(keys).Contains("MoveLeft = Z"),
+                "VODKA-only install uses launcher bindings and retains independent F10 settings intact");
+            follow.IsChecked = false;
             Choice("EngineBox").SelectedIndex = 0;
+            Check(follow.Visibility == Visibility.Collapsed, "LARP never shows the VODKA layout switch");
             Choice("ConsoleMode").SelectedIndex = 1;
             Choice("EngineBox").SelectedIndex = 1;
             Choice("PresetBox").SelectedIndex = 3;
@@ -138,7 +148,7 @@ internal static partial class VodkaChecks
                 "returning to VODKA preserves pending edits");
             Save();
             var saved = Preferences.Load(home);
-            Check(saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
+            Check(!saved.VodkaFollowLarpKeys && saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
                 saved.VodkaInput == "mnk" && saved.VodkaPerformanceHud == "detailed" && saved.VodkaHudOnLeft == true &&
                 saved.Console == "series-x" && saved.Input == "auto", "VODKA preferences persist independently");
             Check(GameTextLanguage.Read(shared) == "zh-hans" && !File.Exists(Path.Combine(shared, LocalFiles.Picture)),
@@ -151,6 +161,7 @@ internal static partial class VodkaChecks
             LocalFiles.Text(ini, rendered.Replace("upscaler_mode = quality", "upscaler_mode = balanced"));
             Choice("Fps").Text = "60";
             Choice("Input").SelectedIndex = 2;
+            Check(!follow.IsEnabled && follow.IsChecked == false, "gamepad-only skips keyboard sync and remembers the opt-out");
             Save();
             Check(Preferences.Load(home).VodkaInput == "pad" && VodkaProfile.Load(root, Preferences.Load(home), Old) is { Fps:"60", Quality:"balanced" },
                 "saving another setting merges a live F10 change and clears the high-rate override");
@@ -191,14 +202,31 @@ internal static partial class VodkaChecks
         LocalFiles.AtomicWrite(shader, f => f.Write(data));
         string custom = Path.Combine(runtime.CacheFor(first),"other.txt");
         LocalFiles.Text(custom,"keep");
+        var sync = new Preferences { InstallRoot=shared, VodkaRoot=root, GameDir=game, VodkaInput="auto" };
+        string syncPath = VodkaBindings.PathFor(runtime,true), original = File.ReadAllText(keys);
+        VodkaBindings.Refresh(sync, runtime);
+        Check(File.ReadAllText(syncPath).Contains("Y = F, E") && !File.Exists(Path.Combine(shared,"controls.ini")),
+            "VODKA-only install uses embedded keys without creating LARP files");
+        // Simulate installing LARP in the shared root before editing its profile.
+        LocalFiles.Text(Path.Combine(shared,"bin","larp.exe"),"fixture");
+        LocalFiles.Text(Path.Combine(shared,"BUILD.txt"),"v1.3.1");
+        string source = Path.Combine(shared,"controls.ini");
+        LocalFiles.Text(source,"profile = custom\nmove_up = U\nenter_vehicle = G, T\n");
         Upgrade("v0.7.2");
+        VodkaBindings.Refresh(sync, runtime);
+        Check(File.ReadAllText(syncPath).Contains("MoveUp = U") && File.ReadAllText(syncPath).Contains("Y = G, T") &&
+            File.ReadAllText(keys)==original, "post-update refresh reads LARP custom keys without changing the VODKA profile");
         var second = runtime.Installed()!;
         Check(runtime.Previous(second)?.Id == first.Id && runtime.CacheFor(second) != runtime.CacheFor(first) &&
             runtime.ReviewCaches(default).Count == 0, "VODKA protects active and rollback cache");
+        File.WriteAllText(source, "move_up = O\n", System.Text.Encoding.Unicode);
         runtime.Restore(quiet,default,true);
+        VodkaBindings.Refresh(sync, runtime);
+        Check(File.ReadAllText(syncPath).Contains("MoveUp = O"), "rollback reads updated UTF-16 controls without changing the layout path");
         Check(runtime.Installed()!.Id == first.Id && File.Exists(shader), "verified VODKA rollback restores the previous cache");
         runtime.Restore(quiet,default,true);
         Upgrade("v0.7.3");
+        KeyboardParity(sync, runtime);
         var candidate = runtime.ReviewCaches(default);
         Check(candidate.Count == 1, "only recognized files in superseded VODKA caches are offered");
         LocalFiles.AtomicWrite(shader, f => f.Write(data));

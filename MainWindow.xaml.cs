@@ -76,7 +76,10 @@ public partial class MainWindow : Window
         Choose(Channel, prefs.Channel == "preview" ? "preview" : "stable");
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
         UpdateConsoleNote();
-        Input.SelectionChanged += (_, _) => KeyboardNote.Visibility = Value(Input) == "mnk" ? Visibility.Visible : Visibility.Collapsed;
+        FollowLarpKeys.IsChecked = prefs.VodkaFollowLarpKeys;
+        FollowLarpKeys.Checked += (_,_) => ShowKeyboardNote();
+        FollowLarpKeys.Unchecked += (_,_) => ShowKeyboardNote();
+        Input.SelectionChanged += (_, _) => ShowKeyboardNote();
         Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
         MonitorMode.SelectionChanged += (_, _) => MonitorSide.IsEnabled = PerformanceMode.ShowsHardware(Value(MonitorMode));
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
@@ -687,6 +690,7 @@ public partial class MainWindow : Window
             VodkaResolution=saveVodka ? Value(Resolution) : prefs.VodkaResolution,
             VodkaFrames=saveVodka ? VodkaProfile.FrameOption(PictureFromControls()) : prefs.VodkaFrames,
             VodkaInput=saveVodka ? Value(Input) : prefs.VodkaInput,
+            VodkaFollowLarpKeys=FollowLarpKeys.IsChecked == true,
             VodkaPerformanceHud=saveVodka ? Value(MonitorMode) : prefs.VodkaPerformanceHud,
             VodkaHudOnLeft=saveVodka ? Value(MonitorSide) == "left" : prefs.VodkaHudOnLeft,
             VodkaFps=saveVodka ? (FrameRates.IsHigh(Fps.Text.Trim()) ? Fps.Text.Trim() : "default") : prefs.VodkaFps,

@@ -182,6 +182,7 @@ public sealed class Preferences
     public string VodkaResolution {get;set;}="auto";
     public string VodkaFrames {get;set;}="off";
     public string? VodkaInput {get;set;}
+    public bool VodkaFollowLarpKeys {get;set;} = true;
     public string? VodkaPerformanceHud {get;set;}
     public bool? VodkaHudOnLeft {get;set;}
     public string VodkaFps {get;set;}="default";
