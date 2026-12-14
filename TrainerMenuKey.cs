@@ -8,7 +8,7 @@ internal static class TrainerMenuKey
 {
     internal const string Default = "Home";
     // Kerosene v0.10.1's LARP parser recognizes F5/F8, including for automatic
-    // assignments. LARP 1.3.0 itself handles both in WM_KEYDOWN.
+    // assignments. The engine also handles both in WM_KEYDOWN.
     static readonly Dictionary<int, string> Keys = new()
     {
         [0x24] = Default, [0x23] = "End", [0x21] = "Page Up", [0x22] = "Page Down",

@@ -152,7 +152,7 @@ internal static partial class VodkaChecks
         Check(VodkaRuntime.PrepareCommunityFrames(first) != null && File.ReadAllBytes(file).SequenceEqual(new byte[]{0xfe,0x80,0xff}),
             "unreadable MFG preferences are left intact with a non-fatal notice");
         var redirected = Path.Combine(home, "MFG redirected");
-        SaveJunction.Create(redirected, folder);
+        DirectoryJunction.Create(redirected, folder);
         try
         {
             var linked = Start("community3", Old);
@@ -194,12 +194,20 @@ internal static partial class VodkaChecks
         {
             int initialRequests=source.Requests;
             var future=offer with {Tag="v9.0.0"};
-            Check(pin.Tag=="v0.7.1" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
+            Check(pin.Tag=="v0.7.3" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
                 VodkaRuntime.PreferredOffer(null)==pin && VodkaRuntime.PreferredOffer(offer)==pin,
                 "offline and stale feeds prefer the bundled stable VODKA");
             Check(VodkaRuntime.PreferredOffer(future)==future &&
                 VodkaRuntime.PreferredOffer(pin with {Id=0, Published=default, Sha256=pin.Sha256.ToUpperInvariant()})==pin,
                 "newer online VODKA wins and matching web metadata uses the embedded archive");
+            var v072 = new VodkaBuild("v0.7.2", Guid.NewGuid().ToString("N"),
+                "1409b689d96a380bb0b36298226e581eb538212732ccae8a753325f211e23760", true);
+            Check(VodkaRuntime.ReusesShaderCache(v072,pin) &&
+                  !VodkaRuntime.ReusesShaderCache(v072 with {ArchiveHash=source.Digest},pin) &&
+                  !VodkaRuntime.ReusesShaderCache(v072,pin with {Sha256=source.Digest}) &&
+                  !VodkaRuntime.ReusesShaderCache(v072,pin with {Tag="v0.7.4"}) &&
+                  VodkaRuntime.SupportsTrainer(v072 with {Tag=pin.Tag}),
+                  "stable 0.7.3 supports native trainer plugins and reuses only the verified 0.7.2 cache");
             var zip=Path.Combine(home,"embedded-vodka.zip");
             Check(!Releases.CopyBundledVodka(pin with {Sha256=source.Digest},zip,default).GetAwaiter().GetResult() &&
                 !Releases.CopyBundledVodka(pin with {Bytes=pin.Bytes-1},zip,default).GetAwaiter().GetResult() && !File.Exists(zip),
@@ -221,7 +229,7 @@ internal static partial class VodkaChecks
         var d3d=Path.Combine(runtime.BuildPath(first),"D3D12");
         var redirected=Path.Combine(home,"externalD3D12");
         Directory.Move(d3d,redirected);
-        SaveJunction.Create(d3d,redirected);
+        DirectoryJunction.Create(d3d,redirected);
         try
         {
             Reject(()=>runtime.Ready(first),"redirected runtime directory cannot be launched");

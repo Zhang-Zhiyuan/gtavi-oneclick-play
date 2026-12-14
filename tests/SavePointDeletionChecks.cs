@@ -64,7 +64,7 @@ internal static partial class Program
         var play = Path.GetDirectoryName(midPath)!;
         var displaced = Path.Combine(home, "redirected-points");
         Directory.Move(play, displaced);
-        SaveJunction.Create(play, displaced);
+        DirectoryJunction.Create(play, displaced);
         try { Reject(() => Delete(middle), "a junction to valid ZIPs cannot authorize a deletion"); }
         finally { Directory.Delete(play, false); Directory.Move(displaced, play); }
         var engine = Path.Combine(root, "bin", "larp.exe");

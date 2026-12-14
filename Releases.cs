@@ -90,8 +90,6 @@ public sealed class Releases
     }
     internal string Home => home;
     static readonly IReadOnlyList<ReleaseInfo> pins = LoadPins("stable");
-    static readonly IReadOnlyList<ReleaseInfo> compatibility = LoadPins("compatible");
-    static readonly IReadOnlyList<ReleaseInfo> previews = LoadPins("preview");
     static T Catalog<T>(string name) where T : class
     {
         using var data=typeof(Releases).Assembly.GetManifestResourceStream($"LarpManager.{name}.json")!;
@@ -103,23 +101,22 @@ public sealed class Releases
         foreach(var r in rows) r.Validate();
         return rows;
     }
-    public static ReleaseInfo BuiltIn(GpuPlatform platform, string channel = "stable") =>
-        (channel=="preview" ? previews : pins).Single(r=>r.Platform==platform);
-    internal static ReleaseInfo Compatible(GpuPlatform platform) => compatibility.Single(r=>r.Platform==platform);
+    public static ReleaseInfo BuiltIn(GpuPlatform platform) => pins.Single(r => r.Platform == platform);
     internal static bool CanReturnToStable(string? current, ReleaseInfo target) =>
-        Packaged && target == BuiltIn(target.Platform) &&
-        previews.Any(p => p.BuildTag.Equals(current, StringComparison.OrdinalIgnoreCase));
+        Packaged && target == BuiltIn(target.Platform) && current != null &&
+        ReleaseInfo.Supports(current, target.Platform) &&
+        Regex.IsMatch(current, @"-(?:rc|alpha|beta)\b", RegexOptions.IgnoreCase) &&
+        ReleaseInfo.CompareVersions(current, target.BuildTag) > 0;
+
     internal static ReleaseInfo? PreferredOffer(ReleaseInfo? online, GpuPlatform platform, string channel)
     {
-        var pin = BuiltIn(platform, channel);
-        if (channel == "preview" && !Packaged) return online;
-        if (online == null) return pin;
-        int order = ReleaseInfo.CompareVersions(online.BuildTag, pin.BuildTag);
-        // The withdrawn v1.4.0-rc.1 can remain in a local release cache.
-        if (order < 0 || (order == 0 && pin.Preview && online.Tag != pin.Tag)) return pin;
-        return online;
+        // Preview builds are available only from an explicit online channel.
+        if (channel == "preview") return online is { Preview: true } ? online : null;
+        var pin = BuiltIn(platform);
+        return online == null || online.Preview || ReleaseInfo.CompareVersions(online.BuildTag, pin.BuildTag) < 0
+            ? pin : online;
     }
-    internal static bool IsBundled(ReleaseInfo release) => pins.Concat(compatibility).Concat(previews).Any(pin =>
+    internal static bool IsBundled(ReleaseInfo release) => pins.Any(pin =>
         pin.Preview == release.Preview && pin.Tag == release.Tag && pin.Asset == release.Asset && pin.Bytes == release.Bytes &&
         pin.Sha256.Equals(release.Sha256,StringComparison.OrdinalIgnoreCase));
     public static bool Packaged => LarpRuntimeBundles.Content.Included;

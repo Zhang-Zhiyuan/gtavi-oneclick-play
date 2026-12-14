@@ -11,22 +11,15 @@ $neededArchives = @($community.Project.ItemGroup.CommunityArchive | Where-Object
     $source = $_.Include
     $community.Project.ItemGroup.CommunityPart | Where-Object { $_.Archive -eq $source -and !(Test-Part $_) } | Select-Object -First 1
 })
-$larp = @(
-    foreach ($catalog in 'stable.json','compatible.json','preview.json') {
-        Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $catalog) | ConvertFrom-Json
-    }
-)
+$larp = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'stable.json') | ConvertFrom-Json
 $vodka = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'vodka.json') | ConvertFrom-Json
+if ($larp.Count -ne 2 -or @($larp | Where-Object { $_.Preview -or $_.Tag -notmatch '^v\d+\.\d+\.\d+$' }).Count -or
+    $vodka.Preview -or $vodka.Tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Only stable engine packages may be bundled.' }
 $pins = @(
     foreach ($item in $larp) {
         [PSCustomObject]@{ Asset=$item.Asset; Sha256=$item.Sha256; Bytes=$item.Bytes; Url="https://github.com/larpcity/larp/releases/download/$($item.Tag)/$($item.Asset)" }
     }
     [PSCustomObject]@{ Asset="vodka-$($vodka.Tag)-win64.zip"; Original=$vodka.Name; Sha256=$vodka.Sha256; Bytes=$vodka.Bytes; Url="https://github.com/skuza-oss/vodka/releases/download/$($vodka.Tag)/$($vodka.Name)" }
-    foreach ($vendor in 'nvidia','amd') {
-        $asset = "larp-keycaps-v1.3.0-$vendor.exe"
-        $digest = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "keycaps-$vendor.sha256")).Trim()
-        [PSCustomObject]@{ Asset=$asset; Sha256=$digest; Bytes=$null; Url="https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.10.2/$asset" }
-    }
     $neededArchives
 )
 foreach ($item in $pins) {

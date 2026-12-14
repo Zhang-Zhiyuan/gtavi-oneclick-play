@@ -105,13 +105,14 @@ internal static class LauncherSettingsChecks
             string folder = StoryTrainer.Folder(root);
             LocalFiles.Text(Path.Combine(folder, "package.txt"), "Kerosene " + StoryTrainer.Version);
             LocalFiles.Text(Path.Combine(folder, "enabled"), "1");
-            LocalFiles.Save(Path.Combine(home, "cache", "stable.json"), Releases.Compatible(GpuPlatform.Nvidia) with
-                { Checked = DateTimeOffset.UtcNow });
+            LocalFiles.Save(Path.Combine(home, "cache", "stable.json"), Releases.BuiltIn(GpuPlatform.Nvidia) with
+                { Tag="v1.3.0", Asset="larp-v1.3.0-windows-FULL.zip", Checked = DateTimeOffset.UtcNow });
             var upgrade = Reopen();
-            Check(((TextBlock)upgrade.FindName("ReleaseNote")).Text.Contains("修改器") &&
+            Check(!((TextBlock)upgrade.FindName("ReleaseNote")).Text.Contains("暂停加载") &&
+                ((TextBlock)upgrade.FindName("TrainerNote")).Text.Contains("v1.3.1") &&
                 ((Button)upgrade.FindName("InstallButton")).IsEnabled &&
                 ((TextBlock)upgrade.FindName("OnlineVersion")).Text == "v1.3.1",
-                "an older cached release cannot mask the new built-in stable or the trainer warning");
+                "an older cached release cannot mask the new built-in stable with trainer support");
             upgrade.Close();
             LocalFiles.Text(Path.Combine(root, "BUILD.txt"), "LarpCity v1.3.1 Windows NVIDIA");
             var newer = Reopen();
@@ -134,7 +135,7 @@ internal static class LauncherSettingsChecks
             }
             Switch("v1.3.0");
             Check(!HasWide(size) && !size.Text.Contains("1200") && rate.Text=="165" && LocalFiles.Hash(path)==wideHash,
-                "switching to the trainer build immediately hides unsupported resolution and preserves unsaved FPS");
+                "switching to the older build immediately hides unsupported resolution and preserves unsaved FPS");
             Switch("v1.3.1");
             Check(size.Text=="3840 × 1200" && rate.Text=="165" && LocalFiles.Hash(path)==wideHash,
                 "returning to stable restores the saved wide resolution without rewriting settings");

@@ -42,7 +42,7 @@ public static class Game
         var budget = cfg.GetValueOrDefault("stream_budget", "default");
         if (!FrameRates.Valid(fps) || !Picture.ValidStreamBudget(budget))
             throw new InvalidDataException("options.ini 中的帧率或流式加载预算无效。");
-        var start = new ProcessStartInfo(ManagedRuntime.EnginePath(root, exe, fps))
+        var start = new ProcessStartInfo(exe)
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
@@ -169,6 +169,7 @@ public static class Game
             catch (IOException) { /* The launcher closed while the runtime was preparing. */ }
         }
         TrainerSpawns? trainerSpawns = null;
+        IDisposable? trainerMount = null;
         try
         {
             string root = LocalFiles.BasePath(args[1]);
@@ -215,9 +216,8 @@ public static class Game
                     platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
                     var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
                     start = Engine(root, game, args[3], args[4], gpu, monitorMode);
-                    if (ManagedRuntime.IsEngine(root, start.FileName)) ManagedRuntime.Prepare(root);
                     CommunityDlssg.PrepareForLaunch(root, start);
-                    StoryTrainer.PrepareForLaunch(root, start);
+                    trainerMount = StoryTrainer.PrepareForLaunch(root, start);
                     engineVersion = LocalFiles.VersionAt(root);
                 }
                 start.Environment.Remove(TrainerSpawns.Variable);
@@ -243,8 +243,8 @@ public static class Game
                 writer.WriteLine($"{DateTime.Now:O}  {engineVersion}  {args[3]}  {args[4]}  PID {engine.Id}");
                 string target = engine.StartInfo.Environment.TryGetValue("LARP_FRAME_RATE", out var fps) ? fps + " FPS" : "游戏设置";
                 writer.WriteLine($"基础帧率目标 {target} · {engine.StartInfo.FileName}");
-                if (vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
-                    writer.WriteLine("已通过 VODKA 原生插件目录启用故事模式修改器。");
+                if (trainerMount != null || vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
+                    writer.WriteLine($"已通过 {(isVodka ? "VODKA" : "LARP")} 原生插件目录启用故事模式修改器。");
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
                 bool vodkaCommunity = vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
                 if (vodkaCommunity)
@@ -295,6 +295,6 @@ public static class Game
             Reply(0, e.Message);
             return 1;
         }
-        finally { trainerSpawns?.Dispose(); }
+        finally { trainerMount?.Dispose(); trainerSpawns?.Dispose(); }
     }
 }

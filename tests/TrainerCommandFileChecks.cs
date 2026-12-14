@@ -72,7 +72,7 @@ internal static class TrainerCommandFileChecks
         Check(!File.Exists(path), "a later cleanup retries after a transient read lock");
         string redirected = Path.Combine(root, "redirected");
         Directory.Move(data, redirected);
-        SaveJunction.Create(data, redirected);
+        DirectoryJunction.Create(data, redirected);
         try { first.Publish(command); throw new Exception("Accepted redirected trainer directory"); }
         catch (IOException) { Check(!File.Exists(Path.Combine(redirected, "lab.run")), "a junction cannot redirect a command publication"); }
         finally { Directory.Delete(data, false); Directory.Move(redirected, data); }

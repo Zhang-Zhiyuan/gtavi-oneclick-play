@@ -230,7 +230,7 @@
                         <Border x:Name="TrainerCard" Style="{StaticResource Card}" Margin="0,5,0,4">
                             <StackPanel>
                                 <TextBlock Text="故事模式修改器" FontSize="18" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Help}" Text="两套引擎共用修改器、启用状态和呼出键。安装或更改后，下次启动生效。"/>
+                                <TextBlock Style="{StaticResource Help}" Text="两套正式版引擎共用修改器和呼出键。安装或更改后，下次启动生效。"/>
                                 <TextBlock x:Name="TrainerNote" Style="{StaticResource Help}" Margin="0,6,0,8"/>
                                 <TextBlock x:Name="TrainerMenuHint" TextWrapping="Wrap" FontWeight="SemiBold"/>
                                 <TextBlock Text="方向键选择，Enter 确认，Backspace 返回。Xbox 手柄可按住 RB 再按十字键左。" Style="{StaticResource Help}" Margin="0,3,0,8"/>
@@ -381,10 +381,6 @@
                                 </Grid>
                                 <WrapPanel Margin="0,8,0,0">
                                     <Button x:Name="OfflineButton" Click="Offline_Click" Margin="0,3,7,0"/>
-                                    <Button x:Name="PreviewButton" Click="Preview_Click" Margin="0,3,7,0" ToolTip="测试版，首次启动会重新编译着色器，暂不支持故事模式修改器。可切回内置稳定版。"/>
-                                    <Button x:Name="CompatibilityButton" Click="Compatibility_Click" Margin="0,3,7,0" ToolTip="保留故事模式修改器、键鼠提示修正和配套高帧率组件"/>
-                                </WrapPanel>
-                                <WrapPanel Margin="0,3,0,0">
                                     <Button x:Name="ZipButton" Content="使用本地完整包…" Click="Zip_Click" Margin="0,3,7,0"/>
                                     <Button Content="LARP 发布页" Click="Page_Click" Margin="0,3,7,0"/>
                                     <Button Content="启动器发布页" Click="LauncherPage_Click" Margin="0,3,0,0"/>

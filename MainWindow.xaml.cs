@@ -162,7 +162,7 @@ public partial class MainWindow : Window
         }
         Set(TextLanguage,("keep","保留游戏内选择"));
         foreach(var language in GameTextLanguage.Choices) Set(TextLanguage,(language.Tag,language.Label));
-        Set(Channel,("stable","稳定版"),("preview","候选版 / 预发布"));
+        Set(Channel,("stable","稳定版"),("preview","候选版（仅在线）"));
         Set(PlatformBox,("auto","自动识别"),("amd","AMD Radeon"),("nvidia","NVIDIA"));
     }
     string ChannelValue => Value(Channel);
@@ -463,9 +463,7 @@ public partial class MainWindow : Window
         }
         FrameRateNote.Text=high
             ? $"基础渲染目标为 {rate} FPS。"
-                +(TargetPlatform==GpuPlatform.Nvidia && currentVersion=="v1.3.0" ? "官方 NVIDIA v1.3.0 将使用启动器内置的高帧率时钟。" :
-                  currentVersion is "v1.3.1" or "v1.3.1-amd" ? "LARP v1.3.1 原生支持高帧率。" :
-                  TargetPlatform==GpuPlatform.Amd && currentVersion=="v1.3.0-amd" ? "内置 Radeon 版原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
+                +(currentVersion is "v1.3.1" or "v1.3.1-amd" ? "LARP v1.3.1 原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
             : "可选择常用帧率，或输入 61–1000 FPS。此上限用于插帧前的基础渲染。";
     }
 
@@ -587,7 +585,7 @@ public partial class MainWindow : Window
             if (trainer.Enabled && StoryTrainer.Supports(currentVersion))
                 ReleaseNote.Text += " 更新后将暂停加载故事模式修改器。要继续使用，请保留当前版或在「安装与恢复」还原。";
             else if (currentVersion == null)
-                ReleaseNote.Text += " 如需故事模式修改器，请在「安装与恢复」选择修改器兼容版。";
+                ReleaseNote.Text += " 使用故事模式修改器请选择内置稳定版。";
         }
         if(cachedOnly && release!=null) ReleaseNote.Text+=" 版本信息来自上次检查。";
         RollbackNote.Text=previousVersion==null?"首次升级后，这里会显示可还原的版本。":"可还原至 "+previousVersion+"，保留个人存档与设置。";
@@ -602,16 +600,10 @@ public partial class MainWindow : Window
         bool canConfigure = currentVersion != null || needsRepair || settingsError == null;
         InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null && canConfigure);
         var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
-        var preview=Releases.BuiltIn(TargetPlatform??GpuPlatform.Nvidia,"preview");
         bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
         bool canReturn=pin!=null && Releases.CanReturnToStable(currentVersion,pin);
         OfflineButton.Content=(canReturn?"切回稳定版 ":"部署内置 ")+Releases.BuiltIn(TargetPlatform??GpuPlatform.Nvidia).Tag;
-        PreviewButton.Content="候选版 "+preview.Tag;
-        CompatibilityButton.Content="修改器兼容版 "+Releases.Compatible(TargetPlatform??GpuPlatform.Nvidia).Tag;
         OfflineButton.IsEnabled=!busy && !recovery && (canPin || canReturn) && Releases.Packaged && canConfigure;
-        PreviewButton.IsEnabled=!busy && !recovery && pin!=null && Releases.Packaged && canConfigure &&
-            (currentVersion==null || ReleaseInfo.CompareVersions(preview.BuildTag,currentVersion)>=0);
-        CompatibilityButton.IsEnabled=!busy && !recovery && pin!=null && Releases.Packaged && canConfigure;
         ZipButton.IsEnabled=!busy && (canDeploy||canPin) && !recovery && canConfigure;
         RollbackButton.IsEnabled=!busy && previousVersion!=null && !recovery;
         CacheFields.IsEnabled=!busy && currentVersion!=null && !needsRepair && !recovery;
@@ -627,7 +619,7 @@ public partial class MainWindow : Window
         bool available = VodkaSelected ? vodkaReady : !recovery && !needsRepair && !Switching;
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? "请先部署支持原生插件的 VODKA v0.7.1 或更新版本。" :
-            "请在「安装与恢复」选择「修改器兼容版 v1.3.0」。") :
+            "请在「安装与恢复」部署 LARP 正式版 v1.3.1，支持 NVIDIA 和 AMD。") :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
             !trainer.HostHealthy ? "修改器主文件待修复。" :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
@@ -640,8 +632,8 @@ public partial class MainWindow : Window
             trainer.QuickTools != TrainerQuickTools.Status.Conflict;
         TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
             !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
-            !trainerSupported ? (VodkaSelected ? "修改器设置已保留，切换到兼容版本后生效。" :
-                $"当前 LARP {currentVersion} 使用原版运行组件，修改器设置已保留。") :
+            !trainerSupported ? (VodkaSelected ? "修改器设置已保留，更新 VODKA 后生效。" :
+                $"当前 LARP {currentVersion} 暂不支持修改器，设置已保留。") :
             TrainerMenuKey.ConflictsWithGame(trainerMenuKey) ?
                 $"当前呼出键 {trainerMenuKey} 还可能{(trainerMenuKey == "F5" ? "切换强制步行模式" : "切换载具镜头回正模式")}，建议改用 Home 或其他空闲键。" :
             !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
@@ -981,15 +973,14 @@ public partial class MainWindow : Window
         if(target==null){Status("请选择显卡版本或检查官方发布。",true);return;}
         if(target.Platform!=TargetPlatform){Status("完整包与所选显卡版本不匹配。",true);return;}
         bool downgrade = explicitSwitch && currentVersion!=null && ReleaseInfo.CompareVersions(target.BuildTag,currentVersion)<0;
-        var edition = target==Releases.Compatible(target.Platform) ? "修改器兼容版" : "稳定版";
         if (downgrade &&
-            MessageBox.Show(this,$"将从 {currentVersion} 切换至{edition} {target.BuildTag}，保留存档与设置。首次启动可能重新编译着色器。继续吗？",
-                "切换至"+edition,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            MessageBox.Show(this,$"将从 {currentVersion} 切换至稳定版 {target.BuildTag}，保留存档与设置。首次启动可能重新编译着色器。继续吗？",
+                "切换至稳定版",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         if (target.Preview && currentVersion!=target.BuildTag &&
             MessageBox.Show(this,$"{target.BuildTag} 是候选测试版，可能出现卡顿或崩溃。首次启动可能需要重新编译着色器。故事模式修改器将暂停加载。存档和设置会保留。继续安装吗？",
                 "安装 LARP 候选版",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         if (!target.Preview && trainer.Enabled && StoryTrainer.Supports(currentVersion) && !StoryTrainer.Supports(target.BuildTag) &&
-            MessageBox.Show(this,$"安装 {target.BuildTag} 后将暂停加载故事模式修改器。可在「安装与恢复」切回兼容版。继续更新吗？",
+            MessageBox.Show(this,$"安装 {target.BuildTag} 后将暂停加载故事模式修改器，设置会保留。继续更新吗？",
                 "修改器兼容性",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         if(Switching && MessageBox.Show(this,"将此目录切换到 "+target.Platform.Label()+" 版，并备份原有运行文件和着色器缓存。继续吗？",
             "切换显卡版本",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -1020,14 +1011,6 @@ public partial class MainWindow : Window
     async void Offline_Click(object sender,RoutedEventArgs e)
     {
         if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform),explicitSwitch:true);
-    }
-    async void Preview_Click(object sender,RoutedEventArgs e)
-    {
-        if(TargetPlatform is {} platform)await Deploy(null,Releases.BuiltIn(platform,"preview"));
-    }
-    async void Compatibility_Click(object sender,RoutedEventArgs e)
-    {
-        if(TargetPlatform is {} platform)await Deploy(null,Releases.Compatible(platform),explicitSwitch:true);
     }
     async void Zip_Click(object sender,RoutedEventArgs e)
     {

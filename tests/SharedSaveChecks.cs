@@ -178,7 +178,7 @@ internal static class SharedSaveChecks
             var moved=Path.Combine(v,"backups","shared-saves",id,Path.GetFileName(link));
             Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
             LocalFiles.Save(Path.Combine(v,".oneclick-save-change.json"),new {Root=root,Id=id,PreviousRoot=(string?)null});
-            SaveJunction.Create(Path.Combine(v,".oneclick-save-"+id),canonical);
+            DirectoryJunction.Create(Path.Combine(v,".oneclick-save-"+id),canonical);
             Directory.Move(link,moved);
             Connect();
             Check(Read(root,"Interrupted")=="saved" && !File.Exists(Path.Combine(v,".oneclick-save-change.json")),"an interrupted junction swap restores the original and completes on retry");
@@ -202,7 +202,7 @@ internal static class SharedSaveChecks
             }
             Directory.Delete(link,false);
             var foreign=Directory.CreateDirectory(Path.Combine(home,"foreign")).FullName;
-            LocalFiles.Text(Path.Combine(foreign,"untouched"),"user");SaveJunction.Create(link,foreign);
+            LocalFiles.Text(Path.Combine(foreign,"untouched"),"user");DirectoryJunction.Create(link,foreign);
             Reject(()=>Connect(),"unregistered redirected profile is rejected");
             Check(File.ReadAllText(Path.Combine(foreign,"untouched"))=="user" && new DirectoryInfo(link).LinkTarget==foreign,"unrelated target preserved");
             Directory.Delete(link,false);

@@ -111,7 +111,7 @@ internal static class SharedSaves
         LocalFiles.Save(Pending(vodka.Root), change);
         try
         {
-            SaveJunction.Create(stage, target);
+            DirectoryJunction.Create(stage, target);
             if (!Same(Target(stage), target)) throw new IOException("共享存档连接校验失败。");
             if (previous != null) Merge(root, NativeSaves.Profile(previous), ct);
             if (independent) Merge(root, link, ct);

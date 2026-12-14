@@ -80,6 +80,13 @@ internal sealed partial class VodkaRuntime
     internal static bool SupportsTrainer(VodkaBuild build) =>
         ValidTag(build.Tag) && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") >= 0;
 
+    // Upstream explicitly preserves 0.7.2 translations and pipelines in the 0.7.3 hotfix.
+    // Only share for those two original archives, never for a repack or an unknown upgrade.
+    internal static bool ReusesShaderCache(VodkaBuild? previous, GitHubAsset next) =>
+        previous is { Tag: "v0.7.2" } && next is { Tag: "v0.7.3", Preview: false } &&
+        previous.ArchiveHash.Equals("1409b689d96a380bb0b36298226e581eb538212732ccae8a753325f211e23760", StringComparison.OrdinalIgnoreCase) &&
+        next.Sha256.Equals("6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047", StringComparison.OrdinalIgnoreCase);
+
     internal static string FrameMode(string? mode, GraphicsCard card)
     {
         if (card.Platform == GpuPlatform.Amd) return mode == "fsr2" ? mode : "off";
@@ -298,7 +305,7 @@ internal sealed partial class VodkaRuntime
         var previous = old == null ? null : Previous(old);
         var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, legacy)
         {
-            CacheId = upgrading ? Guid.NewGuid().ToString("N") : old?.CacheId,
+            CacheId = upgrading && !ReusesShaderCache(old, offer) ? Guid.NewGuid().ToString("N") : old?.CacheId,
             Rollback = upgrading ? old! with { Rollback = null } : previous
         };
         string stage = BuildPath(build);

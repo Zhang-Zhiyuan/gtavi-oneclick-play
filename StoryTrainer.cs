@@ -20,7 +20,14 @@ internal static class StoryTrainer
         internal bool Healthy => HostHealthy && QuickTools is not (TrainerQuickTools.Status.Damaged or TrainerQuickTools.Status.Conflict);
     }
     internal static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
-    internal static bool Supports(string? version) => version is "v1.3.0" or "v1.3.0-amd";
+    // SHA-256 of the stock engines in the two official Windows FULL archives.
+    static string? EngineHash(string? version) => version switch
+    {
+        "v1.3.1" => "8e0461e4868939d031b71e47aa9490d1a5b1c22535f41941280db9664ea2da96",
+        "v1.3.1-amd" => "a50d13ed91163236030e2c72ccb65831ed09431790933973930877d6afb95b96",
+        _ => null
+    };
+    internal static bool Supports(string? version) => EngineHash(version) != null;
     internal static bool Enabled(string root) => File.Exists(Path.Combine(Folder(root), "enabled"));
 
     static bool FilesMatch(string dir)
@@ -74,10 +81,10 @@ internal static class StoryTrainer
                 throw new IOException("请先部署支持原生插件的 VODKA v0.7.1 或更新版本。");
             return Path.Combine(vodka.BuildPath(build), "vodka.exe");
         }
-        var original = Path.Combine(root, "bin", "larp.exe");
-        string engine = File.Exists(original) ? ManagedRuntime.EnginePath(root, original, "60") : original;
-        if (!ManagedRuntime.IsEngine(root, engine))
-            throw new IOException("此修改器需要启动器配套的 NVIDIA 或 AMD 版 LARP v1.3.0。");
+        var engine = Path.Combine(root, "bin", "larp.exe");
+        LocalFiles.NoLinks(engine);
+        if (EngineHash(LocalFiles.VersionAt(root)) is not {} expected || LocalFiles.Hash(engine) != expected)
+            throw new IOException("请校验并修复 LARP v1.3.1 正式版（NVIDIA 或 AMD），或先停用修改器。");
         return engine;
     }
 
@@ -85,20 +92,35 @@ internal static class StoryTrainer
     {
         var bin = Path.GetDirectoryName(engine)!;
         bool vodka = Path.GetFileName(engine).Equals("vodka.exe", StringComparison.OrdinalIgnoreCase);
-        if (vodka && File.Exists(Path.Combine(bin, "xinput1_4.dll")))
-            throw new IOException("VODKA 目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
+        if (File.Exists(Path.Combine(bin, "xinput1_4.dll")))
+            throw new IOException("运行目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
         var folders = vodka ? new[] { Path.Combine(bin, "mods") } : new[] {
-            Path.Combine(root, "mods"), Path.Combine(root, "bin", "mods"), Path.Combine(bin, "mods"),
+            Path.Combine(root, "mods"), Path.Combine(bin, "mods"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "larp", "mods") };
         foreach (var dir in folders)
             foreach (var name in new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName })
                 if (File.Exists(Path.Combine(dir, name)))
                     throw new IOException("检测到另一份 " + Path.Combine(dir, name) + "。同名组件只能加载一份，可停用启动器里的修改器。");
+        if (!vodka) _ = FreeModPath(root);
+    }
+
+    // Stock LARP scans these two paths. Never repurpose even an empty user directory.
+    static string FreeModPath(string root)
+    {
+        foreach (var path in new[] { Path.Combine(root, "bin", "mods"), Path.Combine(root, "mods") })
+        {
+            try { _ = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return path; }
+            catch (DirectoryNotFoundException) { return path; }
+        }
+        throw new IOException(@"LARP 的 bin\mods 和 mods 均已存在。请保留一个空闲路径，或停用启动器修改器。");
     }
 
     internal static void ConfigureLaunch(string root, System.Diagnostics.ProcessStartInfo start)
     {
-        if (!Enabled(root) || !ManagedRuntime.IsEngine(root, start.FileName)) return;
+        if (!Enabled(root) || !Supports(LocalFiles.VersionAt(root))) return;
+        if (!string.Equals(start.FileName, CompatibleEngine(root), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("LARP 启动路径与安装记录不一致。");
         CheckLaunch(root, start);
     }
 
@@ -120,19 +142,25 @@ internal static class StoryTrainer
         if (!Enabled(root) || !VodkaRuntime.SupportsTrainer(build)) return;
         if (!string.Equals(start.FileName, Path.Combine(vodka.BuildPath(build), "vodka.exe"), StringComparison.OrdinalIgnoreCase))
             throw new IOException("VODKA 启动路径与安装记录不一致。");
-        string folder = Folder(root), mods = Path.Combine(folder, "mods");
         CheckLaunch(root, start);
+        start.Environment["LARP_MODS_DIR"] = PrepareMods(root);
+    }
+
+    static string PrepareMods(string root)
+    {
+        string folder = Folder(root), mods = Path.Combine(folder, "mods");
         LocalFiles.NoLinks(mods);
         foreach (var file in Directory.EnumerateFiles(mods))
         {
             var ext = Path.GetExtension(file);
             if (!ext.Equals(".dll", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".asi", StringComparison.OrdinalIgnoreCase)) continue;
+            LocalFiles.NoLinks(file);
             if (!new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName }.Contains(Path.GetFileName(file), StringComparer.OrdinalIgnoreCase))
                 throw new IOException("修改器目录发现其他插件，请先移出或停用修改器。" + Path.GetFileName(file));
         }
         TrainerQuickTools.Ensure(folder);
         TrainerMenuKey.PrepareForLaunch(root);
-        start.Environment["LARP_MODS_DIR"] = mods;
+        return mods;
     }
 
     internal static void SetEnabled(string root, bool on, VodkaRuntime? vodka = null)
@@ -152,13 +180,12 @@ internal static class StoryTrainer
     }
 
     // Called with the install lock held, while no engine is using the private mod directory.
-    internal static void PrepareForLaunch(string root, System.Diagnostics.ProcessStartInfo start)
+    internal static IDisposable? PrepareForLaunch(string root, System.Diagnostics.ProcessStartInfo start)
     {
-        if (start.Environment.TryGetValue(LaunchVariable, out var on) && on == "1" && ManagedRuntime.IsEngine(root, start.FileName))
-        {
-            TrainerQuickTools.Ensure(Folder(root));
-            TrainerMenuKey.PrepareForLaunch(root);
-        }
+        if (!start.Environment.TryGetValue(LaunchVariable, out var on) || on != "1") return null;
+        if (!string.Equals(start.FileName, Path.Combine(root, "bin", "larp.exe"), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("LARP 启动路径与安装记录不一致。");
+        return DirectoryJunction.Temporary(FreeModPath(root), PrepareMods(root));
     }
 
     static bool PackageMod(string name) => name is "mods/Kerosene.asi" or "mods/ViceHook.dll" ||

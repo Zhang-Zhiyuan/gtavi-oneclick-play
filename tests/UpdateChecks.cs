@@ -98,8 +98,9 @@ internal static class UpdateChecks
             ReleaseInfo.CompareVersions("v1.4.0-rc.3-test10","v1.4.0-rc.3-test2")>0,"numbered test builds compare naturally");
 
         string build = Path.Combine(home, "BUILD.txt");
-        var shortRc = Releases.BuiltIn(GpuPlatform.Nvidia, "preview");
-        var shortAmd = Releases.BuiltIn(GpuPlatform.Amd, "preview");
+        var shortRc = Releases.BuiltIn(GpuPlatform.Nvidia) with
+            { Tag="v1.4-rc.1", Preview=true, Asset=RuntimeName("v1.4-rc.1"), Sha256=Hash, CacheNote="FULL" };
+        var shortAmd = shortRc with { Tag="v1.4-amd-rc.1", Asset="larp-v1.4-amd-rc.1-windows-amd-FULL.zip" };
         var beforeRc = shortRc with { Tag="v1.3.1-rc.4", Asset=RuntimeName("v1.3.1-rc.4") };
         var withdrawn = shortRc with { Tag="v1.4.0-rc.1", Asset=RuntimeName("v1.4.0-rc.1") };
         var later = shortRc with { Tag="v1.4-rc.2", Asset=RuntimeName("v1.4-rc.2") };
@@ -123,16 +124,20 @@ internal static class UpdateChecks
             var selected = Releases.SelectRelease(candidates,true,pin.Platform)!;
             File.WriteAllText(build,$"LarpCity {pin.BuildTag} - Windows {pin.Platform} (FULL) [Test]\nBranch: main");
             Check(pin.Preview && selected.BuildTag==pin.BuildTag && LocalFiles.BuildVersion(home)==pin.BuildTag &&
-                Releases.IsBundled(selected) && !Releases.IsBundled(selected with {Preview=false}) &&
-                !Releases.IsBundled(selected with {Sha256=Hash}) &&
+                !Releases.IsBundled(selected) && !Releases.IsBundled(selected with {Preview=false}) &&
+                !Releases.IsBundled(selected with {Sha256=Releases.BuiltIn(pin.Platform).Sha256}) &&
                 Releases.SelectRelease(candidates,false,pin.Platform)==null && selected.SeparateCache("v1.3.1"),
                 $"{pin.Platform} preview channel, installed header, exact package and stable channel isolation");
         }
         if(Releases.Packaged)
         {
             ReleaseInfo? Pick(ReleaseInfo? version) => Releases.PreferredOffer(version,GpuPlatform.Nvidia,"preview");
-            Check(Pick(null)==shortRc && Pick(beforeRc)==shortRc && Pick(withdrawn)==shortRc && Pick(later)==later,
-                "offline RC supersedes stale/withdrawn packages without blocking later official previews");
+            var stable = Releases.BuiltIn(GpuPlatform.Nvidia);
+            Check(Pick(null)==null && Pick(stable)==null && Pick(shortRc)==shortRc && Pick(later)==later &&
+                Releases.PreferredOffer(later,GpuPlatform.Nvidia,"stable")==stable &&
+                Releases.CanReturnToStable(shortRc.BuildTag,stable) && !Releases.CanReturnToStable("v1.4.0",stable) &&
+                !Releases.CanReturnToStable(shortRc.BuildTag,stable with { Sha256=Hash }),
+                "only stable is embedded, online RCs stay opt-in and only pinned stable can replace a newer RC");
         }
         File.WriteAllText(build, "LarpCity v1.3.1 - Windows AMD (FULL)");
         Check(LocalFiles.BuildVersion(home) == "v1.3.1-amd" && GraphicsAdapters.Installed(home) == GpuPlatform.Amd,
@@ -312,27 +317,37 @@ internal static class UpdateChecks
         var fallback=await new LauncherUpdate(site).Check(default);
         Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
             "live launcher API and rate-limited website agree: "+launcher.Tag);
+        var folder=Path.Combine(home,"vodka");
+        var vodka=await Task.WhenAll(new VodkaRuntime(folder,api.Feed).Latest(default),
+            new VodkaRuntime(folder,site.Feed).Latest(default));
+        Check(!vodka[0].Preview && !vodka[1].Preview && vodka[0].Tag==vodka[1].Tag &&
+              vodka[0].Name==VodkaRuntime.AssetName && vodka[1].Name==VodkaRuntime.AssetName &&
+              vodka[0].Bytes==vodka[1].Bytes && vodka[0].Sha256==vodka[1].Sha256,
+            $"live VODKA API and rate-limited website agree: {vodka[0].Tag} ({vodka[0].Bytes} bytes)");
+        if (Releases.BundledVodka?.Tag==vodka[0].Tag)
+            Check(Releases.IsBundledVodka(vodka[0]), "VODKA release matches the embedded archive");
         foreach(var gpu in new[]{GpuPlatform.Nvidia,GpuPlatform.Amd})
         foreach(var channel in new[]{"stable","preview"})
         {
             var pair=await Task.WhenAll(api.Check(channel,default,gpu),site.Check(channel,default,gpu));
             Check(pair[0].Platform==gpu && pair[0].BuildTag==pair[1].BuildTag && pair[0].Bytes==pair[1].Bytes && pair[0].Sha256==pair[1].Sha256,
                 $"live API and fallback {gpu} {channel}: {pair[0].BuildTag} ({pair[0].Bytes} bytes)");
+            if (channel=="stable" && pair[0].BuildTag==Releases.BuiltIn(gpu).BuildTag)
+                Check(Releases.IsBundled(pair[0]), $"{gpu} stable release matches the embedded archive");
         }
         var root=Path.Combine(home,"runtime");
         var installer=new Installer(root);
-        var compatible=Releases.Compatible(GpuPlatform.Nvidia);
         var stable=Releases.BuiltIn(GpuPlatform.Nvidia);
         var preview=api.Cached("preview",GpuPlatform.Nvidia)!;
-        await installer.Install(await api.Package(compatible,Progress,default),compatible,null,Progress,default);
+        await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
         string controls=Path.Combine(root,"controls.ini");
         File.AppendAllText(controls,"\n; Update audit\n");
         string before=LocalFiles.Hash(controls);
         string marker=Path.Combine(root,"cache","upgrade-test.txt");
-        LocalFiles.Text(marker,compatible.BuildTag);
+        LocalFiles.Text(marker,stable.BuildTag);
         await installer.Install(await api.Package(preview,Progress,default),preview,null,Progress,default);
         Check(LocalFiles.VersionAt(root)==preview.BuildTag && LocalFiles.Hash(controls)==before,
-            "downloaded official NVIDIA preview installs over the compatibility build and preserves controls: "+preview.BuildTag);
+            "downloaded official NVIDIA preview installs over the stable build and preserves controls: "+preview.BuildTag);
         if(ReleaseInfo.CompareVersions(stable.BuildTag,preview.BuildTag)>0 && !stable.SeparateCache(preview.BuildTag))
         {
             string probe=Path.Combine(root,"cache","preview-test.txt");
@@ -345,7 +360,7 @@ internal static class UpdateChecks
                   LocalFiles.Hash(controls)==before, "compatible preview cache survives rollback from the stable build");
         }
         installer.Rollback();
-        Check(LocalFiles.VersionAt(root)==compatible.BuildTag && LocalFiles.Hash(controls)==before &&
-              File.ReadAllText(marker)==compatible.BuildTag,"rollback restores the compatibility build, controls and original cache");
+        Check(LocalFiles.VersionAt(root)==stable.BuildTag && LocalFiles.Hash(controls)==before &&
+              File.ReadAllText(marker)==stable.BuildTag,"rollback restores the stable build, controls and original cache");
     }
 }

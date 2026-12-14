@@ -175,8 +175,7 @@ public sealed partial class Installer
         // Only a deliberate switch to a pinned local build can cross the downgrade guard.
         // Extract still verifies the entire archive before changing any runtime files.
         if(prior!=null && ReleaseInfo.CompareVersions(release.BuildTag,prior)<0 &&
-            !(allowPinnedSwitch && Releases.Packaged &&
-              (release==Releases.Compatible(release.Platform) || Releases.CanReturnToStable(prior,release))))
+            !(allowPinnedSwitch && Releases.CanReturnToStable(prior, release)))
             throw new IOException("所选版本低于本机版本。请在「安装与恢复」中使用还原点或可用的内置版本。");
         bool switchPlatform=GraphicsAdapters.Installed(Root) is {} installed && installed!=release.Platform;
         RecordVersion(prior);
