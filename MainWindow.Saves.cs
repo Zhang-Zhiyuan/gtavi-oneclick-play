@@ -62,8 +62,8 @@ public partial class MainWindow
             var points = SavePoints.Read(root);
             PointsBox.ItemsSource = points;
             PointsBox.SelectedItem = (!newest ? points.Find(p => p.Id == selected) : null) ?? points.FirstOrDefault();
-            PointsNote.Text = points.Count == 0 ? "还没有备份。在游戏中保存并退出后，可点「立即备份」。" :
-                "可按时间选择备份，预览后只恢复需要的槽位。";
+            PointsNote.Text = points.Count == 0 ? "还没有进度备份。在游戏中保存并退出后，可点「立即备份」。" :
+                $"共 {points.Count} 份，占用 {SavePoint.FormatSize(points.Sum(p => p.Size))}。可按时间恢复或批量删除。";
         }
         catch (Exception ex) { PointsNote.Text = "读取备份失败。" + ex.Message; }
         UpdateSaveButtons();
@@ -91,6 +91,24 @@ public partial class MainWindow
     {
         if (PointsBox.SelectedItem is SavePoint point)
             await ImportSaves(SavePoints.Archive(RootBox.Text, point), false, point);
+    }
+
+    async void DeletePoints_Click(object sender, RoutedEventArgs e)
+    {
+        if (!DeletePointsButton.IsEnabled || PointsBox.SelectedItem is not SavePoint point) return;
+        string root = RootBox.Text, message = "";
+        var displayed = PointsBox.Items.Cast<SavePoint>().ToArray();
+        await Work(async (progress, ct) =>
+        {
+            LocalFiles.RequireStopped(root);
+            var dialog = new DeletePointsWindow(displayed, point) { Owner = this };
+            if (dialog.ShowDialog() != true) throw new OperationCanceledException();
+            var selected = dialog.Selected;
+            progress.Report(new("正在核对所选备份…"));
+            await Task.Run(() => SavePoints.Delete(root, displayed, selected, ct), ct);
+            message = $"已删除 {selected.Length} 份进度备份，共 {SavePoint.FormatSize(selected.Sum(p => p.Size))}。";
+        }, "", false, () => message);
+        if (!closing) RefreshPoints(RootBox.Text);
     }
 
     Task PrepareSharedSaves()
@@ -157,6 +175,7 @@ public partial class MainWindow
         PointsBox.IsEnabled = idle && PointsBox.Items.Count > 0;
         CreatePointButton.IsEnabled = ExportAllButton.IsEnabled;
         RestorePointButton.IsEnabled = ImportZipButton.IsEnabled && PointsBox.SelectedItem is SavePoint;
+        DeletePointsButton.IsEnabled = installed && PointsBox.SelectedItem is SavePoint;
         OpenSavesButton.IsEnabled = idle && Directory.Exists(Path.Combine(RootBox.Text, NativeSaves.RelativeProfile));
         SaveBackupsButton.IsEnabled = idle && Directory.Exists(Path.Combine(RootBox.Text, "backups", "saves"));
     }

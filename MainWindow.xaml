@@ -289,10 +289,13 @@
                                               Content="启动游戏前自动备份" Click="BackupBeforePlay_Click"/>
                                     <TextBlock Text="进度备份" FontSize="18" FontWeight="SemiBold"/>
                                 </DockPanel>
-                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="两套引擎共用最近 5 份备份。内容相同时跳过，手动导出的 ZIP 和导入前的备份单独保留。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="两套引擎共用最近 5 份进度备份。内容相同时跳过。关闭自动备份后，已有备份仍会保留。"/>
                                 <DockPanel Margin="0,9,0,0">
-                                    <Button DockPanel.Dock="Right" x:Name="CreatePointButton" Content="立即备份" Click="CreatePoint_Click" Margin="8,0,0,0"/>
-                                    <Button DockPanel.Dock="Right" x:Name="RestorePointButton" Content="预览与恢复…" Click="RestorePoint_Click" Margin="8,0,0,0"/>
+                                    <Button DockPanel.Dock="Right" x:Name="DeletePointsButton" Content="删除备份…" Click="DeletePoints_Click"
+                                            Padding="9,5" Margin="8,0,0,0" Foreground="#993529" Background="#FFF6F3" BorderBrush="#E7C6BE"
+                                            ToolTip="按时间选择一份或多份进度备份，核对后删除"/>
+                                    <Button DockPanel.Dock="Right" x:Name="CreatePointButton" Content="立即备份" Click="CreatePoint_Click" Padding="9,5" Margin="8,0,0,0"/>
+                                    <Button DockPanel.Dock="Right" x:Name="RestorePointButton" Content="预览与恢复…" Click="RestorePoint_Click" Padding="9,5" Margin="8,0,0,0"/>
                                     <ComboBox x:Name="PointsBox" AutomationProperties.Name="备份时间、槽位数及大小" SelectionChanged="Point_Changed"/>
                                 </DockPanel>
                                 <TextBlock x:Name="PointsNote" Style="{StaticResource Help}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>

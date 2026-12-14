@@ -1,0 +1,29 @@
+<Window x:Class="LarpManager.DeletePointsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="删除进度备份" Width="518" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#192D29" Background="#F1F4F2"
+        FocusManager.FocusedElement="{Binding ElementName=Cancel}">
+    <StackPanel Margin="22,18">
+        <TextBlock Text="选择要删除的备份" FontSize="20" FontWeight="SemiBold"/>
+        <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="#435A51"
+                   Text="只删除勾选的进度备份。当前游戏存档、手动导出的 ZIP、导入和合并前的备份都会保留。"/>
+        <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" x:Name="ToggleAll" Click="ToggleAll_Click" Padding="12,4"/>
+            <Button DockPanel.Dock="Right" x:Name="Older" Click="Older_Click" Padding="12,4" Margin="0,0,8,0" Content="只选旧备份"/>
+            <TextBlock x:Name="CountText" VerticalAlignment="Center" Foreground="#435A51" AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+        <Border Background="White" BorderBrush="#D1DED6" BorderThickness="1" CornerRadius="5" Padding="12,4">
+            <ScrollViewer MaxHeight="205" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Choices" AutomationProperties.Name="可删除的进度备份"/>
+            </ScrollViewer>
+        </Border>
+        <TextBlock x:Name="Warning" Foreground="#963929" Margin="0,12,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="Cancel" Content="取消" IsCancel="True" Padding="18,7" Margin="0,0,8,0"/>
+            <Button x:Name="Confirm" Click="Confirm_Click" Padding="16,7" Foreground="White" Background="#A93629"
+                    BorderBrush="#A93629" FontWeight="SemiBold"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

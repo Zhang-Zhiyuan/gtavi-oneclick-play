@@ -7,9 +7,11 @@ namespace LarpManager;
 // following redirected directories while an owned file is being verified.
 internal static class PinnedFiles
 {
-    internal static bool MarkForDeletion(SafeFileHandle file)
+    internal static bool MarkForDeletion(SafeFileHandle file) => SetDeletePending(file, true);
+
+    internal static bool SetDeletePending(SafeFileHandle file, bool pending)
     {
-        byte remove = 1;
+        byte remove = pending ? (byte)1 : (byte)0;
         return SetFileInformationByHandle(file, 4 /* FileDispositionInfo */, ref remove, 1);
     }
 

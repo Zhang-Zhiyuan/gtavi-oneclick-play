@@ -8,7 +8,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LarpManager;
 
-internal static class Program
+internal static partial class Program
 {
     static readonly CancellationToken Token = CancellationToken.None;
     static int passed;
@@ -352,9 +352,10 @@ internal static class Program
         var backupToggle = (CheckBox)win.FindName("BackupBeforePlay");
         var backupButton = (Button)win.FindName("CreatePointButton");
         var restoreButton = (Button)win.FindName("RestorePointButton");
+        var deleteButton = (Button)win.FindName("DeletePointsButton");
         var points = (ComboBox)win.FindName("PointsBox");
-        Check(backupToggle.IsChecked == true && backupButton.IsEnabled && !restoreButton.IsEnabled,
-            "automatic backups default on and empty history disables restore");
+        Check(backupToggle.IsChecked == true && backupButton.IsEnabled && !restoreButton.IsEnabled && !deleteButton.IsEnabled,
+            "automatic backups default on and empty history disables restore and delete");
         backupToggle.IsChecked = false;
         backupToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(!Preferences.Load(home).BackupBeforePlay, "opt out persists immediately");
@@ -368,7 +369,7 @@ internal static class Program
         backupButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         elapsed.Restart();
         while (!restoreButton.IsEnabled && elapsed.Elapsed.TotalSeconds < 12) { RenderPending(); Thread.Sleep(15); }
-        Check(restoreButton.IsEnabled && points.SelectedItem is SavePoint { Count: 3 } && points.Items.Count == 1,
+        Check(restoreButton.IsEnabled && deleteButton.IsEnabled && points.SelectedItem is SavePoint { Count: 3 } && points.Items.Count == 1,
             "manual UI backup works while automatic backups are disabled");
         string header = "unix time 1797044598, process 31932\nlarp: unhandled exception 0x80000003 at test.dll";
         LocalFiles.Text(EngineCrash.Log(root), header);
@@ -465,6 +466,8 @@ internal static class Program
         Launch();
         Check(SavePoints.Read(root).Single() == first && !Preferences.Load(home).BackupBeforePlay,
             "Play respects opt-out across settings saves without deleting backups");
+        ((TabControl)window.FindName("Tabs")).SelectedItem = window.FindName("SavesTab");
+        DeletePointUi(window, root);
         window.Close();
     }
     [STAThread]
@@ -499,6 +502,7 @@ internal static class Program
             Packages(home, source, target);
             Recovery(target);
             BackupChecks(home);
+            DeletePointChecks(home);
             if (args is ["--native", var root]) NativeRoundTrip(root, home);
             RepairIncomplete(home);
             Ui(source, home);
