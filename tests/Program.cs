@@ -495,6 +495,8 @@ internal static partial class Program
             if(args is ["--runtimes"]){RuntimeChecks.Run(home);return;}
             if(args is ["--trainer-settings"]){RuntimeChecks.TrainerSettingsChecks(home);return;}
             if(args is ["--trainer-spawns"]){TrainerSpawnChecks.Run(home);return;}
+            if(args is ["--gyro-devices"]){GyroDeviceChecks.Run(home);return;}
+            if(args is ["--gyro"]){GyroChecks.Run(home);return;}
             if(args is ["--settings"]){LauncherSettingsChecks.Run(home);return;}
             if(args is ["--startup"]){StartupChecks.Run(home);return;}
             if(args is ["--cache"]){CacheChecks.Run(home);return;}

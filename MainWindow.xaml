@@ -216,6 +216,39 @@
                                 </DockPanel>
                             </StackPanel>
                         </Border>
+                        <Border Style="{StaticResource Card}" Margin="0,9,0,0">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,7">
+                                    <Button DockPanel.Dock="Right" x:Name="GyroTest" Content="检测手柄" Click="GyroTest_Click" Padding="10,4"/>
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Text="手柄体感瞄准"/>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Help}" Text="北通、澳加狮、易速马等手柄需向电脑提供陀螺仪数据。两套引擎共用此设置，下次启动生效。"/>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Text="启用方式" Style="{StaticResource Label}"/><ComboBox x:Name="GyroMode" AutomationProperties.Name="体感启用方式"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="灵敏度" Style="{StaticResource Label}"/><ComboBox x:Name="GyroGain" AutomationProperties.Name="体感灵敏度"/></StackPanel>
+                                    <StackPanel Grid.Column="4"><TextBlock Text="防抖" Style="{StaticResource Label}"/><ComboBox x:Name="GyroDamping" AutomationProperties.Name="体感防抖"/></StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="GyroHint" Margin="0,7,0,0" Style="{StaticResource Help}"/>
+                                <TextBlock x:Name="GyroResult" Margin="0,7,0,0" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <Expander x:Name="GyroAdvanced" Header="方向与微调" Margin="0,8,0,0">
+                                    <StackPanel Margin="4,8,4,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                            <StackPanel><TextBlock Text="左右转动方式" Style="{StaticResource Label}"/><ComboBox x:Name="GyroHorizontal" AutomationProperties.Name="左右转动方式"/></StackPanel>
+                                            <StackPanel Grid.Column="2"><TextBlock Text="垂直灵敏度比例" Style="{StaticResource Label}"/><ComboBox x:Name="GyroVertical" AutomationProperties.Name="体感垂直比例"/></StackPanel>
+                                            <StackPanel Grid.Column="4"><TextBlock Text="摇杆死区补偿" Style="{StaticResource Label}"/><ComboBox x:Name="GyroOffset" AutomationProperties.Name="体感死区补偿"/></StackPanel>
+                                        </Grid>
+                                        <WrapPanel Margin="0,8,0,5" VerticalAlignment="Center">
+                                            <CheckBox x:Name="GyroFlipX" Content="左右反向" VerticalAlignment="Center" Margin="0,4,18,4"/>
+                                            <CheckBox x:Name="GyroFlipY" Content="上下反向" VerticalAlignment="Center" Margin="0,4,18,4"/>
+                                            <Button Content="恢复推荐参数" Click="GyroReset_Click" Padding="10,4"/>
+                                        </WrapPanel>
+                                        <TextBlock Style="{StaticResource Help}" Text="慢转没反应时逐档增加死区补偿，轻动就跳时降低。若已用厂商软件将体感映射到右摇杆，请关闭其中一处映射。"/>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
                             <StackPanel>
                                 <TextBlock Text="游戏内性能监控" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>

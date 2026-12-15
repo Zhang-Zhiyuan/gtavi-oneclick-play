@@ -176,6 +176,7 @@ public static class LocalFiles
 
 public sealed class Preferences
 {
+    public GyroOptions Gyro {get;set;} = new();
     public string Engine {get;set;}="larp";
     public string VodkaRoot {get;set;}="";
     public string VodkaConsole {get;set;}="series-s";
@@ -204,6 +205,7 @@ public sealed class Preferences
         Preferences p=new();
         try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); }
         catch(Exception ex) when(ex is IOException or InvalidDataException or JsonException) { }
+        p.Gyro = p.Gyro?.Normalize() ?? new();
         if(string.IsNullOrWhiteSpace(p.InstallRoot))
         {
             var adjacent=Path.Combine(AppContext.BaseDirectory,"Larp");

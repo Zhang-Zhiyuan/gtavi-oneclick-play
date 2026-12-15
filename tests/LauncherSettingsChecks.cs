@@ -42,12 +42,17 @@ internal static class LauncherSettingsChecks
             Check(((TextBlock)window.FindName("ConsoleNote")).Text.Contains("超过主机默认值"), "Series S reports the effective lower streaming limit");
             Choice("StreamBudget").SelectedIndex = 0;
             Choice("TextLanguage").SelectedIndex = 1;
+            Check(Choice("GyroMode").SelectedIndex == 0 && Choice("GyroDamping").SelectedIndex == 1,
+                "gyro defaults to off with balanced filtering");
+            Choice("GyroMode").SelectedIndex = 2;
+            Choice("GyroGain").SelectedIndex = 3;
+            ((CheckBox)window.FindName("GyroFlipY")).IsChecked = true;
             Choice("Fps").Text = "165";
             Choice("Input").SelectedIndex = 1;
             using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.Read)) Save();
             Check(!Status().Contains("设置已保存") && GameTextLanguage.Read(root) == "en" &&
                 Picture.Load(root) == initial && File.ReadAllText(location) == "previous" &&
-                Preferences.Load(home).Input == "mnk", "locked preferences roll back picture, directory and language together");
+                Preferences.Load(home) is { Input: "mnk", Gyro.Mode: 0 }, "locked preferences roll back picture, directory and language together");
             using (File.Open(location, FileMode.Open, FileAccess.Read, FileShare.Read)) Save();
             Check(GameTextLanguage.Read(root) == "en" && Picture.Load(root) == initial &&
                 Preferences.Load(home).Input == "mnk", "a locked game path leaves all other settings intact");
@@ -60,6 +65,8 @@ internal static class LauncherSettingsChecks
                 Picture.Load(root).Fps == "165" && Preferences.Load(home).Input == "auto" &&
                 File.ReadAllText(location).Trim() == game, "retry commits all pending changes together");
 
+            Check(Preferences.Load(home).Gyro == new GyroOptions { Mode=2, Gain=125, InvertY=true },
+                "LARP saves shared gyro settings");
             Choice("Fps").Text = "144";
             Choice("EngineBox").SelectedIndex = 1;
             var external = Picture.Load(root) with { Resolution = "1920x1080", Quality = "balanced" };

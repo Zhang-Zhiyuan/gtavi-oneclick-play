@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         RootBox.Text = prefs.InstallRoot;
         GameBox.Text = prefs.GameDir;
         SetupChoices();
+        SetupGyro();
         SetupEngines();
         larpKeyboardNote = KeyboardNote.Text;
         VodkaAutoClean.IsChecked = prefs.VodkaAutoClean;
@@ -689,6 +690,7 @@ public partial class MainWindow : Window
             VodkaConsole=saveVodka ? Value(ConsoleMode) : prefs.VodkaConsole,
             VodkaResolution=saveVodka ? Value(Resolution) : prefs.VodkaResolution,
             VodkaFrames=saveVodka ? VodkaProfile.FrameOption(PictureFromControls()) : prefs.VodkaFrames,
+            Gyro=saveLaunch || saveVodka ? ReadGyro() : prefs.Gyro,
             VodkaInput=saveVodka ? Value(Input) : prefs.VodkaInput,
             VodkaFollowLarpKeys=FollowLarpKeys.IsChecked == true,
             VodkaPerformanceHud=saveVodka ? Value(MonitorMode) : prefs.VodkaPerformanceHud,
@@ -888,7 +890,7 @@ public partial class MainWindow : Window
             Status($"正在启动 {engine}…");
             bool rendered = await Game.Start(RootBox.Text, GameBox.Text, Value(ConsoleMode), Value(Input), Value(MonitorMode),
                 Value(MonitorSide) == "left", watch.Token, Observe,
-                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null);
+                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null, prefs.Gyro);
             if (VodkaSelected == useVodka)
                 Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
                     $"{engine} 仍在运行，尚未检测到主窗口出画面。可打开运行日志查看着色器编译进度。");

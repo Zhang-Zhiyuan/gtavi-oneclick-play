@@ -126,8 +126,14 @@ internal static partial class VodkaChecks
             Check(File.ReadAllText(mapped).Contains("Y = F, E") && File.ReadAllText(mapped).Contains("NativeAim = 0") &&
                 File.ReadAllText(keys).Contains("enabled = off") && File.ReadAllText(keys).Contains("MoveLeft = Z"),
                 "VODKA-only install uses launcher bindings and retains independent F10 settings intact");
+            Check(ButtonAt("GyroTest").IsEnabled && Choice("GyroMode").Items.Count == 4, "VODKA exposes motion settings and probe");
+            Choice("GyroMode").SelectedIndex = 3;
+            Choice("GyroHorizontal").SelectedIndex = 2;
+            Choice("GyroOffset").SelectedIndex = 3;
             follow.IsChecked = false;
             Choice("EngineBox").SelectedIndex = 0;
+            Check(Choice("GyroMode").SelectedIndex == 3 && Choice("GyroHorizontal").SelectedIndex == 2,
+                "gyro follows engine switch without discarding edits");
             Check(follow.Visibility == Visibility.Collapsed, "LARP never shows the VODKA layout switch");
             Choice("ConsoleMode").SelectedIndex = 1;
             Choice("EngineBox").SelectedIndex = 1;
@@ -148,6 +154,7 @@ internal static partial class VodkaChecks
                 "returning to VODKA preserves pending edits");
             Save();
             var saved = Preferences.Load(home);
+            Check(saved.Gyro == new GyroOptions { Mode=3, Horizontal=2, Compensation=18 }, "VODKA saves shared gyro settings");
             Check(!saved.VodkaFollowLarpKeys && saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
                 saved.VodkaInput == "mnk" && saved.VodkaPerformanceHud == "detailed" && saved.VodkaHudOnLeft == true &&
                 saved.Console == "series-x" && saved.Input == "auto", "VODKA preferences persist independently");

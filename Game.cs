@@ -116,12 +116,13 @@ public static class Game
 
     public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
         bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null,
-        Action<int, string>? onLog = null, Preferences? vodka = null)
+        Action<int, string>? onLog = null, Preferences? vodka = null, GyroOptions? gyro = null)
     {
         ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
+        GyroRuntime.SetRequest(start, gyro ?? vodka?.Gyro);
         if (vodka != null) game = Path.GetFullPath(game);
         string engineRoot = vodka?.VodkaRoot ?? root;
         string name = vodka == null ? "LARP" : "VODKA";
@@ -225,6 +226,7 @@ public static class Game
                     trainerMount = StoryTrainer.PrepareForLaunch(root, start);
                     engineVersion = LocalFiles.VersionAt(root);
                 }
+                string? motion = GyroRuntime.Configure(start, isVodka);
                 start.Environment.Remove(TrainerSpawns.Variable);
                 foreach (var folder in isVodka ? new[] { "logs", "data" } : new[] { "logs", "data", "cache" })
                 {
@@ -233,6 +235,7 @@ public static class Game
                 }
                 log = Path.Combine(engineRoot, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
                 writer = new StreamWriter(new FileStream(log, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
+                if (motion != null) writer.WriteLine(motion);
                 if (start.Environment.TryGetValue(StoryTrainer.LaunchVariable, out var trainerOn) && trainerOn == "1")
                 {
                     try { trainerSpawns = new TrainerSpawns(StoryTrainer.Folder(root), start, Guid.ParseExact(args[5], "N")); }
