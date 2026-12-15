@@ -155,7 +155,7 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         Store(root, detailEdits, saveLanguage, []);
 
     internal void Store(string root, IReadOnlyDictionary<string, string>? detailEdits, Action? saveLanguage,
-        IReadOnlyList<(string Path, string? Text)> launchFiles)
+        IReadOnlyList<(string Path, string? Text)> launchFiles, string? input = null)
     {
         Validate();
         var settings=Path.Combine(root,LocalFiles.Picture);
@@ -201,10 +201,10 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
         // destination is in use or the game's language profile fails validation.
         (string Path, string? Text)[] changes = [(options, nextOptions), (managerRate, nextRate),
             (providerPath, nextProvider), (settings, nextPicture), ..launchFiles];
-        Commit(changes, saveLanguage);
+        Commit(changes, saveLanguage, input is "auto" or "mnk" ? LarpControls.Find(root) : null);
     }
 
-    internal static void Commit(IReadOnlyList<(string Path, string? Text)> changes, Action? saveLanguage)
+    internal static void Commit(IReadOnlyList<(string Path, string? Text)> changes, Action? saveLanguage, string? enableKeyboardAt = null)
     {
         var written = new Stack<(string Path, byte[]? Previous)>();
         try
@@ -218,6 +218,8 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
                 LocalFiles.Text(path, next);
                 written.Push((path, old));
             }
+            if (enableKeyboardAt != null && LarpControls.Enable(enableKeyboardAt) is {} previousKeys)
+                written.Push((enableKeyboardAt, previousKeys));
             saveLanguage?.Invoke();
         }
         catch

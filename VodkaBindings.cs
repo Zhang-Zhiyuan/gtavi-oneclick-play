@@ -22,12 +22,22 @@ internal static class VodkaBindings
     internal static string PathFor(VodkaRuntime runtime, bool follow) =>
         Path.Combine(runtime.Data, follow ? "oneclick-larp-bindings.ini" : "bindings.ini");
 
-    static string? Read(string path)
+    internal static string? Read(string path, bool strictUtf8 = false)
     {
         LocalFiles.NoLinks(path);
         if (Directory.Exists(path)) throw new IOException("键位文件路径被目录占用。" + path);
         if (!File.Exists(path)) return null;
         if (new FileInfo(path).Length > 512 * 1024) throw new IOException("键位文件异常过大，已保留原文件。" + path);
+        // VODKA edits its own bindings as UTF-8. Keep its BOM when changing
+        // flags and never round-trip invalid bytes through replacement chars.
+        if (strictUtf8)
+        {
+            try { return new UTF8Encoding(false, true).GetString(File.ReadAllBytes(path)); }
+            catch (DecoderFallbackException ex)
+            {
+                throw new InvalidDataException("VODKA 独立键位需要 UTF-8 编码，已保留原文件。" + path, ex);
+            }
+        }
         // LARP also accepts UTF-16 with a BOM and legacy comments.
         return File.ReadAllText(path, Encoding.UTF8);
     }
@@ -46,7 +56,7 @@ internal static class VodkaBindings
         return result;
     }
 
-    static string? Key(string key)
+    internal static string? Key(string key)
     {
         string s = key.ToUpperInvariant();
         if (s.Length == 1 && char.IsAsciiLetterOrDigit(s[0])) return s;
@@ -87,7 +97,7 @@ internal static class VodkaBindings
         return parsed.Length != 0 || fallback.Length == 0 ? parsed : [fallback];
     }
 
-    internal static string Convert(string? controls, string? native, string input)
+    internal static string Convert(string? controls, string? native, string input, bool forVodka=true)
     {
         var source = Parse(controls ?? "");
         var preset = source.GetValueOrDefault("profile")?.ToLowerInvariant();
@@ -174,28 +184,33 @@ internal static class VodkaBindings
             ["AircraftYawRight"] = One("E","flight_yaw_right","flightyawright"),
             ["AircraftGear"] = One("G","flight_gear","flightgear")
         };
+        // Menu input drops mouse button presses. Keep the launcher's middle
+        // click for X, but put its usable keyboard alternative on the cap.
+        if (forVodka && keys["X"] == "MOUSE3, B") keys["X"] = "B, MOUSE3";
+
         // VODKA consumes MoveUp/Down as throttle and rejects pitch bindings
         // already in use. Prefer LARP's free alternatives, normally Num8/Num5.
         var used = new HashSet<string>();
         // A generic modifier overlaps either side. Treat hexadecimal VK names
         // for letters and modifiers the same as the names written by F10.
-        static string[] Physical(string key)
+        static string[] Physical(string key) => VodkaKeyGuide.Physical(key);
+        // The pilot's yaw buttons do not suppress stick axes. Classic's
+        // A/D would roll and yaw at the same time. Prefer its Num7/9.
+        if (forVodka && keys["KeyboardDriving"] == "1")
         {
-            if (key.StartsWith("0x", StringComparison.Ordinal))
+            var axes = new HashSet<string>(new[] { "MoveUp","MoveDown","MoveLeft","MoveRight",
+                "LookUp","LookDown","LookLeft","LookRight","RightStickMouse","Focus" }
+                .SelectMany(name => keys[name].Split(", ")).SelectMany(Physical));
+            foreach (var side in new[] { "Left", "Right" })
             {
-                var code = byte.Parse(key.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                key = code switch
-                {
-                    1 => "MOUSE1", 2 => "MOUSE2", 4 => "MOUSE3", 5 => "MOUSE4", 6 => "MOUSE5",
-                    16 => "SHIFT", 17 => "CTRL", 18 => "ALT", 32 => "SPACE",
-                    0xA0 => "LSHIFT", 0xA1 => "RSHIFT", 0xA2 => "LCTRL", 0xA3 => "RCTRL",
-                    0xA4 => "LALT", 0xA5 => "RALT", >= 0x60 and <= 0x69 => $"NUM{code - 0x60}",
-                    >= 0x70 and <= 0x7B => $"F{code - 0x6F}",
-                    _ when char.IsAsciiLetterOrDigit((char)code) => ((char)code).ToString(),
-                    _ => key
-                };
+                string name = "AircraftYaw" + side;
+                string suffix = side.ToLowerInvariant();
+                var candidates = Bind("", "flight_yaw_" + suffix, "flightyaw" + suffix);
+                if (axes.Overlaps(Physical(keys[name])) && candidates.FirstOrDefault(k =>
+                        !axes.Overlaps(Physical(k)) && !VodkaKeyGuide.Reserved(k)) is { } alternative)
+                    keys[name] = alternative;
+                axes.UnionWith(Physical(keys[name]));
             }
-            return key is "SHIFT" or "CTRL" or "ALT" ? ["L" + key, "R" + key] : [key];
         }
         bool Reserve(string key)
         {
@@ -224,9 +239,25 @@ internal static class VodkaBindings
         AddAlternate("RS", "MOUSE3");
         AddAlternate("LB", "MOUSE4");
         AddAlternate("RB", "MOUSE5");
-        string Pitch(string a, string b, string fallback) => List(Bind(fallback,a,b).Where(Reserve));
+        string Pitch(string a, string b, string fallback) => List(Bind(fallback,a,b).Where(k => !VodkaKeyGuide.Reserved(k) && Reserve(k)));
         keys["AircraftPitchForward"] = Pitch("flight_pitch_down","flightpitchdown","NUM8");
         keys["AircraftPitchBack"] = Pitch("flight_pitch_up","flightpitchup","NUM5");
+        // Q is taken by yaw in the pilot seat. VODKA's Space fallback
+        // requires Space to be X only, whereas this layout binds it to A.
+        // Retain the player's first free flight alternate, never a second
+        // action on an occupied key or a new key on an explicit unbind.
+        string[] CanonicalKeys(string id) => keys[id].Split(", ").Select(VodkaKeyGuide.Canonical).ToArray();
+        var yaw = CanonicalKeys("AircraftYawLeft").Concat(CanonicalKeys("AircraftYawRight")).ToHashSet();
+        if (forVodka && keys["KeyboardDriving"] == "1" && keys["RB"] != "none" &&
+            CanonicalKeys("RB").All(yaw.Contains) && !VodkaKeyGuide.PilotSpaceAvailable(CanonicalKeys))
+        {
+            foreach (string key in Bind("", "flight_fire","flightfire"))
+            {
+                if (VodkaKeyGuide.Reserved(key) || used.Overlaps(Physical(key))) continue;
+                AddAlternate("RB", key);
+                break;
+            }
+        }
         var vehicleAim = Keys(local.GetValueOrDefault("VehicleAim"),"MOUSE2").FirstOrDefault();
         keys["VehicleAim"] = vehicleAim == null ? "none" : Reserve(vehicleAim) ? vehicleAim : "MOUSE2";
         // Keep VODKA-only actions only when they won't steal a LARP key.
@@ -250,9 +281,7 @@ internal static class VodkaBindings
             + string.Join("\n", keys.Select(k => $"{k.Key} = {k.Value}")) + "\n";
     }
 
-    static string? Source(string larp) => Read(Path.Combine(larp, "controls.ini"))
-        ?? Read(Path.Combine(larp, "data", "7952987A", "controls.ini"))
-        ?? Read(Path.Combine(larp, "bin", "controls.ini"));
+    static string? Source(string larp) => LarpControls.Find(larp) is {} path ? Read(path) : null;
 
     // Read the exact plan that would be used by the next launch. Opening the
     // panel must not write files or reload bindings in a running game.
@@ -260,13 +289,14 @@ internal static class VodkaBindings
     {
         if (input == "pad") return "仅手柄模式不使用键鼠映射。";
         string? text;
-        if (runtime == null) text = Convert(Source(larp), null, input);
+        if (runtime == null) text = Convert(Source(larp), null, input, forVodka:false);
         else
         {
             var plan = Plan(larp, runtime, input, follow);
             text = plan.Text ?? Read(plan.Path);
         }
         if (string.IsNullOrWhiteSpace(text)) return "尚无独立键位文件。首次启动后可在 VODKA 的 F10 → Controls 查看。";
+        if (runtime!=null) return new VodkaKeyGuide(text).Summary();
         var keys = Parse(text);
         string KeyText(string id, bool first = false)
         {
@@ -299,8 +329,6 @@ internal static class VodkaBindings
         if (keys.GetValueOrDefault("KeyboardDriving")?.ToLowerInvariant() is "1" or "true" or "on")
         {
             rows.Add($"驾驶　手刹 {KeyText("Handbrake")}　喇叭 {KeyText("Horn")}　车灯 {KeyText("Headlights")}");
-            if (runtime != null)
-                rows.Add($"VODKA 驾驶时，车辆菜单用十字键左（{KeyText("DpadLeft")}）。右摇杆即使显示鼠标方向，也可用上面的方向键位。");
         }
         return string.Join("\n", rows);
         static bool Unbound(string value) => value.ToLowerInvariant() is "none" or "off" or "unbound";

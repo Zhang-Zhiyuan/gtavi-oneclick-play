@@ -208,6 +208,19 @@ internal static partial class VodkaChecks
                   !VodkaRuntime.ReusesShaderCache(v072,pin with {Tag="v0.7.4"}) &&
                   VodkaRuntime.SupportsTrainer(v072 with {Tag=pin.Tag}),
                   "stable 0.7.3 supports native trainer plugins and reuses only the verified 0.7.2 cache");
+            var v073 = v072 with { Tag = pin.Tag, ArchiveHash = pin.Sha256 };
+            var v074 = pin with { Tag = "v0.7.4", Sha256 = "68840b0ab0dfd82e68d96279dc5f6e663bf672932fbd152afbe37ad07d847e4b" };
+            var v075 = pin with { Tag = "v0.7.5", Sha256 = "7470b853d01d175240aa90221274b3f174489d6c28a905cfe10da053b3536607" };
+            var installed074 = v072 with { Tag = v074.Tag, ArchiveHash = v074.Sha256.ToUpperInvariant() };
+            Check(VodkaRuntime.ReusesShaderCache(v072, v074) && VodkaRuntime.ReusesShaderCache(v073, v074) &&
+                  VodkaRuntime.ReusesShaderCache(v072, v075) && VodkaRuntime.ReusesShaderCache(v073, v075) &&
+                  VodkaRuntime.ReusesShaderCache(installed074, v075), "verified 0.7.4 and 0.7.5 upgrades reuse VSH5 and PSOs across skipped versions");
+            Check(!VodkaRuntime.ReusesShaderCache(v073, v075 with { Name = "source.zip" }) &&
+                  !VodkaRuntime.ReusesShaderCache(v073, v075 with { Preview = true }) &&
+                  !VodkaRuntime.ReusesShaderCache(v073, v075 with { Sha256 = v074.Sha256 }) &&
+                  !VodkaRuntime.ReusesShaderCache(v073 with { ArchiveHash = v074.Sha256 }, v075) &&
+                  !VodkaRuntime.ReusesShaderCache(v073, v075 with { Tag = "v0.7.6" }) &&
+                  !VodkaRuntime.ReusesShaderCache(installed074, pin), "cache sharing rejects mismatches, previews, unknown builds and downgrades");
             var zip=Path.Combine(home,"embedded-vodka.zip");
             Check(!Releases.CopyBundledVodka(pin with {Sha256=source.Digest},zip,default).GetAwaiter().GetResult() &&
                 !Releases.CopyBundledVodka(pin with {Bytes=pin.Bytes-1},zip,default).GetAwaiter().GetResult() && !File.Exists(zip),

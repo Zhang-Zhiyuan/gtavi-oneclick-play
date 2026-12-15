@@ -80,11 +80,13 @@ public partial class MainWindow : Window
         Choose(ConsoleMode, prefs.Console == "series-x" ? "series-x" : "series-s");
         UpdateConsoleNote();
         FollowLarpKeys.IsChecked = prefs.VodkaFollowLarpKeys;
+        VodkaGuide.IsChecked = prefs.VodkaKeyGuideEnabled;
         FollowLarpKeys.Checked += (_,_) => ShowKeyboardNote();
         FollowLarpKeys.Unchecked += (_,_) => ShowKeyboardNote();
         Input.SelectionChanged += (_, _) => ShowKeyboardNote();
         ButtonPrompts.SelectionChanged += (_, _) => ShowKeyboardNote();
         Choose(ButtonPrompts, Game.PromptChoice(prefs.ButtonPrompts));
+        SetupGameplay();
         Choose(Input, prefs.Input is "auto" or "pad" ? prefs.Input : "mnk");
         MonitorMode.SelectionChanged += (_, _) => MonitorSide.IsEnabled = PerformanceMode.ShowsHardware(Value(MonitorMode));
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
@@ -250,12 +252,7 @@ public partial class MainWindow : Window
             !File.ReadAllText(gamePath).Trim().Equals(next.GameDir, StringComparison.OrdinalIgnoreCase)))
             writes.Add((gamePath, next.GameDir + Environment.NewLine));
         writes.Add((Preferences.FilePath(preferencesFolder), System.Text.Json.JsonSerializer.Serialize(next, LocalFiles.Json)));
-        string selection = Value(TextLanguage);
-        picture.Store(root, DetailEdits(), () =>
-        {
-            if (selection != "keep" && selection != loadedTextLanguage)
-                GameTextLanguage.Apply(root, selection);
-        }, writes);
+        picture.Store(root, DetailEdits(), () => StoreGameProfile(next), writes, next.Input);
         prefs = next;
         loadedPicture = picture;
         savedPicture = picture;
@@ -697,8 +694,10 @@ public partial class MainWindow : Window
             VodkaFrames=saveVodka ? VodkaProfile.FrameOption(PictureFromControls()) : prefs.VodkaFrames,
             Gyro=saveLaunch || saveVodka ? ReadGyro() : prefs.Gyro,
             ButtonPrompts=saveLaunch || saveVodka ? Game.PromptChoice(Value(ButtonPrompts)) : prefs.ButtonPrompts,
+            Gameplay=saveLaunch || saveVodka ? ReadGameplay() : prefs.Gameplay,
             VodkaInput=saveVodka ? Value(Input) : prefs.VodkaInput,
-            VodkaFollowLarpKeys=FollowLarpKeys.IsChecked == true,
+            VodkaFollowLarpKeys=saveVodka ? FollowLarpKeys.IsChecked == true : prefs.VodkaFollowLarpKeys,
+            VodkaKeyGuideEnabled=saveVodka ? VodkaGuide.IsChecked == true : prefs.VodkaKeyGuideEnabled,
             VodkaPerformanceHud=saveVodka ? Value(MonitorMode) : prefs.VodkaPerformanceHud,
             VodkaHudOnLeft=saveVodka ? Value(MonitorSide) == "left" : prefs.VodkaHudOnLeft,
             VodkaFps=saveVodka ? (FrameRates.IsHigh(Fps.Text.Trim()) ? Fps.Text.Trim() : "default") : prefs.VodkaFps,

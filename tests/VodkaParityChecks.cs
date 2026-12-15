@@ -48,7 +48,8 @@ internal static partial class VodkaChecks
         {
             var mapping = runtime.Command(first, game, "series-x", "auto", "off", Old, input, prompts: style).Environment;
             string expected = input == "pad" && style != "playstation" ? "xbox" : style;
-            Check(mapping["LARP_PROMPTS"] == expected && mapping["LARP_MNK"] == (input == "pad" ? "0" : "1"),
+            Check(mapping["LARP_PROMPTS"] == expected && mapping["LARP_MNK"] == (input == "pad" ? "0" : "1") &&
+                mapping["LARP_HIDE_PAD_CURSOR"] == "1",
                 $"VODKA {input} / {style} uses {expected} without changing input");
         }
         var auto = runtime.Command(first, game, "series-x", "auto", "off", Old, "auto", "hardware").Environment;
@@ -68,6 +69,15 @@ internal static partial class VodkaChecks
         prefs.Store(home);
         var ini = Path.Combine(root, LocalFiles.Picture);
         var keys = Path.Combine(runtime.Data, "bindings.ini");
+        LocalFiles.Text(keys, "\uFEFFEnabled=no\r\nNativeAim=0  # 视角\r\n");
+        Check(VodkaProfile.InputFlags(keys, "mnk") == "\uFEFFEnabled=1\r\nNativeAim=1  # 视角\r\n",
+            "direct mouse preserves the UTF-8 BOM, original line endings and comments");
+        File.WriteAllBytes(keys, [.."Enabled=0\n# "u8, 0xff]);
+        try { VodkaProfile.InputFlags(keys, "auto"); throw new Exception("expected invalid UTF-8"); }
+        catch (InvalidDataException) { Check(File.ReadAllBytes(keys)[^1] == 0xff, "invalid VODKA keyboard encoding cannot be overwritten"); }
+        using (var file = File.Create(keys)) file.SetLength(512 * 1024 + 1);
+        try { VodkaProfile.InputFlags(keys, "auto"); throw new Exception("expected file size guard"); }
+        catch (IOException) { Check(VodkaProfile.InputFlags(keys, "pad") == null, "oversized VODKA profiles are rejected only when needed"); }
         LocalFiles.Text(ini, "[picture]\n# personal\nframe_rate = 40\nupscaler = dlss\nupscaler_mode = quality\nfirst_person_fov = 90\n[untested]\nrt_dynamic_shadows = on\n");
         LocalFiles.Text(keys, "# keys\nenabled = off\nNativeAim=0 # saved\nMoveLeft = Z\n");
         Check(VodkaProfile.InputFlags(keys, "pad") == null && VodkaProfile.InputFlags(keys, "auto") is {} automatic &&
@@ -127,6 +137,9 @@ internal static partial class VodkaChecks
                 ButtonAt("TrainerInstall").IsEnabled && ButtonAt("SensorButton").IsEnabled,
                 "VODKA-only launch exposes input, trainer, sensors and native frame setting");
             var follow = (CheckBox)win.FindName("FollowLarpKeys");
+            var guide = (CheckBox)win.FindName("VodkaGuide");
+            Check(guide.Visibility==Visibility.Visible && guide.IsChecked==true && guide.Content.ToString()!.Contains("F2"),
+                "VODKA keyboard guide defaults on for automatic input");
             Check(follow.Visibility == Visibility.Visible && follow.IsChecked == true && follow.IsEnabled &&
                 ((TextBlock)win.FindName("KeyboardNote")).Text.Contains("LARP"), "automatic input follows LARP by default");
             Save();
@@ -137,6 +150,8 @@ internal static partial class VodkaChecks
             Check(ButtonAt("GyroTest").IsEnabled && Choice("GyroMode").Items.Count == 4, "VODKA exposes motion settings and probe");
             Check(Choice("ButtonPrompts").Items.Count == 4 && Choice("ButtonPrompts").SelectedIndex == 0,
                 "old preferences default to automatic prompts for both engines");
+            Check(((TextBlock)win.FindName("PromptNote")).Text.Contains("切回键鼠"),
+                "the automatic mode explains in-game hand-off");
             var preview = (Expander)win.FindName("KeyPreview");
             preview.IsExpanded = true;
             Check(((TextBlock)win.FindName("KeyList")).Text.Contains("D + J"), "UI shows the next launch's synchronized ignition keys");
@@ -145,7 +160,11 @@ internal static partial class VodkaChecks
             Choice("GyroHorizontal").SelectedIndex = 2;
             Choice("GyroOffset").SelectedIndex = 3;
             follow.IsChecked = false;
+            guide.IsChecked = false;
             Choice("EngineBox").SelectedIndex = 0;
+            Check(Preferences.Load(home) is {VodkaFollowLarpKeys:true, VodkaKeyGuideEnabled:true},
+                "switching engines does not commit pending VODKA keyboard options");
+            Check(guide.Visibility==Visibility.Collapsed, "VODKA guide is hidden when switching to LARP");
             Check(Choice("GyroMode").SelectedIndex == 3 && Choice("GyroHorizontal").SelectedIndex == 2,
                 "gyro follows engine switch without discarding edits");
             Check(follow.Visibility == Visibility.Collapsed, "LARP never shows the VODKA layout switch");
@@ -153,6 +172,7 @@ internal static partial class VodkaChecks
                 "fixed Xbox prompts follow the engine change");
             Choice("ConsoleMode").SelectedIndex = 1;
             Choice("EngineBox").SelectedIndex = 1;
+            Check(guide.IsChecked==false && follow.IsChecked==false, "both pending keyboard options return with the VODKA draft");
             Choice("PresetBox").SelectedIndex = 3;
             Choice("FrameGen").SelectedIndex = 2;
             Check(((TextBlock)win.FindName("RenderNote")).Text.Contains("社区 DLSS-G 2×") &&
@@ -171,12 +191,18 @@ internal static partial class VodkaChecks
             Save();
             var saved = Preferences.Load(home);
             Check(saved.ButtonPrompts == "xbox", "VODKA saves fixed prompts separately from keyboard choice");
+            Check(!saved.VodkaKeyGuideEnabled, "guide opt-out survives engine changes and saving");
             Check(saved.Gyro == new GyroOptions { Mode=3, Horizontal=2, Compensation=18 }, "VODKA saves shared gyro settings");
             Check(!saved.VodkaFollowLarpKeys && saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
                 saved.VodkaInput == "mnk" && saved.VodkaPerformanceHud == "detailed" && saved.VodkaHudOnLeft == true &&
                 saved.Console == "series-x" && saved.Input == "auto", "VODKA preferences persist independently");
             Check(GameTextLanguage.Read(shared) == "zh-hans" && !File.Exists(Path.Combine(shared, LocalFiles.Picture)),
                 "VODKA language uses the shared game profile without writing LARP graphics");
+            Check(Program.ReadGameplay(shared) == (3,0,4) && Choice("AimStrength").IsEnabled,
+                "VODKA direct mouse saves the same assisted gameplay profile");
+            Choice("Targeting").SelectedIndex = 3;
+            Check(!Choice("AimStrength").IsEnabled, "keeping the game's aim setting also keeps its strength");
+            Choice("Targeting").SelectedIndex = 0;
             Check(File.ReadAllText(keys) == "# keys\nenabled = 1\nNativeAim=1 # saved\nMoveLeft = Z\n",
                 "direct mouse mode restores only disabled flags, retaining custom bindings and comments");
             string rendered = File.ReadAllText(ini);
@@ -186,6 +212,7 @@ internal static partial class VodkaChecks
             Choice("Fps").Text = "60";
             Choice("Input").SelectedIndex = 2;
             Check(!preview.IsExpanded && preview.Visibility == Visibility.Collapsed, "pad-only mode clears the keyboard preview");
+            Check(guide.Visibility==Visibility.Collapsed, "no keyboard guide in controller-only mode");
             Check(!follow.IsEnabled && follow.IsChecked == false, "gamepad-only skips keyboard sync and remembers the opt-out");
             Save();
             Check(Preferences.Load(home).VodkaInput == "pad" && VodkaProfile.Load(root, Preferences.Load(home), Old) is { Fps:"60", Quality:"balanced" },
@@ -225,6 +252,22 @@ internal static partial class VodkaChecks
         var shader = Path.Combine(runtime.CacheFor(first), "shaders", "01", new string('b',62));
         var data = new byte[44]; "VSH2"u8.CopyTo(data); data[8] = 32; "DXBC"u8.CopyTo(data.AsSpan(12));
         LocalFiles.AtomicWrite(shader, f => f.Write(data));
+        var v5 = Path.Combine(runtime.CacheFor(first), "shaders", "02", new string('c',62));
+        var v5bytes = new byte[128];
+        data.CopyTo(v5bytes, 0);
+        "VSH5"u8.CopyTo(v5bytes);
+        v5bytes[36] = 32;
+        LocalFiles.AtomicWrite(v5, f => f.Write(v5bytes));
+        var invalidV5 = v5.Replace(new string('c',62), new string('d',62));
+        v5bytes[36] = 40;
+        LocalFiles.AtomicWrite(invalidV5, f => f.Write(v5bytes));
+        var blobs = Path.Combine(runtime.CacheFor(first), "pipelines", "blobs");
+        string ManifestName(char value) => Path.Combine(blobs, $"warm-manifest-v2-{new string(value,64)}.bin");
+        byte[] manifest = [.."VICMAN02"u8, ..Enumerable.Repeat((byte)0xaa, 32), ..new byte[64]];
+        LocalFiles.AtomicWrite(ManifestName('a'), f => f.Write(manifest));
+        LocalFiles.AtomicWrite(ManifestName('b'), f => f.Write(manifest));
+        Array.Fill(manifest, (byte)0xcc, 8, 32);
+        LocalFiles.AtomicWrite(ManifestName('c'), f => f.Write(manifest, 0, manifest.Length - 1));
         string custom = Path.Combine(runtime.CacheFor(first),"other.txt");
         LocalFiles.Text(custom,"keep");
         var sync = new Preferences { InstallRoot=shared, VodkaRoot=root, GameDir=game, VodkaInput="auto" };
@@ -252,10 +295,15 @@ internal static partial class VodkaChecks
         runtime.Restore(quiet,default,true);
         Upgrade("v0.7.3");
         KeyboardParity(sync, runtime);
+        GuideChecks(home);
         var candidate = runtime.ReviewCaches(default);
-        Check(candidate.Count == 1, "only recognized files in superseded VODKA caches are offered");
+        Check(candidate.Count == 3 && candidate.Selection!.ContainsKey(v5) && candidate.Selection.ContainsKey(ManifestName('a')),
+            "superseded VODKA caches include VSH5 and manifests whose identities match the filename");
         LocalFiles.AtomicWrite(shader, f => f.Write(data));
-        Check(runtime.ReviewCaches(default, candidate).Count == 0 && File.Exists(shader), "changed VODKA cache is skipped after preview");
+        Check(runtime.ReviewCaches(default, candidate).Count == 2 && File.Exists(shader) && !File.Exists(v5) && !File.Exists(ManifestName('a')),
+            "only unchanged VODKA caches are cleaned after preview");
+        Check(File.Exists(invalidV5) && File.Exists(ManifestName('b')) && File.Exists(ManifestName('c')),
+            "mismatched DXBC length, wrong manifest identity and truncated records are preserved");
         Check(runtime.ReviewCaches(default, runtime.ReviewCaches(default)).Count == 1 && !File.Exists(shader) && File.ReadAllText(custom)=="keep",
             "VODKA cleanup preserves unrelated files and shared data");
         var current = runtime.Installed()!;

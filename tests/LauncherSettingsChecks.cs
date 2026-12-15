@@ -11,14 +11,67 @@ internal static class LauncherSettingsChecks
         Console.WriteLine("PASS " + description);
     }
 
+    static void CheckInputFiles(string root)
+    {
+        var file = Path.Combine(root, "controls.ini");
+        var data = Path.Combine(root, "data", "7952987A", "controls.ini");
+        var bin = Path.Combine(root, "bin", "controls.ini");
+        void Save(string input) => Picture.Recommended.Store(root, null, null, [], input);
+        Save("auto");
+        Check(LarpControls.Find(root) == null, "automatic input never creates a missing keyboard profile");
+        LocalFiles.Text(bin, "enabled=0\n");
+        LocalFiles.Text(data, "");
+        File.WriteAllText(data, "# 自定义键位\nEnabled = False # 关闭\n", Encoding.BigEndianUnicode);
+        var disabled = File.ReadAllBytes(data);
+        Save("pad");
+        Check(disabled.SequenceEqual(File.ReadAllBytes(data)), "controller-only never rewrites a disabled keyboard");
+        LocalFiles.Text(file, "");
+        Save("auto");
+        Check(new FileInfo(file).Length == 0 && disabled.SequenceEqual(File.ReadAllBytes(data)),
+            "the empty root profile takes precedence over data and bin");
+        File.Delete(file);
+        Save("mnk");
+        var be = Encoding.BigEndianUnicode;
+        Check(File.ReadAllBytes(data).SequenceEqual(be.GetPreamble().Concat(be.GetBytes("# 自定义键位\nEnabled = 1 # 关闭\n"))) &&
+            File.ReadAllText(bin) == "enabled=0\n", "direct mouse restores only the active UTF-16BE profile");
+        byte[] legacy = [0xef,0xbb,0xbf, .."enabled=0  ; "u8, 0xe9, .."\r\nenabled= # blank\r\n"u8];
+        File.WriteAllBytes(file, legacy);
+        Save("auto");
+        legacy[3 + "enabled=".Length] = (byte)'1';
+        Check(legacy.SequenceEqual(File.ReadAllBytes(file)), "UTF-8 BOM, legacy bytes and trailing empty assignments are retained");
+        LocalFiles.Text(file, "enabled=0\nenabled=true\n");
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Save("auto");
+        Check(File.ReadAllText(file) == "enabled=0\nenabled=true\n", "a locked profile that is already enabled never needs rewriting");
+        LocalFiles.Text(file, "# 自定义配置\nEnabled = off\r\n");
+        var other = Path.Combine(root, "prior.ini");
+        LocalFiles.Text(other, "prior");
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try { Picture.Commit([(other, "updated")], null, file); throw new Exception("expected sharing violation"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Check(File.ReadAllText(other) == "prior" && File.ReadAllText(file) == "# 自定义配置\nEnabled = off\r\n" &&
+                    !Directory.EnumerateFiles(root, "*.tmp").Any(), "a locked keyboard file rolls back other settings and leaves no temp files");
+            }
+        }
+        Save("auto");
+        Check(File.ReadAllText(file) == "# 自定义配置\nEnabled = 1\r\n", "UTF-8 comments before a keyboard flag preserve the byte offset");
+    }
+
     internal static void Run(string home)
     {
+        CheckInputFiles(Path.Combine(home, "input-fixture"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         string root = Path.Combine(home, "Larp");
         string game = Path.Combine(home, "game");
         string location = Path.Combine(root, "game-dir.txt");
         string preferences = Path.Combine(home, "preferences.json");
+        string controls = Path.Combine(root, "controls.ini");
+        const string disabled = "# enabled=0\r\nprofile=custom\r\nenabled=1\r\nMove_Right=R\r\n Enabled = OfF ; 关闭键鼠\r\n";
         LocalFiles.Text(Path.Combine(root, "bin", "larp.exe"), "fixture");
+        File.WriteAllText(controls, disabled, Encoding.Unicode);
+        var beforeKeys = File.ReadAllBytes(controls);
         LocalFiles.Text(Path.Combine(root, "BUILD.txt"), "LarpCity v1.3.0 Windows NVIDIA");
         LocalFiles.Text(Path.Combine(game, LocalFiles.GameExe), "fixture");
         LocalFiles.Text(location, "previous");
@@ -49,6 +102,7 @@ internal static class LauncherSettingsChecks
             Choice("Input").SelectedIndex = 2;
             Check(Choice("Input").Text == "仅手柄" && ((TextBlock)window.FindName("PromptNote")).Text.Contains("Xbox"),
                 "LARP gamepad mode is available with Xbox prompts");
+            Check(File.ReadAllBytes(controls).SequenceEqual(beforeKeys), "input preview leaves custom controls untouched");
             Choice("ButtonPrompts").SelectedIndex = 2;
             ((CheckBox)window.FindName("GyroFlipY")).IsChecked = true;
             Choice("Fps").Text = "165";
@@ -64,12 +118,21 @@ internal static class LauncherSettingsChecks
             using (File.Open(settings, FileMode.Open, FileAccess.Read, FileShare.None)) Save();
             Check(Picture.Load(root) == initial && Preferences.Load(home).Input == "mnk" &&
                 File.ReadAllText(location) == "previous", "language write failure restores launch preferences and game path");
+            Check(File.ReadAllBytes(controls).SequenceEqual(beforeKeys), "a failed save preserves even the original keyboard encoding");
             Save();
             Check(Status().Contains("设置已保存") && GameTextLanguage.Read(root) == "zh-hans" &&
                 Picture.Load(root).Fps == "165" && Preferences.Load(home).Input == "auto" &&
                 File.ReadAllText(location).Trim() == game, "retry commits all pending changes together");
+            var enabledKeys = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(disabled.Replace("OfF","1")));
+            Check(File.ReadAllBytes(controls).SequenceEqual(enabledKeys),
+                "automatic input restores the last enabled flag without changing user controls, UTF-16 or comments");
 
             Check(Preferences.Load(home).ButtonPrompts == "playstation", "LARP persists PlayStation symbols across saves");
+            Check(Program.ReadGameplay(root) == (3, 0, 4) && Choice("MovementSpeed").SelectedIndex == 0 &&
+                Choice("Targeting").SelectedIndex == 0, "LARP saves Run, Lock-On and strength four with game language");
+            Choice("MovementSpeed").SelectedIndex = 1;
+            Choice("Targeting").SelectedIndex = 1;
+            Choice("AimStrength").SelectedIndex = 2;
             Check(Preferences.Load(home).Gyro == new GyroOptions { Mode=2, Gain=125, InvertY=true },
                 "LARP saves shared gyro settings");
             Choice("Fps").Text = "144";
@@ -84,6 +147,8 @@ internal static class LauncherSettingsChecks
             Save();
             Check(Picture.Load(root) == (external with { Fps = "144", Blur = "on" }) &&
                 GameTextLanguage.Read(root) == "zh-hant", "saving one field preserves intervening game edits");
+            Check(Program.ReadGameplay(root) == (2, 1, 2) && Preferences.Load(home).Gameplay == new GameplayOptions("jog","partial","2"),
+                "shared gameplay selections survive engine switch and persist");
 
             Choice("FrameGen").SelectedItem = Choice("FrameGen").Items.Cast<object>()
                 .Single(item => item.ToString()!.Contains("社区 DLSS-G 3×"));

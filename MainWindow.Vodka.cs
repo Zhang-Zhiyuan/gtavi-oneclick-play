@@ -49,22 +49,23 @@ public partial class MainWindow
         var mode = Value(Input);
         KeyPreview.Visibility = mode == "pad" ? Visibility.Collapsed : Visibility.Visible;
         var style = Game.PromptStyle(mode, Value(ButtonPrompts));
-        PromptNote.Text = mode == "pad" && style == "xbox"
-            ? "仅手柄模式使用 Xbox 图标，可改选 PlayStation。切回键鼠时恢复原提示选项。"
+        PromptNote.Text = mode == "pad"
+            ? $"仅手柄模式显示 {(style == "playstation" ? "PlayStation" : "Xbox")} 图标。要在游戏中切换键鼠和手柄，请改选「自动识别键鼠和手柄」后重新启动游戏。"
             : style switch
             {
-                "xbox" => "固定显示 Xbox 按键，移动鼠标也不会切换。两套引擎共用，下次启动生效。",
-                "playstation" => "固定显示 PlayStation 符号。两套引擎共用，下次启动生效。",
-                "keys" => "固定显示键鼠提示。使用手柄时可改选自动、Xbox 或 PlayStation。",
-                _ => "提示随最近使用的设备切换。如手柄图标被鼠标操作切走，可固定为 Xbox 或 PlayStation。"
+                "xbox" => "键鼠和手柄均可用，固定显示 Xbox 按键。选择「自动跟随输入」可让提示随设备切换。",
+                "playstation" => "键鼠和手柄均可用，固定显示 PlayStation 符号。选择「自动跟随输入」可让提示随设备切换。",
+                "keys" => "键鼠和手柄均可用，固定显示键鼠提示。选择「自动跟随输入」可让提示随设备切换。",
+                _ => "游戏中推摇杆切到手柄，松开摇杆和扳机后移动鼠标或按键切回键鼠。按键提示自动跟随。"
             };
         FollowLarpKeys.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
         FollowLarpKeys.IsEnabled = mode != "pad";
+        VodkaGuide.Visibility = VodkaSelected && mode != "pad" ? Visibility.Visible : Visibility.Collapsed;
         KeyboardNote.Visibility = VodkaSelected || mode == "mnk" ? Visibility.Visible : Visibility.Collapsed;
         KeyboardNote.Text = !VodkaSelected ? larpKeyboardNote : mode == "pad"
             ? "仅使用手柄。切回键鼠或自动识别后，继续使用之前选择的键位。"
             : FollowLarpKeys.IsChecked == true
-                ? "跟随 LARP 的 F10 → Controls，保留 VODKA 鼠标灵敏度。慢走、拖拽和部分载具操作有差异。下方可核对每个手柄按钮对应的按键。"
+                ? "跟随 LARP 的 F10 → Controls，保留 VODKA 鼠标灵敏度。吊臂和飞行等操作可能与游戏提示不同，可在下方按场景核对。"
                 : "使用 VODKA 独立键位。F10 → Controls 可改键，F6 锁定或释放鼠标。";
     }
 
@@ -142,11 +143,7 @@ public partial class MainWindow
         if (savedPicture == null || settingsError != null) throw new IOException(settingsError ?? "无法读取 VODKA 画面设置。");
         var picture = ReadPicture();
         var next = ReadPreferences(saveVodka:true);
-        string selection = Value(TextLanguage);
-        VodkaProfile.Store(Vodka, next, preferencesFolder, savedPicture, picture, DetailEdits(), () =>
-        {
-            if (selection != "keep" && selection != loadedTextLanguage) GameTextLanguage.Apply(next.InstallRoot, selection);
-        });
+        VodkaProfile.Store(Vodka, next, preferencesFolder, savedPicture, picture, DetailEdits(), () => StoreGameProfile(next));
         prefs = next;
         LoadVodkaFields();
         ShowGameLanguage();
@@ -264,14 +261,15 @@ public partial class MainWindow
         }
         await Work(async (progress, ct) => {
             var runtime = Vodka;
-            string larp = RootBox.Text, game = GameBox.Text, input = Value(Input);
+            string larp = RootBox.Text, game = GameBox.Text;
+            var selected = VodkaKeyboardRequest();
             var card = VodkaCard!;
             StorePreferences();
             var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct, archive, prefs.VodkaAutoClean), ct);
             if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
             progress.Report(new("正在连接两套引擎的存档…"));
             await Task.Run(() => SharedSaves.Connect(larp, runtime, game, ct), ct);
-            await Task.Run(() => VodkaBindings.Refresh(prefs, runtime, input), ct);
+            await Task.Run(() => VodkaBindings.Refresh(selected, runtime), ct);
             if (settingsError != null) LoadVodkaFields();
             else RefreshGameSettings(EngineRoot);
         }, "", true, () => "VODKA 和所需运行库已通过校验。" + (LocalFiles.GameExists(GameBox.Text) ? "可以启动游戏。" : VodkaMissingGame));
@@ -291,11 +289,20 @@ public partial class MainWindow
 
     void VodkaPage_Click(object sender, RoutedEventArgs e) => OpenWebsite(VodkaRuntime.Repository + "/releases");
 
+    // Updating or rolling back can refresh keys using the current choices,
+    // without committing an unrelated draft to the launcher's preferences.
+    Preferences VodkaKeyboardRequest()
+    {
+        var selected = ReadPreferences();
+        selected.VodkaInput = Value(Input);
+        selected.VodkaFollowLarpKeys = FollowLarpKeys.IsChecked == true;
+        return selected;
+    }
+
     async void VodkaRollback_Click(object sender, RoutedEventArgs e)
     {
         var runtime = Vodka;
-        var selected = ReadPreferences();
-        selected.VodkaInput = Value(Input);
+        var selected = VodkaKeyboardRequest();
         await Work((progress, ct) => Task.Run(() =>
         {
             runtime.Restore(progress, ct, selected.VodkaAutoClean);

@@ -200,19 +200,30 @@
                                 </DockPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                    <StackPanel><TextBlock Text="操作方式" Style="{StaticResource Label}"/><ComboBox x:Name="Input" AutomationProperties.Name="操作方式"/></StackPanel>
+                                    <StackPanel><TextBlock Text="操作方式" Style="{StaticResource Label}"/><ComboBox x:Name="Input" AutomationProperties.Name="操作方式" ToolTip="前两项都支持游戏中换用手柄。保存或启动时会启用键鼠映射。仅手柄模式下不改动键鼠配置。"/></StackPanel>
                                     <StackPanel Grid.Column="2"><TextBlock Text="游戏按键提示" Style="{StaticResource Label}"/><ComboBox x:Name="ButtonPrompts" AutomationProperties.Name="游戏按键提示" ToolTip="两套引擎共用。固定图标不会改变按键绑定。"/></StackPanel>
                                     <StackPanel Grid.Column="4"><TextBlock Text="游戏语言（菜单和字幕）" Style="{StaticResource Label}"/><ComboBox x:Name="TextLanguage" AutomationProperties.Name="游戏语言（菜单和字幕）"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="PromptNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
-                                <CheckBox x:Name="FollowLarpKeys" Content="跟随 LARP 键位（更新和启动时自动同步）"
-                                          Margin="0,10,0,0" Visibility="Collapsed" ToolTip="关闭后使用 VODKA 独立键位。仅手柄模式不加载键鼠配置。"/>
+                                <WrapPanel>
+                                    <CheckBox x:Name="FollowLarpKeys" Content="跟随 LARP 键位（更新和启动时自动同步）"
+                                              Margin="0,10,16,0" Visibility="Collapsed" ToolTip="关闭后使用 VODKA 独立键位。仅手柄模式不加载键鼠配置。"/>
+                                    <CheckBox x:Name="VodkaGuide" Content="游戏内键位对照（F2）" Margin="0,10,0,0" Visibility="Collapsed"
+                                              ToolTip="游戏在前台时按 F2 查看或收起。改键后重新打开即可刷新。F2 已绑定游戏动作时暂停对照快捷键。"/>
+                                </WrapPanel>
                                 <TextBlock x:Name="KeyboardNote" Style="{StaticResource Help}" Margin="0,8,0,0"
                                     Text="双摇杆向内点火时，鼠标保持静止，同时按住「向右移动」和 J（默认 D + J）。右摇杆上、左、下、右分别用 I、J、K、L。驾驶位操作吊臂时，即使提示 W/S，也请分别按住 Shift / Ctrl。F10 → Controls 可查看绑定，改键后重启游戏可刷新键帽。"/>
                                 <Expander x:Name="KeyPreview" Header="查看下次启动的键位对照" Margin="0,8,0,0" Expanded="PreviewKeys_Expanded">
                                     <TextBlock x:Name="KeyList" Style="{StaticResource Help}" Margin="4,6,4,2" LineHeight="21" FontSize="13"/>
                                 </Expander>
                                 <TextBlock x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Text="步行与奔跑" Style="{StaticResource Label}"/><ComboBox x:Name="MovementSpeed" AutomationProperties.Name="步行与奔跑"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="辅助瞄准" Style="{StaticResource Label}"/><ComboBox x:Name="Targeting" AutomationProperties.Name="辅助瞄准"/></StackPanel>
+                                    <StackPanel Grid.Column="4"><TextBlock Text="辅助强度" Style="{StaticResource Label}"/><ComboBox x:Name="AimStrength" AutomationProperties.Name="辅助强度"/></StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="GameplayNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <DockPanel Margin="0,8,0,0">
                                     <Button DockPanel.Dock="Right" x:Name="LogsButton" Content="打开运行日志" Click="Logs_Click" Margin="10,0,0,0"/>
                                     <Button DockPanel.Dock="Right" x:Name="LarpCrashButton" Content="读取异常记录" Click="Crash_Click" Margin="10,0,0,0"/>

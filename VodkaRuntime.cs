@@ -80,12 +80,25 @@ internal sealed partial class VodkaRuntime
     internal static bool SupportsTrainer(VodkaBuild build) =>
         ValidTag(build.Tag) && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") >= 0;
 
-    // Upstream explicitly preserves 0.7.2 translations and pipelines in the 0.7.3 hotfix.
-    // Only share for those two original archives, never for a repack or an unknown upgrade.
+    // The 0.7.3, 0.7.4 and 0.7.5 release notes explicitly allow forward
+    // reuse of both VSH5 translations and PSOs from this set of archives.
+    static bool VerifiedVsh5(string tag, string sha256)
+    {
+        string? expected = tag switch
+        {
+            "v0.7.2" => "1409b689d96a380bb0b36298226e581eb538212732ccae8a753325f211e23760",
+            "v0.7.3" => "6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047",
+            "v0.7.4" => "68840b0ab0dfd82e68d96279dc5f6e663bf672932fbd152afbe37ad07d847e4b",
+            "v0.7.5" => "7470b853d01d175240aa90221274b3f174489d6c28a905cfe10da053b3536607",
+            _ => null
+        };
+        return expected != null && expected.Equals(sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool ReusesShaderCache(VodkaBuild? previous, GitHubAsset next) =>
-        previous is { Tag: "v0.7.2" } && next is { Tag: "v0.7.3", Preview: false } &&
-        previous.ArchiveHash.Equals("1409b689d96a380bb0b36298226e581eb538212732ccae8a753325f211e23760", StringComparison.OrdinalIgnoreCase) &&
-        next.Sha256.Equals("6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047", StringComparison.OrdinalIgnoreCase);
+        previous != null && next is { Preview: false, Name: AssetName } &&
+        VerifiedVsh5(previous.Tag, previous.ArchiveHash) && VerifiedVsh5(next.Tag, next.Sha256) &&
+        ReleaseInfo.CompareVersions(next.Tag, previous.Tag) > 0;
 
     internal static string FrameMode(string? mode, GraphicsCard card)
     {
@@ -372,11 +385,14 @@ internal sealed partial class VodkaRuntime
         if (!File.Exists(inventory) || !File.Exists(Path.Combine(old, script))) return;
         var previousVerifier = LocalFiles.Hash(Path.Combine(old, script));
         var nextVerifier = LocalFiles.Hash(Path.Combine(stage, script));
-        // 0.7.1 changed PowerShell argument handling but kept the same vendor file pins.
-        // The new upstream verifier still rechecks every staged dependency before activation.
+        // 0.7.1 changed argument handling and 0.7.5 added optional Late Warp.
+        // The components we request have the same pins. The destination script
+        // checks every staged dependency again before activation.
+        const string early = "8e44dc51ab7df96418235f0c9cdd56697036c687e870ad997c33f4997136d9cb";
+        const string standard = "e66ce7a7b1cb8355d909d739f9b1f049ca7a0e3a6c9eafd31247703c2af6647b";
+        const string lateWarp = "ba11ad8e0df025809f53a8430f3a46ba0d16d83bb72892432857b888b22389d2";
         if (previousVerifier != nextVerifier &&
-            !(previousVerifier == "8e44dc51ab7df96418235f0c9cdd56697036c687e870ad997c33f4997136d9cb" &&
-              nextVerifier == "e66ce7a7b1cb8355d909d739f9b1f049ca7a0e3a6c9eafd31247703c2af6647b")) return;
+            !(previousVerifier is early or standard && nextVerifier is standard or lateWarp)) return;
         Dictionary<string,string> files;
         try { files = LocalFiles.Read<Dictionary<string,string>>(inventory); }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException) { return; }
@@ -504,6 +520,8 @@ internal sealed partial class VodkaRuntime
             throw new InvalidDataException("VODKA 启动选项无效。");
         env["LARP_LOG"] = "warn,vodka::mods=info,larp_hle::modules::gameinput::mnk=info,larp_gpu::pipeline::make=info,larp_gpu::host=info,larp_gpu::slfg=info,larp_gpu::dlss=info";
         env["LARP_MNK"] = input == "pad" ? "0" : "1";
+        // Native cursor hand-off leaves the pointer available for F6 and menus.
+        env["LARP_HIDE_PAD_CURSOR"] = "1";
         env["LARP_PROMPTS"] = Game.PromptStyle(input, prompts);
         env["LARP_PERF_OVERLAY"] = PerformanceMode.NativePanel(monitor);
         if (fps != "default") env["LARP_FRAME_RATE"] = fps;

@@ -25,13 +25,16 @@ sealed class HardwareHud : Window
         Foreground = Brushes.White, FontSize = 14, FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
     };
     readonly Viewbox panel;
+    readonly GuideToggle toggle = new();
+    Viewbox? guide;
+    long nextHardware;
     readonly nint handle;
     static readonly Regex FrameTitle = new(@"\b(\d+(?:[.,]\d+)?)\s+fps\s+(\d+(?:[.,]\d+)?)\s+ms/frame\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     nint rateWindow;
     long nextSample;
 
-    HardwareHud()
+    internal HardwareHud()
     {
         Title = "GTAVI 硬件监控";
         WindowStyle = WindowStyle.None;
@@ -77,18 +80,19 @@ sealed class HardwareHud : Window
         return margin;
     }
 
-    public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform, bool onLeft)
+    public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform, bool onLeft,
+        bool hardware=true, string? bindings=null)
     {
-        if (gameFinished.IsCompleted) return;
-        using var sensors = new HardwareSensors(platform);
+        if (gameFinished.IsCompleted || (!hardware && bindings==null)) return;
+        using var sensors = hardware ? new HardwareSensors(platform) : null;
         var hud = new HardwareHud();
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(bindings==null ? 250 : 32) };
         timer.Tick += (_, _) =>
         {
             if (gameFinished.IsCompleted) { frame.Continue = false; return; }
-            try { hud.Update(GetForegroundWindow(), gamePid, sensors, onLeft); }
-            catch (Exception ex) { log("硬件面板已结束。"+ex.Message); frame.Continue = false; }
+            try { hud.Update(GetForegroundWindow(), gamePid, sensors, onLeft, bindings, log); }
+            catch (Exception ex) { log("游戏面板已结束。"+ex.Message); frame.Continue = false; }
         };
         try { timer.Start(); Dispatcher.PushFrame(frame); }
         finally { timer.Stop(); hud.Close(); }
@@ -132,29 +136,71 @@ sealed class HardwareHud : Window
         return rate;
     }
 
-    void Update(nint game, int gamePid, HardwareSensors sensors, bool onLeft)
+    internal static Viewbox? ReadGuide(string path, Action<string> log)
+    {
+        var source = Path.GetFileName(path).Equals("oneclick-larp-bindings.ini", StringComparison.OrdinalIgnoreCase)
+            ? "跟随 LARP" : "独立键位";
+        try
+        {
+            var data = new VodkaKeyGuide(VodkaBindings.Read(path) ?? "");
+            if (data.F2Bound)
+            {
+                log("F2 已分配给游戏，暂停键位对照快捷键。");
+                return null;
+            }
+            return VodkaGuidePanel.Create(data, source);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            log("无法读取游戏键位。"+ex.Message);
+            return VodkaGuidePanel.Create(null, source);
+        }
+    }
+
+    internal void Update(nint game, int gamePid, HardwareSensors? sensors, bool onLeft, string? bindings,
+        Action<string> log, Func<bool>? readGuideKey = null)
     {
         GetWindowThreadProcessId(game, out uint pid);
         if (pid != gamePid || !GetClientRect(game, out var rect) || rect.Right < 300 || rect.Bottom < 120)
         {
+            toggle.Update(false,false);
             if (IsVisible) Hide();
             return;
         }
+        long now = Environment.TickCount64;
+        if (bindings != null && toggle.Update(true, readGuideKey?.Invoke() ?? GetAsyncKeyState(0x71)<0) && toggle.Open)
+        {
+            guide=ReadGuide(bindings,log);
+            if (guide==null) toggle.Dismiss();
+        }
+        bool showGuide=toggle.Open && guide!=null;
+        if (!showGuide && sensors==null) { if (IsVisible) Hide(); return; }
+        var view=showGuide ? guide! : panel;
+        if (Content != view)
+        {
+            Opacity=0;
+            Content=view;
+            nextSample=nextHardware=0;
+        }
+        else if (!showGuide && IsVisible && now<nextHardware) return;
         var origin = new ScreenPoint();
         if (!ClientToScreen(game, ref origin)) { if (IsVisible) Hide(); return; }
-        long now = Environment.TickCount64;
-        if (!IsVisible || now >= nextSample)
+        if (bindings!=null) nextHardware=now+240;
+        if (!showGuide && sensors!=null && (!IsVisible || now >= nextSample))
         {
             string fps = ReadFrameRate(game, gamePid, ref rateWindow) ?? "基础帧率  等待数据 · F9 查看";
             output.Text = fps + Environment.NewLine + sensors.Read();
             nextSample = now + 1000;
         }
-        int margin = FitPanel(panel, rect.Right, rect.Bottom, GetDpiForWindow(handle));
+        uint dpi = GetDpiForWindow(handle);
+        if (showGuide) VodkaGuidePanel.Fit(view,rect.Right,rect.Bottom,dpi);
+        int margin = showGuide ? 0 : FitPanel(panel, rect.Right, rect.Bottom, dpi);
         if (!IsVisible) { Opacity = 0; Show(); }
-        if (!panel.IsMeasureValid || !output.IsMeasureValid) UpdateLayout();
+        if (!view.IsMeasureValid || !IsMeasureValid || Opacity==0) UpdateLayout();
         if (!GetWindowRect(handle, out var bounds)) { Hide(); return; }
         int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
-        var (dx, dy) = SideOffset(rect.Right, rect.Bottom, width, height, margin, onLeft);
+        var (dx, dy) = showGuide ? ((rect.Right-width)/2,(rect.Bottom-height)/2)
+            : SideOffset(rect.Right, rect.Bottom, width, height, margin, onLeft);
         int x = origin.X + dx, y = origin.Y + dy;
         if (bounds.Left != x || bounds.Top != y)
         {
@@ -167,6 +213,7 @@ sealed class HardwareHud : Window
     [StructLayout(LayoutKind.Sequential)] struct ScreenPoint { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     delegate bool WindowVisitor(nint window, nint parameter);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit, nint parameter);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out uint processId);

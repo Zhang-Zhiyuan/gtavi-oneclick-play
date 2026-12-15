@@ -68,10 +68,8 @@ internal static class VodkaProfile
     // which explicitly turn off direct mouse input, including duplicate keys.
     internal static string? InputFlags(string path, string? input)
     {
-        LocalFiles.NoLinks(path);
-        if (input is not ("mnk" or "auto") || !File.Exists(path)) return null;
-        var original = File.ReadAllText(path, new System.Text.UTF8Encoding(false, true));
-        var next = Regex.Replace(original, @"^([ \t]*(?:Enabled|NativeAim)[ \t]*=[ \t]*)(0|off|false|no)(?=[ \t]*(?:#|\r?$))",
+        if (input is not ("mnk" or "auto") || VodkaBindings.Read(path, strictUtf8: true) is not {} original) return null;
+        var next = Regex.Replace(original, @"^(\uFEFF*[ \t]*(?:Enabled|NativeAim)[ \t]*=[ \t]*)(0|off|false|no)(?=[ \t]*(?:#|\r?$))",
             entry => input == "auto" && entry.Groups[1].Value.Contains("NativeAim", StringComparison.OrdinalIgnoreCase)
                 ? entry.Value : entry.Groups[1].Value + "1",
             RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

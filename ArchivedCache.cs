@@ -25,7 +25,7 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
     readonly Stopwatch sinceProcessCheck = Stopwatch.StartNew();
     static readonly Regex WindowsBlobs = new(@"\Ablobs-windows-v1-[a-f0-9]{64}-[a-f0-9]{16}-(?:plain|pix)\z",
         RegexOptions.CultureInvariant);
-    enum Format { VodkaShader, Shader, Blob, PipelineList, ShaderList, Manifest, ManifestV2 }
+    enum Format { VodkaShader, Shader, Blob, PipelineList, ShaderList, Manifest, ManifestV2, VodkaManifest }
 
     internal void Visit(string archive)
     {
@@ -40,7 +40,15 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
                 {
                     if (vodka != null && Path.GetFileName(blob) == "blobs")
                     {
-                        InDirectory(blob, folder => Buckets(folder, 30, Format.Blob));
+                        InDirectory(blob, folder =>
+                        {
+                            foreach (var path in Directory.EnumerateFiles(folder, "warm-manifest-v2-*.bin"))
+                            {
+                                token.ThrowIfCancellationRequested();
+                                Inspect(path, Format.VodkaManifest);
+                            }
+                            Buckets(folder, 30, Format.Blob);
+                        });
                         continue;
                     }
                     if (!WindowsBlobs.IsMatch(Path.GetFileName(blob))) continue;
@@ -78,14 +86,24 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
         return name.Length == length && name.IndexOfAnyExcept("0123456789abcdef") < 0;
     }
 
-    static bool Recognized(Format format, ReadOnlySpan<byte> head, long length)
+    static bool Recognized(Format format, ReadOnlySpan<byte> head, long length, string path)
     {
         if (format is Format.Shader or Format.VodkaShader)
         {
-            if (head.Length < 16 || !(head.StartsWith("VSH1"u8) || format == Format.VodkaShader && head.StartsWith("VSH2"u8)) || !head[12..].StartsWith("DXBC"u8)) return false;
+            if (head.Length < 16 || !head[12..].StartsWith("DXBC"u8) || BinaryPrimitives.ReadUInt32LittleEndian(head[4..]) >= 8) return false;
             uint bytecode = BinaryPrimitives.ReadUInt32LittleEndian(head[8..]);
-            return BinaryPrimitives.ReadUInt32LittleEndian(head[4..]) < 8 && bytecode >= 32 && bytecode <= length - 12;
+            if (bytecode < 32 || bytecode > length - 12) return false;
+            // VSH5 includes a DXBC container plus metadata and a 32-byte digest.
+            if (format == Format.VodkaShader && head.StartsWith("VSH5"u8))
+                return head.Length >= 40 && bytecode <= length - 12 - 32 &&
+                    BinaryPrimitives.ReadUInt32LittleEndian(head[36..]) == bytecode;
+            return head.StartsWith("VSH1"u8) || format == Format.VodkaShader && head.StartsWith("VSH2"u8);
         }
+        // A VODKA manifest contains an 8-byte magic, its 32-byte file identity,
+        // zero or more 32-byte records and a 32-byte trailing digest.
+        if (format == Format.VodkaManifest)
+            return length >= 72 && (length - 72) % 32 == 0 && head.Length >= 40 && head.StartsWith("VICMAN02"u8) &&
+                Path.GetFileName(path) == "warm-manifest-v2-" + Convert.ToHexString(head[8..40]).ToLowerInvariant() + ".bin";
         return format switch
         {
             Format.Blob => head.Length >= 32 && head.StartsWith("VICBLOB1"u8) && length > 32 &&
@@ -104,7 +122,7 @@ internal sealed class ArchivedCache(string root, CacheReport result, bool deleti
         if (file == null) return;
         Span<byte> head = stackalloc byte[48];
         int read = RandomAccess.Read(file, head, 0);
-        if (Recognized(format, head[..read], id.Length)) Complete(path, file, id);
+        if (Recognized(format, head[..read], id.Length, path)) Complete(path, file, id);
     }
     void StoragePair(string dir)
     {

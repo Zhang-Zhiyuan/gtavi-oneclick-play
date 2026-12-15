@@ -12,7 +12,7 @@ internal static partial class VodkaChecks
             .ToDictionary(pair=>pair[0].Trim(),pair=>pair[1].Trim(),StringComparer.OrdinalIgnoreCase);
         var stock = Read(VodkaBindings.Convert(null,null,"auto"));
         Check(stock["AutoPadLayout"]=="0" && stock["A"]=="SPACE, ENTER" && stock["B"]=="CTRL, BACKSPACE" &&
-            stock["LS"]=="SHIFT" && stock["X"]=="MOUSE3, B" && stock["Sprint"]=="none", "literal LARP buttons, no double translation by VODKA");
+            stock["LS"]=="SHIFT" && stock["X"]=="B, MOUSE3" && stock["Sprint"]=="none", "literal LARP buttons with a menu-usable X cap and no double translation");
         Check(stock["Y"]=="F, E" && stock["DpadRight"]=="RIGHT, 4" && stock["View"]=="M, V" &&
             stock["DpadUp"]=="UP, T, 1" && stock["Menu"]=="ESC, P", "E maps only to Y and phone, menu and view shortcuts follow the default layout");
         Check(stock["MoveRight"]=="D" && stock["LookLeft"]=="J" && stock["LookUp"]=="I" && stock["LookDown"]=="K" &&
@@ -22,8 +22,8 @@ internal static partial class VodkaChecks
             stock["SwitchShoulder"]=="none" && stock["Dive"]=="none", "stock VODKA shortcuts cannot consume shared keyboard actions");
         Check(stock["AircraftPitchForward"]=="NUM8" && stock["AircraftPitchBack"]=="NUM5" &&
             stock["AircraftYawLeft"]=="Q" && stock["AircraftGear"]=="G", "aircraft pitch alternatives avoid keys taken by throttle");
-        Check(stock["RS"]=="C" && stock["LB"]=="TAB" && stock["RB"]=="Q" && stock["DpadLeft"]=="LEFT, 3",
-            "launcher drag and melee buttons stay exclusive and Q never presses two pad buttons");
+        Check(stock["RS"]=="C" && stock["LB"]=="TAB" && stock["RB"]=="Q, NUM0" && stock["DpadLeft"]=="LEFT, 3",
+            "launcher drag and melee stay exclusive, Num0 remains available when Q is taken by pilot yaw");
         var spare = Read(VodkaBindings.Convert("profile=modern\ninteract=U\nradio_wheel=Q, N\n", null, "auto"));
         Check(spare["RS"]=="C, MOUSE3" && spare["LB"]=="TAB, MOUSE4" && spare["RB"]=="Q, MOUSE5" &&
             spare["DpadLeft"]=="LEFT, 3, N" && spare["DpadRight"]=="U, RIGHT, 4",
@@ -33,7 +33,7 @@ internal static partial class VodkaChecks
             "mouse aliases, walking and custom stick bindings suppress fallback clicks");
         var classic = Read(VodkaBindings.Convert("profile=classic\nsensitivity=1.3\n",null,"auto"));
         Check(classic["X"]=="B" && classic["RB"]=="Q, MOUSE3" && classic["View"]=="V, M" &&
-            classic["AircraftYawLeft"]=="A", "classic preset is distinct from a missing LARP file");
+            classic["AircraftYawLeft"]=="NUM7" && classic["AircraftYawRight"]=="NUM9", "classic preset avoids yaw and roll on A/D");
         var collision = Read(VodkaBindings.Convert("a=invalid\nsprint=F3\nflight_pitch_down=N\nwalk=G\n", "QuickThrow=N\n","auto"));
         Check(collision["A"]=="F3, ENTER" && collision["AircraftPitchForward"]=="N" && collision["QuickThrow"]=="none",
             "invalid alias falls through to LARP key and flight keys suppress conflicting native actions");

@@ -131,6 +131,7 @@ public static class Game
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
         GyroRuntime.SetRequest(start, gyro ?? vodka?.Gyro);
+        start.Environment["LARP_MANAGER_VODKA_GUIDE"] = vodka?.VodkaKeyGuideEnabled == true ? "1" : "0";
         if (vodka != null) game = Path.GetFullPath(game);
         string engineRoot = vodka?.VodkaRoot ?? root;
         string name = vodka == null ? "LARP" : "VODKA";
@@ -309,10 +310,14 @@ public static class Game
                 var exited = engine.WaitForExitAsync();
                 var spawned = trainerSpawns?.RunUntilExit(exited, WriteLine) ?? Task.CompletedTask;
                 var finished = Task.WhenAll(output, errors, exited, spawned);
-                if (PerformanceMode.ShowsHardware(monitorMode))
+                bool hardware = PerformanceMode.ShowsHardware(monitorMode);
+                string? bindings = isVodka && args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1"
+                    ? engine.StartInfo.Environment["LARP_MNK_BINDINGS"] : null;
+                if (bindings!=null) WriteLine("VODKA 键位对照 · F2 打开或收起，重新打开时读取本次启动的键位文件。");
+                if (hardware || bindings!=null)
                 {
-                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft); }
-                    catch (Exception ex) { WriteLine("无法启动硬件监控。"+ex.Message); }
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft, hardware, bindings); }
+                    catch (Exception ex) { WriteLine("无法启动游戏面板。"+ex.Message); }
                 }
                 finished.GetAwaiter().GetResult();
                 writer.WriteLine($"{DateTime.Now:O}  exit {engine.ExitCode}");

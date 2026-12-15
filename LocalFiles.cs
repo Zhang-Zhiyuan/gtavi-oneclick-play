@@ -184,6 +184,7 @@ public sealed class Preferences
     public string VodkaFrames {get;set;}="off";
     public string? VodkaInput {get;set;}
     public bool VodkaFollowLarpKeys {get;set;} = true;
+    public bool VodkaKeyGuideEnabled {get;set;} = true;
     public string? VodkaPerformanceHud {get;set;}
     public bool? VodkaHudOnLeft {get;set;}
     public string VodkaFps {get;set;}="default";
@@ -196,6 +197,7 @@ public sealed class Preferences
     public string Console {get;set;}="series-s";
     public string Input {get;set;}="mnk";
     public string ButtonPrompts {get;set;}="auto";
+    public GameplayOptions Gameplay {get;set;} = new();
     public string PerformanceHud {get;set;}="hardware";
     public bool HudOnLeft {get;set;}
     public bool BackupBeforePlay {get;set;} = true;
@@ -208,6 +210,7 @@ public sealed class Preferences
         catch(Exception ex) when(ex is IOException or InvalidDataException or JsonException) { }
         p.Gyro = p.Gyro?.Normalize() ?? new();
         p.ButtonPrompts = Game.PromptChoice(p.ButtonPrompts);
+        p.Gameplay = p.Gameplay?.Normalize() ?? new();
         if(string.IsNullOrWhiteSpace(p.InstallRoot))
         {
             var adjacent=Path.Combine(AppContext.BaseDirectory,"Larp");
