@@ -67,6 +67,8 @@ public partial class MainWindow : Window
         SetupGyro();
         SetupEngines();
         larpKeyboardNote = KeyboardNote.Text;
+        RootBox.TextChanged += (_, _) => KeyPreview.IsExpanded = false;
+        VodkaRootBox.TextChanged += (_, _) => KeyPreview.IsExpanded = false;
         VodkaAutoClean.IsChecked = prefs.VodkaAutoClean;
         RootBox.TextChanged += (_, _) => LarpCrashNote.Text = "可读取当前 LarpCity 目录下的最近一次异常记录。";
         VodkaRootBox.TextChanged += (_, _) => LarpCrashNote.Text = "可读取当前 VODKA 目录下的最近一次异常记录。";
@@ -81,7 +83,9 @@ public partial class MainWindow : Window
         FollowLarpKeys.Checked += (_,_) => ShowKeyboardNote();
         FollowLarpKeys.Unchecked += (_,_) => ShowKeyboardNote();
         Input.SelectionChanged += (_, _) => ShowKeyboardNote();
-        Choose(Input, prefs.Input == "auto" ? "auto" : "mnk");
+        ButtonPrompts.SelectionChanged += (_, _) => ShowKeyboardNote();
+        Choose(ButtonPrompts, Game.PromptChoice(prefs.ButtonPrompts));
+        Choose(Input, prefs.Input is "auto" or "pad" ? prefs.Input : "mnk");
         MonitorMode.SelectionChanged += (_, _) => MonitorSide.IsEnabled = PerformanceMode.ShowsHardware(Value(MonitorMode));
         Choose(MonitorMode, PerformanceMode.Normalize(prefs.PerformanceHud));
         Choose(MonitorSide, prefs.HudOnLeft ? "left" : "right");
@@ -148,7 +152,8 @@ public partial class MainWindow : Window
         Set(Blur,("off","关闭"),("on","开启"),("default","游戏默认"));
         Fps.ItemsSource = FrameRates.Presets;
         Set(ConsoleMode,("series-s","Xbox Series S · 较省显存"),("series-x","Xbox Series X · 更高细节"));
-        Set(Input,("mnk","键鼠 · 直接鼠标视角"),("auto","自动识别 / 手柄"));
+        Set(Input,("mnk","键鼠 · 直接鼠标视角"),("auto","自动识别键鼠和手柄"),("pad","仅手柄"));
+        Set(ButtonPrompts, ("auto","自动跟随输入"), ("xbox","Xbox · A B X Y"), ("playstation","PlayStation · × ○ □ △"), ("keys","键盘和鼠标"));
         Set(MonitorMode, ("hardware","紧凑面板 · 帧率、功耗与显存"), ("detailed","详细帧率（含插帧）+ 硬件"),
             ("mini","仅精简帧率"), ("off","关闭自动显示"));
         Set(MonitorSide, ("right","右侧中段"), ("left","左侧中段"));
@@ -691,6 +696,7 @@ public partial class MainWindow : Window
             VodkaResolution=saveVodka ? Value(Resolution) : prefs.VodkaResolution,
             VodkaFrames=saveVodka ? VodkaProfile.FrameOption(PictureFromControls()) : prefs.VodkaFrames,
             Gyro=saveLaunch || saveVodka ? ReadGyro() : prefs.Gyro,
+            ButtonPrompts=saveLaunch || saveVodka ? Game.PromptChoice(Value(ButtonPrompts)) : prefs.ButtonPrompts,
             VodkaInput=saveVodka ? Value(Input) : prefs.VodkaInput,
             VodkaFollowLarpKeys=FollowLarpKeys.IsChecked == true,
             VodkaPerformanceHud=saveVodka ? Value(MonitorMode) : prefs.VodkaPerformanceHud,
@@ -890,7 +896,7 @@ public partial class MainWindow : Window
             Status($"正在启动 {engine}…");
             bool rendered = await Game.Start(RootBox.Text, GameBox.Text, Value(ConsoleMode), Value(Input), Value(MonitorMode),
                 Value(MonitorSide) == "left", watch.Token, Observe,
-                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null, prefs.Gyro);
+                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null, prefs.Gyro, prefs.ButtonPrompts);
             if (VodkaSelected == useVodka)
                 Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
                     $"{engine} 仍在运行，尚未检测到主窗口出画面。可打开运行日志查看着色器编译进度。");

@@ -158,7 +158,7 @@ internal static class VodkaBindings
             ["DpadUp"] = List(Bind("UP","dpadup","dpad_up"), ["1"]),
             ["DpadDown"] = List(Bind("DOWN","dpaddown","dpad_down"), ["2"]),
             ["DpadLeft"] = List(Bind("LEFT","dpadleft","dpad_left"), ["3"]),
-            ["DpadRight"] = List(Bind("RIGHT","dpadright","dpad_right"), Bind("E","interact"), ["4"]),
+            ["DpadRight"] = List(Bind("E","interact"), Bind("RIGHT","dpadright","dpad_right"), ["4"]),
             ["Focus"] = List(Bind("CAPSLOCK","focus")),
             ["RightStickMouse"] = One("ALT","rightstickmouse","right_stick_mouse"),
             ["LookUp"] = List(Bind("I","rightstickup","right_stick_up")),
@@ -207,11 +207,26 @@ internal static class VodkaBindings
         foreach (var (name, value) in keys)
             if (name is not ("KeyboardDriving" or "Enabled" or "AutoPadLayout"))
                 foreach (var key in value.Split(", ")) used.UnionWith(Physical(key));
+        // The dedicated mouse drag buttons and walk keys suppress LARP's
+        // fallback clicks, even though VODKA has no equivalent drag binding.
+        foreach (string action in new[] { "walk", "left_stick_drag", "right_stick_drag" })
+            foreach (var key in Bind("", action)) used.UnionWith(Physical(key));
+        void AddAlternate(string action, string key)
+        {
+            if (!Reserve(key)) return;
+            keys[action] = keys[action] == "none" ? key : keys[action] + ", " + key;
+        }
+        // VODKA has no vehicle-only alias. Never bind Q to both RB and
+        // D-pad left if LARP also uses it for cover. Accept free alternatives.
+        foreach (var key in Bind("", "radio_wheel")) AddAlternate("DpadLeft", key);
+        // LARP maps unclaimed mouse buttons to RS, LB and RB. For example
+        // Mouse3 must not trigger a stick click if it is already bound to X.
+        AddAlternate("RS", "MOUSE3");
+        AddAlternate("LB", "MOUSE4");
+        AddAlternate("RB", "MOUSE5");
         string Pitch(string a, string b, string fallback) => List(Bind(fallback,a,b).Where(Reserve));
         keys["AircraftPitchForward"] = Pitch("flight_pitch_down","flightpitchdown","NUM8");
         keys["AircraftPitchBack"] = Pitch("flight_pitch_up","flightpitchup","NUM5");
-        foreach (string action in new[] { "walk", "radio_wheel", "left_stick_drag", "right_stick_drag" })
-            foreach (var key in Bind("", action)) used.UnionWith(Physical(key));
         var vehicleAim = Keys(local.GetValueOrDefault("VehicleAim"),"MOUSE2").FirstOrDefault();
         keys["VehicleAim"] = vehicleAim == null ? "none" : Reserve(vehicleAim) ? vehicleAim : "MOUSE2";
         // Keep VODKA-only actions only when they won't steal a LARP key.
@@ -235,6 +250,62 @@ internal static class VodkaBindings
             + string.Join("\n", keys.Select(k => $"{k.Key} = {k.Value}")) + "\n";
     }
 
+    static string? Source(string larp) => Read(Path.Combine(larp, "controls.ini"))
+        ?? Read(Path.Combine(larp, "data", "7952987A", "controls.ini"))
+        ?? Read(Path.Combine(larp, "bin", "controls.ini"));
+
+    // Read the exact plan that would be used by the next launch. Opening the
+    // panel must not write files or reload bindings in a running game.
+    internal static string Preview(string larp, VodkaRuntime? runtime, string input, bool follow)
+    {
+        if (input == "pad") return "仅手柄模式不使用键鼠映射。";
+        string? text;
+        if (runtime == null) text = Convert(Source(larp), null, input);
+        else
+        {
+            var plan = Plan(larp, runtime, input, follow);
+            text = plan.Text ?? Read(plan.Path);
+        }
+        if (string.IsNullOrWhiteSpace(text)) return "尚无独立键位文件。首次启动后可在 VODKA 的 F10 → Controls 查看。";
+        var keys = Parse(text);
+        string KeyText(string id, bool first = false)
+        {
+            var raw = keys.GetValueOrDefault(id);
+            if (raw == null) return "未指定";
+            if (raw.ToLowerInvariant() is "none" or "unbound" or "off") return "未绑定";
+            var list = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string Friendly(string key) => key.ToUpperInvariant() switch
+            {
+                "MOUSE1" => "鼠标左键", "MOUSE2" => "鼠标右键", "MOUSE3" => "鼠标中键",
+                "MOUSE4" => "鼠标侧键 1", "MOUSE5" => "鼠标侧键 2",
+                "SPACE" => "空格", "UP" => "↑", "DOWN" => "↓", "LEFT" => "←", "RIGHT" => "→",
+                _ => key.ToUpperInvariant()
+            };
+            return string.Join("/", (first ? list.Take(1) : list).Select(Friendly));
+        }
+        string Row(params string[] names) => string.Join("　", names.Select(n => n + "  " + KeyText(n)));
+        var rows = new List<string>
+        {
+            Row("A", "B", "X", "Y"),
+            Row("LB", "RB", "LT", "RT"),
+            Row("LS", "RS", "Menu", "View"),
+            $"十字键 ↑ {KeyText("DpadUp")}　↓ {KeyText("DpadDown")}　← {KeyText("DpadLeft")}　→ {KeyText("DpadRight")}",
+            $"左摇杆 ↑ {KeyText("MoveUp")}　← {KeyText("MoveLeft")}　↓ {KeyText("MoveDown")}　→ {KeyText("MoveRight")}",
+            $"右摇杆 ↑ {KeyText("LookUp")}　← {KeyText("LookLeft")}　↓ {KeyText("LookDown")}　→ {KeyText("LookRight")}",
+        };
+        if (keys.GetValueOrDefault("MoveRight") is { } right && !Unbound(right) &&
+            keys.GetValueOrDefault("LookLeft") is { } left && !Unbound(left))
+            rows.Add($"双摇杆向内点火　{KeyText("MoveRight", true)} + {KeyText("LookLeft", true)}");
+        if (keys.GetValueOrDefault("KeyboardDriving")?.ToLowerInvariant() is "1" or "true" or "on")
+        {
+            rows.Add($"驾驶　手刹 {KeyText("Handbrake")}　喇叭 {KeyText("Horn")}　车灯 {KeyText("Headlights")}");
+            if (runtime != null)
+                rows.Add($"VODKA 驾驶时，车辆菜单用十字键左（{KeyText("DpadLeft")}）。右摇杆即使显示鼠标方向，也可用上面的方向键位。");
+        }
+        return string.Join("\n", rows);
+        static bool Unbound(string value) => value.ToLowerInvariant() is "none" or "off" or "unbound";
+    }
+
     internal static (string Path, string? Text) Plan(string larp, VodkaRuntime runtime, string input, bool follow)
     {
         string path = PathFor(runtime, follow);
@@ -247,9 +318,7 @@ internal static class VodkaBindings
             throw new IOException("同步文件名已被占用，已保留原文件。请关闭「跟随 LARP 键位」或移开 " + path);
         // LARP strips inherited overrides and searches these locations in order.
         // A present but empty file explicitly selects Classic and stops the search.
-        string? source = Read(Path.Combine(larp, "controls.ini"))
-            ?? Read(Path.Combine(larp, "data", "7952987A", "controls.ini"))
-            ?? Read(Path.Combine(larp, "bin", "controls.ini"));
+        string? source = Source(larp);
         string next = Convert(source, prior ?? Read(PathFor(runtime, false)), input);
         return (path, next == prior ? null : next);
     }

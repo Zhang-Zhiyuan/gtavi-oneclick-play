@@ -490,7 +490,7 @@ internal sealed partial class VodkaRuntime
     }
 
     internal ProcessStartInfo Command(VodkaBuild build, string game, string console, string resolution, string frames, GraphicsCard card,
-        string input = "auto", string monitor = "off", string fps = "default", string budget = "default")
+        string input = "auto", string monitor = "off", string fps = "default", string budget = "default", string prompts = "auto")
     {
         // Resolve a relative game-dir.txt in the same directory as the launcher's
         // existence check. The child runs in its own versioned build directory.
@@ -504,7 +504,7 @@ internal sealed partial class VodkaRuntime
             throw new InvalidDataException("VODKA 启动选项无效。");
         env["LARP_LOG"] = "warn,vodka::mods=info,larp_hle::modules::gameinput::mnk=info,larp_gpu::pipeline::make=info,larp_gpu::host=info,larp_gpu::slfg=info,larp_gpu::dlss=info";
         env["LARP_MNK"] = input == "pad" ? "0" : "1";
-        env["LARP_PROMPTS"] = input == "mnk" ? "keys" : "auto";
+        env["LARP_PROMPTS"] = Game.PromptStyle(input, prompts);
         env["LARP_PERF_OVERLAY"] = PerformanceMode.NativePanel(monitor);
         if (fps != "default") env["LARP_FRAME_RATE"] = fps;
         env["LARP_GAME_DIR"] = game;

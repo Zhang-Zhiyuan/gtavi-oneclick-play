@@ -46,13 +46,17 @@ internal static class LauncherSettingsChecks
                 "gyro defaults to off with balanced filtering");
             Choice("GyroMode").SelectedIndex = 2;
             Choice("GyroGain").SelectedIndex = 3;
+            Choice("Input").SelectedIndex = 2;
+            Check(Choice("Input").Text == "仅手柄" && ((TextBlock)window.FindName("PromptNote")).Text.Contains("Xbox"),
+                "LARP gamepad mode is available with Xbox prompts");
+            Choice("ButtonPrompts").SelectedIndex = 2;
             ((CheckBox)window.FindName("GyroFlipY")).IsChecked = true;
             Choice("Fps").Text = "165";
             Choice("Input").SelectedIndex = 1;
             using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.Read)) Save();
             Check(!Status().Contains("设置已保存") && GameTextLanguage.Read(root) == "en" &&
                 Picture.Load(root) == initial && File.ReadAllText(location) == "previous" &&
-                Preferences.Load(home) is { Input: "mnk", Gyro.Mode: 0 }, "locked preferences roll back picture, directory and language together");
+                Preferences.Load(home) is { Input: "mnk", Gyro.Mode: 0, ButtonPrompts: "auto" }, "locked preferences roll back picture, directory and language together");
             using (File.Open(location, FileMode.Open, FileAccess.Read, FileShare.Read)) Save();
             Check(GameTextLanguage.Read(root) == "en" && Picture.Load(root) == initial &&
                 Preferences.Load(home).Input == "mnk", "a locked game path leaves all other settings intact");
@@ -65,6 +69,7 @@ internal static class LauncherSettingsChecks
                 Picture.Load(root).Fps == "165" && Preferences.Load(home).Input == "auto" &&
                 File.ReadAllText(location).Trim() == game, "retry commits all pending changes together");
 
+            Check(Preferences.Load(home).ButtonPrompts == "playstation", "LARP persists PlayStation symbols across saves");
             Check(Preferences.Load(home).Gyro == new GyroOptions { Mode=2, Gain=125, InvertY=true },
                 "LARP saves shared gyro settings");
             Choice("Fps").Text = "144";

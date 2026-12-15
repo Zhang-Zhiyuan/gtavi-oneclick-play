@@ -982,7 +982,7 @@ internal static class RuntimeChecks
         var settings=Path.Combine(root,"options.ini");File.AppendAllText(settings,"\nfsr_fg_version = 3.1\n");
         var launch=Game.Engine(root,game,"series-s","mnk","AMD Radeon");
         Check(launch.Environment["LARP_FSR_FG_VERSION"]=="3.1" && !launch.Environment.ContainsKey("LARP_DLSS_PRESET") &&
-            launch.Environment["LARP_MOUSE_CAMERA"]=="direct" && launch.Environment["LARP_PROMPTS"]=="keys" &&
+            launch.Environment["LARP_MOUSE_CAMERA"]=="direct" && launch.Environment["LARP_PROMPTS"]=="auto" && launch.Environment["LARP_CONTROLS"]=="auto" &&
             launch.FileName==engine,"AMD keyboard prompts, native launch arguments and FSR version");
         TrainerChecks(root, game);
         StableTrainer(installer, game, amd, a);
@@ -1016,8 +1016,17 @@ internal static class RuntimeChecks
         var auto=Game.Engine(root,game,"series-x","auto","RTX 2080 Ti");
         Check(Picture.Load(root).Fps=="40" && low.FileName==highPath && low.Environment["LARP_FRAME_RATE"]=="40" &&
             IniFile.Read(Path.Combine(root,"options.ini"),"")["frame_rate"]=="40","keyboard prompts also reach the low-rate engine, with the stock .cmd cap");
-        Check(auto.FileName==highPath && auto.Environment["LARP_PROMPTS"]=="auto" && !auto.Environment.ContainsKey("LARP_CONTROLS"),
+        Check(auto.FileName==highPath && auto.Environment["LARP_PROMPTS"]=="auto" && auto.Environment["LARP_CONTROLS"]=="auto",
             "automatic controller detection retains its native prompt style");
+        foreach (string input in new[] { "mnk", "auto", "pad" })
+        foreach (string style in new[] { "auto", "keys", "xbox", "playstation" })
+        {
+            var env = Game.Engine(root, game, "series-s", input, "RTX 2080 Ti", prompts:style).Environment;
+            string expected = input == "pad" && style != "playstation" ? "xbox" : style;
+            Check(env["LARP_PROMPTS"] == expected && env["LARP_CONTROLS"] == (input == "mnk" && style == "auto" ? "auto" : input)
+                && env.ContainsKey("LARP_MOUSE_CAMERA") == (input == "mnk"),
+                $"LARP {input} / {style} uses {expected} with matching controls");
+        }
         StableTrainer(installer, game, nv, n);
         installer.Rollback();
         Check(LocalFiles.Hash(engine)==engineHash && File.Exists(Path.Combine(root,"cache","before.txt")) &&

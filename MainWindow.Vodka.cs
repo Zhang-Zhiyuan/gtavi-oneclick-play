@@ -30,16 +30,41 @@ public partial class MainWindow
         Dictionary<string,string> DetailChanges, string Console, string Input, string Monitor, string Side, string? Error);
     readonly Dictionary<bool, EngineDraft> drafts = new();
 
+    void PreviewKeys_Expanded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var root = LocalFiles.BasePath(RootBox.Text);
+            KeyList.Text = VodkaBindings.Preview(root, VodkaSelected ? Vodka : null, Value(Input), FollowLarpKeys.IsChecked == true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            KeyList.Text = "无法预览键位。" + ex.Message;
+        }
+    }
+
     void ShowKeyboardNote()
     {
+        KeyPreview.IsExpanded = false;
         var mode = Value(Input);
+        KeyPreview.Visibility = mode == "pad" ? Visibility.Collapsed : Visibility.Visible;
+        var style = Game.PromptStyle(mode, Value(ButtonPrompts));
+        PromptNote.Text = mode == "pad" && style == "xbox"
+            ? "仅手柄模式使用 Xbox 图标，可改选 PlayStation。切回键鼠时恢复原提示选项。"
+            : style switch
+            {
+                "xbox" => "固定显示 Xbox 按键，移动鼠标也不会切换。两套引擎共用，下次启动生效。",
+                "playstation" => "固定显示 PlayStation 符号。两套引擎共用，下次启动生效。",
+                "keys" => "固定显示键鼠提示。使用手柄时可改选自动、Xbox 或 PlayStation。",
+                _ => "提示随最近使用的设备切换。如手柄图标被鼠标操作切走，可固定为 Xbox 或 PlayStation。"
+            };
         FollowLarpKeys.Visibility = VodkaSelected ? Visibility.Visible : Visibility.Collapsed;
         FollowLarpKeys.IsEnabled = mode != "pad";
         KeyboardNote.Visibility = VodkaSelected || mode == "mnk" ? Visibility.Visible : Visibility.Collapsed;
         KeyboardNote.Text = !VodkaSelected ? larpKeyboardNote : mode == "pad"
             ? "仅使用手柄。切回键鼠或自动识别后，继续使用之前选择的键位。"
             : FollowLarpKeys.IsChecked == true
-                ? "改键请用 LARP 的 F10 → Controls。未安装 LARP 时使用启动器默认键位。慢走、拖拽和部分载具操作有差异，鼠标灵敏度独立保留。"
+                ? "跟随 LARP 的 F10 → Controls，保留 VODKA 鼠标灵敏度。慢走、拖拽和部分载具操作有差异。下方可核对每个手柄按钮对应的按键。"
                 : "使用 VODKA 独立键位。F10 → Controls 可改键，F6 锁定或释放鼠标。";
     }
 
@@ -51,16 +76,9 @@ public partial class MainWindow
         switchingEngines = true;
         try
         {
-            if (target)
-            {
-                Set(Input, ("pad", "仅手柄 · 禁用键鼠映射"));
-                Fps.ItemsSource = new[] { VodkaProfile.DefaultFps, "20" }.Concat(FrameRates.Presets).ToArray();
-            }
-            else
-            {
-                if (Input.Items.OfType<Choice>().FirstOrDefault(c => c.Value == "pad") is {} pad) Input.Items.Remove(pad);
-                Fps.ItemsSource = FrameRates.Presets;
-            }
+            Fps.ItemsSource = target
+                ? new[] { VodkaProfile.DefaultFps, "20" }.Concat(FrameRates.Presets).ToArray()
+                : FrameRates.Presets;
             LarpCrashNote.Text = $"可读取当前 {(target ? "VODKA" : "LarpCity")} 目录下的最近一次异常记录。";
             SensorPreview.Visibility = Visibility.Collapsed;
             ShowRecommendation();

@@ -195,6 +195,7 @@ public sealed class Preferences
     public string Platform {get;set;}="auto";
     public string Console {get;set;}="series-s";
     public string Input {get;set;}="mnk";
+    public string ButtonPrompts {get;set;}="auto";
     public string PerformanceHud {get;set;}="hardware";
     public bool HudOnLeft {get;set;}
     public bool BackupBeforePlay {get;set;} = true;
@@ -206,6 +207,7 @@ public sealed class Preferences
         try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); }
         catch(Exception ex) when(ex is IOException or InvalidDataException or JsonException) { }
         p.Gyro = p.Gyro?.Normalize() ?? new();
+        p.ButtonPrompts = Game.PromptChoice(p.ButtonPrompts);
         if(string.IsNullOrWhiteSpace(p.InstallRoot))
         {
             var adjacent=Path.Combine(AppContext.BaseDirectory,"Larp");

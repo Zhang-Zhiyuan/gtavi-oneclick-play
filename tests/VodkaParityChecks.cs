@@ -37,12 +37,20 @@ internal static partial class VodkaChecks
 
         var launch = runtime.Command(first, game, "series-s", "3440x1440", "community2", Old, "mnk", "detailed", "144", "2500");
         var env = launch.Environment;
-        Check(env["LARP_MNK"] == "1" && env["LARP_PROMPTS"] == "keys" && env["LARP_PERF_OVERLAY"] == "medium" &&
+        Check(env["LARP_MNK"] == "1" && env["LARP_PROMPTS"] == "auto" && env["LARP_PERF_OVERLAY"] == "medium" &&
             env["LARP_FRAME_RATE"] == "144" && env["LARP_RESOLUTION"] == "3440x1440" &&
             launch.ArgumentList.TakeLast(2).SequenceEqual(new[] { "--stream-budget", "2500" }), "keyboard, detailed HUD, rate, ultrawide and stream budget reach VODKA");
         var pad = runtime.Command(first, game, "series-x", "auto", "off", Old, "pad", "mini").Environment;
-        Check(pad["LARP_MNK"] == "0" && pad["LARP_PROMPTS"] == "auto" && pad["LARP_PERF_OVERLAY"] == "mini" &&
+        Check(pad["LARP_MNK"] == "0" && pad["LARP_PROMPTS"] == "xbox" && pad["LARP_PERF_OVERLAY"] == "mini" &&
             !pad.ContainsKey("LARP_FRAME_RATE"), "gamepad-only launch disables keyboard translation and respects the title frame rate");
+        foreach (string input in new[] { "mnk", "auto", "pad" })
+        foreach (string style in new[] { "auto", "keys", "xbox", "playstation" })
+        {
+            var mapping = runtime.Command(first, game, "series-x", "auto", "off", Old, input, prompts: style).Environment;
+            string expected = input == "pad" && style != "playstation" ? "xbox" : style;
+            Check(mapping["LARP_PROMPTS"] == expected && mapping["LARP_MNK"] == (input == "pad" ? "0" : "1"),
+                $"VODKA {input} / {style} uses {expected} without changing input");
+        }
         var auto = runtime.Command(first, game, "series-x", "auto", "off", Old, "auto", "hardware").Environment;
         Check(auto["LARP_MNK"] == "1" && auto["LARP_PROMPTS"] == "auto" && auto["LARP_PERF_OVERLAY"] == "off",
             "automatic input stays available with hardware-only HUD");
@@ -127,6 +135,12 @@ internal static partial class VodkaChecks
                 File.ReadAllText(keys).Contains("enabled = off") && File.ReadAllText(keys).Contains("MoveLeft = Z"),
                 "VODKA-only install uses launcher bindings and retains independent F10 settings intact");
             Check(ButtonAt("GyroTest").IsEnabled && Choice("GyroMode").Items.Count == 4, "VODKA exposes motion settings and probe");
+            Check(Choice("ButtonPrompts").Items.Count == 4 && Choice("ButtonPrompts").SelectedIndex == 0,
+                "old preferences default to automatic prompts for both engines");
+            var preview = (Expander)win.FindName("KeyPreview");
+            preview.IsExpanded = true;
+            Check(((TextBlock)win.FindName("KeyList")).Text.Contains("D + J"), "UI shows the next launch's synchronized ignition keys");
+            Choice("ButtonPrompts").SelectedIndex = 1;
             Choice("GyroMode").SelectedIndex = 3;
             Choice("GyroHorizontal").SelectedIndex = 2;
             Choice("GyroOffset").SelectedIndex = 3;
@@ -135,6 +149,8 @@ internal static partial class VodkaChecks
             Check(Choice("GyroMode").SelectedIndex == 3 && Choice("GyroHorizontal").SelectedIndex == 2,
                 "gyro follows engine switch without discarding edits");
             Check(follow.Visibility == Visibility.Collapsed, "LARP never shows the VODKA layout switch");
+            Check(Choice("ButtonPrompts").SelectedIndex == 1 && ((TextBlock)win.FindName("PromptNote")).Text.Contains("Xbox"),
+                "fixed Xbox prompts follow the engine change");
             Choice("ConsoleMode").SelectedIndex = 1;
             Choice("EngineBox").SelectedIndex = 1;
             Choice("PresetBox").SelectedIndex = 3;
@@ -147,13 +163,14 @@ internal static partial class VodkaChecks
             Choice("Fps").Text = "144";
             Choice("TextLanguage").SelectedIndex = 1;
             Choice("EngineBox").SelectedIndex = 0;
-            Check(Choice("Input").Items.Count == 2 && Choice("Input").SelectedIndex == 1 && Choice("ConsoleMode").SelectedIndex == 1,
+            Check(Choice("Input").Items.Count == 3 && Choice("Input").SelectedIndex == 1 && Choice("ConsoleMode").SelectedIndex == 1,
                 "VODKA changes never leak to the LARP controls");
             Choice("EngineBox").SelectedIndex = 1;
             Check(Choice("Fps").Text == "144" && Choice("Input").SelectedIndex == 0 && Choice("FrameGen").SelectedIndex == 2,
                 "returning to VODKA preserves pending edits");
             Save();
             var saved = Preferences.Load(home);
+            Check(saved.ButtonPrompts == "xbox", "VODKA saves fixed prompts separately from keyboard choice");
             Check(saved.Gyro == new GyroOptions { Mode=3, Horizontal=2, Compensation=18 }, "VODKA saves shared gyro settings");
             Check(!saved.VodkaFollowLarpKeys && saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
                 saved.VodkaInput == "mnk" && saved.VodkaPerformanceHud == "detailed" && saved.VodkaHudOnLeft == true &&
@@ -168,6 +185,7 @@ internal static partial class VodkaChecks
             LocalFiles.Text(ini, rendered.Replace("upscaler_mode = quality", "upscaler_mode = balanced"));
             Choice("Fps").Text = "60";
             Choice("Input").SelectedIndex = 2;
+            Check(!preview.IsExpanded && preview.Visibility == Visibility.Collapsed, "pad-only mode clears the keyboard preview");
             Check(!follow.IsEnabled && follow.IsChecked == false, "gamepad-only skips keyboard sync and remembers the opt-out");
             Save();
             Check(Preferences.Load(home).VodkaInput == "pad" && VodkaProfile.Load(root, Preferences.Load(home), Old) is { Fps:"60", Quality:"balanced" },

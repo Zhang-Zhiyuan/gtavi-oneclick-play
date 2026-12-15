@@ -22,6 +22,15 @@ internal static partial class VodkaChecks
             stock["SwitchShoulder"]=="none" && stock["Dive"]=="none", "stock VODKA shortcuts cannot consume shared keyboard actions");
         Check(stock["AircraftPitchForward"]=="NUM8" && stock["AircraftPitchBack"]=="NUM5" &&
             stock["AircraftYawLeft"]=="Q" && stock["AircraftGear"]=="G", "aircraft pitch alternatives avoid keys taken by throttle");
+        Check(stock["RS"]=="C" && stock["LB"]=="TAB" && stock["RB"]=="Q" && stock["DpadLeft"]=="LEFT, 3",
+            "launcher drag and melee buttons stay exclusive and Q never presses two pad buttons");
+        var spare = Read(VodkaBindings.Convert("profile=modern\ninteract=U\nradio_wheel=Q, N\n", null, "auto"));
+        Check(spare["RS"]=="C, MOUSE3" && spare["LB"]=="TAB, MOUSE4" && spare["RB"]=="Q, MOUSE5" &&
+            spare["DpadLeft"]=="LEFT, 3, N" && spare["DpadRight"]=="U, RIGHT, 4",
+            "LARP implicit mouse buttons, free radio alternate and first interaction cap");
+        var occupied = Read(VodkaBindings.Convert("jump=0x04\nwalk=XBUTTON1\nright_stick_left=Mouse5\n", null, "auto"));
+        Check(occupied["RS"]=="C" && occupied["LB"]=="TAB" && occupied["RB"]=="Q",
+            "mouse aliases, walking and custom stick bindings suppress fallback clicks");
         var classic = Read(VodkaBindings.Convert("profile=classic\nsensitivity=1.3\n",null,"auto"));
         Check(classic["X"]=="B" && classic["RB"]=="Q, MOUSE3" && classic["View"]=="V, M" &&
             classic["AircraftYawLeft"]=="A", "classic preset is distinct from a missing LARP file");
@@ -45,7 +54,7 @@ internal static partial class VodkaChecks
         Check(custom["MoveUp"]=="R, Q" && custom["A"]=="U" && custom["X"]=="MOUSE3, 0x41" &&
             custom["Horn"]=="MOUSE4" && custom["LookLeft"]=="0x6B" && custom["View"]=="PAGEUP",
             "source aliases, multiple keys, unbound, hex, comments and single-key actions");
-        Check(custom["Menu"]=="ESC" && custom["DpadUp"]=="1" && custom["DpadRight"]=="RIGHT, E, 4" &&
+        Check(custom["Menu"]=="ESC" && custom["DpadUp"]=="1" && custom["DpadRight"]=="E, RIGHT, 4" &&
             custom["KeyboardDriving"]=="0", "optional and hardcoded LARP inputs are translated independently");
         Check(custom["Sensitivity"]=="0.121" && custom["NativeAim"]=="1" && custom["MenuMouse"]=="0" &&
             custom["AimSensitivity"]=="0.002" && custom["QuickThrow"]=="F2", "independent camera units and conflict-free VODKA controls retained");
@@ -69,6 +78,12 @@ internal static partial class VodkaChecks
         File.Delete(profile);
         LocalFiles.Text(source, "move_left = J\nmove_right = K\nright_stick_left = O\n");
         string hash=LocalFiles.Hash(source);
+        var preview = VodkaBindings.Preview(sync.InstallRoot, runtime, "mnk", true);
+        var originalPreview = VodkaBindings.Preview(sync.InstallRoot, null, "auto", true);
+        Check(preview.Contains("K + O") && originalPreview.Contains("K + O") && !preview.Contains("D + J") &&
+              !File.Exists(profile) && LocalFiles.Hash(source)==hash, "preview follows both engines without writing either file");
+        Check(VodkaBindings.Preview(sync.InstallRoot, runtime, "pad", true).Contains("仅手柄"),
+            "controller-only mode does not present inactive keys");
         Check(VodkaBindings.ApplyLocked(sync.InstallRoot,runtime,"auto",true)==profile && Read(File.ReadAllText(profile))["MoveRight"]=="K" &&
             LocalFiles.Hash(source)==hash, "missing generated file rebuilt before launch without writing to LARP");
         string old = File.ReadAllText(profile);

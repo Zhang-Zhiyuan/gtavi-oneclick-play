@@ -28,10 +28,19 @@ public static class Hardware
 
 public static class Game
 {
-    public static ProcessStartInfo Engine(string root, string game, string console, string input, string gpu, string monitorMode = "off")
+    internal static string PromptChoice(string? choice) =>
+        choice is "keys" or "xbox" or "playstation" ? choice : "auto";
+
+    internal static string PromptStyle(string input, string? choice) =>
+        // Even with keyboard mapping off, both engines can see fallback keyboard
+        // input before the first physical pad action. Never show keys in pad mode.
+        input == "pad" ? (choice == "playstation" ? "playstation" : "xbox") : PromptChoice(choice);
+
+    public static ProcessStartInfo Engine(string root, string game, string console, string input, string gpu,
+        string monitorMode = "off", string prompts = "auto")
     {
         if (!LocalFiles.GameExists(game)) throw new IOException("请选择包含 " + LocalFiles.GameExe + " 的游戏目录。");
-        if (console is not ("series-s" or "series-x") || input is not ("mnk" or "auto"))
+        if (console is not ("series-s" or "series-x") || input is not ("mnk" or "auto" or "pad"))
             throw new InvalidDataException("启动选项无效。");
         var bin = Path.Combine(root, "bin");
         var exe = Path.Combine(bin, "larp.exe");
@@ -69,7 +78,11 @@ public static class Game
         env["LARP_DISPLAY_MODE"] = "borderless";
         env["LARP_PERF_OVERLAY"] = PerformanceMode.NativePanel(monitorMode);
         env["LARP_DS_TRIGGERS"] = "1";
-        env["LARP_PROMPTS"] = "auto";
+        env["LARP_PROMPTS"] = PromptStyle(input, prompts);
+        // LARP 1.3.1 follows the last device only when BOTH are auto. Direct
+        // camera control remains a separate switch. Set auto explicitly so
+        // an inherited DARNER_CONTROLS or a previous F10 value cannot win.
+        env["LARP_CONTROLS"] = input == "mnk" && env["LARP_PROMPTS"] == "auto" ? "auto" : input;
         env["LARP_TRAINER"] = "1";
         int nativeLimit = Hardware.NativeDlssLimit(gpu);
         if (nativeLimit > 0 && platform != GpuPlatform.Amd)
@@ -93,12 +106,7 @@ public static class Game
                 if (!filter.Contains(module + "=", StringComparison.Ordinal)) filter += "," + module + "=info";
             env["LARP_LOG"] = filter;
         }
-        if (input == "mnk")
-        {
-            env["LARP_CONTROLS"] = "mnk";
-            env["LARP_PROMPTS"] = "keys";
-            env["LARP_MOUSE_CAMERA"] = "direct";
-        }
+        if (input == "mnk") env["LARP_MOUSE_CAMERA"] = "direct";
         start.ArgumentList.Add("run");
         start.ArgumentList.Add(Path.Combine(game, LocalFiles.GameExe));
         start.ArgumentList.Add("--execute");
@@ -116,7 +124,7 @@ public static class Game
 
     public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
         bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null,
-        Action<int, string>? onLog = null, Preferences? vodka = null, GyroOptions? gyro = null)
+        Action<int, string>? onLog = null, Preferences? vodka = null, GyroOptions? gyro = null, string? prompts = null)
     {
         ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
@@ -132,6 +140,7 @@ public static class Game
             foreach (var arg in new[] { engineRoot, vodka.VodkaResolution, vodka.VodkaFrames, vodka.VodkaFps, vodka.VodkaStreamBudget,
                          vodka.VodkaFollowLarpKeys ? "larp" : "independent" })
                 start.ArgumentList.Add(arg);
+        start.ArgumentList.Add("--prompts=" + PromptChoice(prompts ?? vodka?.ButtonPrompts));
         var started = DateTimeOffset.UtcNow;
         using var worker = Process.Start(start) ?? throw new IOException("无法启动游戏进程。");
         using var output = worker.StandardOutput;
@@ -157,6 +166,14 @@ public static class Game
 
     public static int RunWorker(string[] args)
     {
+        string prompts = "auto";
+        const string prefix = "--prompts=";
+        if (args.Length is 10 or 16 && args[^1].StartsWith(prefix, StringComparison.Ordinal))
+        {
+            prompts = args[^1][prefix.Length..];
+            if (prompts != PromptChoice(prompts)) return 2;
+            args = args[..^1];
+        }
         bool isVodka = args.Length > 0 && args[0] == "--run-vodka";
         if ((isVodka ? args.Length is not (14 or 15) : args.Length is < 6 or > 9) ||
             (isVodka && args.Length == 15 && args[14] is not ("larp" or "independent")) || !Guid.TryParseExact(args[5], "N", out _) ||
@@ -205,7 +222,7 @@ public static class Game
                     var build = vodka.Installed() ?? throw new IOException("请先部署 VODKA。");
                     if (!vodka.Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
                     SharedSaves.ConnectLocked(root, vodka, default);
-                    start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13]);
+                    start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13], prompts);
                     bool follow = args.Length == 15 ? args[14] == "larp" : Preferences.Load().VodkaFollowLarpKeys;
                     if (args[4] != "pad")
                         start.Environment["LARP_MNK_BINDINGS"] = VodkaBindings.ApplyLocked(root, vodka, args[4], follow);
@@ -221,7 +238,7 @@ public static class Game
                 {
                     platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
                     var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
-                    start = Engine(root, game, args[3], args[4], gpu, monitorMode);
+                    start = Engine(root, game, args[3], args[4], gpu, monitorMode, prompts);
                     CommunityDlssg.PrepareForLaunch(root, start);
                     trainerMount = StoryTrainer.PrepareForLaunch(root, start);
                     engineVersion = LocalFiles.VersionAt(root);
@@ -251,6 +268,8 @@ public static class Game
                 writer.WriteLine($"{DateTime.Now:O}  {engineVersion}  {args[3]}  {args[4]}  PID {engine.Id}");
                 string target = engine.StartInfo.Environment.TryGetValue("LARP_FRAME_RATE", out var fps) ? fps + " FPS" : "游戏设置";
                 writer.WriteLine($"基础帧率目标 {target} · {engine.StartInfo.FileName}");
+                var launch = engine.StartInfo.Environment;
+                writer.WriteLine($"按键提示 · {launch["LARP_PROMPTS"]} · {(isVodka ? "LARP_MNK=" + launch["LARP_MNK"] : "LARP_CONTROLS=" + launch["LARP_CONTROLS"])}");
                 if (isVodka && args[4] != "pad")
                     writer.WriteLine("VODKA 键位文件 · " + engine.StartInfo.Environment["LARP_MNK_BINDINGS"]);
                 if (trainerMount != null || vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
