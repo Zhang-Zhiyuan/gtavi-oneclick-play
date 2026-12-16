@@ -51,6 +51,11 @@ internal static class GyroRuntime
     internal const string Variable = "ONECLICK_GYRO";
     internal const string ProbeVariable = "ONECLICK_GYRO_PROBE";
 
+    // Only a build that includes the private backend can enable motion.
+    // A previous installation may still have an extracted DLL on disk.
+    internal static bool Available { get; } =
+        typeof(GyroRuntime).Assembly.GetManifestResourceInfo("LarpManager.gyro.dll") != null;
+
     static byte[] Resource(string name)
     {
         using var stream = typeof(GyroRuntime).Assembly.GetManifestResourceStream("LarpManager.gyro." + name)
@@ -84,23 +89,29 @@ internal static class GyroRuntime
         return dll;
     }
 
+    static void ClearOverrides(ProcessStartInfo start)
+    {
+        var env = start.Environment;
+        env.Remove(Variable);
+        env.Remove(ProbeVariable);
+        env.Remove(Request);
+        env.Remove("LARP_SDL_PATH");
+        env.Remove("LARP_DS_SDL");
+    }
+
     internal static void SetRequest(ProcessStartInfo worker, GyroOptions? settings)
     {
-        worker.Environment.Remove(Variable);
-        worker.Environment.Remove(ProbeVariable);
-        worker.Environment.Remove(Request);
+        ClearOverrides(worker);
+        if (!Available) return;
         if (settings?.Encode() is { Length: > 0 } text) worker.Environment[Request] = text;
     }
 
     internal static string? Configure(ProcessStartInfo start, bool vodka, string? home = null)
     {
         var env = start.Environment;
-        env.Remove(Variable);
-        env.Remove(ProbeVariable);
-        env.Remove("LARP_SDL_PATH");
-        env.Remove("LARP_DS_SDL");
         env.TryGetValue(Request, out var request);
-        env.Remove(Request);
+        ClearOverrides(start);
+        if (!Available) return null;
         var options = GyroOptions.Decode(request);
         if (options.Mode == 0) return null;
 

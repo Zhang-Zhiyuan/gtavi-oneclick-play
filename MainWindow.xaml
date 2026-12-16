@@ -232,7 +232,7 @@
                                 </DockPanel>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Margin="0,9,0,0">
+                        <Border x:Name="GyroCard" Style="{StaticResource Card}" Margin="0,9,0,0" Visibility="Collapsed" IsEnabled="False">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,7">
                                     <Button DockPanel.Dock="Right" x:Name="GyroTest" Content="检测手柄" Click="GyroTest_Click" Padding="10,4"/>
@@ -246,6 +246,7 @@
                                     <StackPanel Grid.Column="4"><TextBlock Text="防抖" Style="{StaticResource Label}"/><ComboBox x:Name="GyroDamping" AutomationProperties.Name="体感防抖"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="GyroHint" Margin="0,7,0,0" Style="{StaticResource Help}"/>
+                                <TextBlock x:Name="GyroLive" Margin="0,7,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="GyroResult" Margin="0,7,0,0" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 <Expander x:Name="GyroAdvanced" Header="方向与微调" Margin="0,8,0,0">
                                     <StackPanel Margin="4,8,4,0">

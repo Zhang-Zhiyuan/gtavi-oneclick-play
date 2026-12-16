@@ -8,6 +8,9 @@ public partial class MainWindow
 {
     void SetupGyro()
     {
+        if (!GyroRuntime.Available) return;
+        GyroCard.IsEnabled = true;
+        GyroCard.Visibility = Visibility.Visible;
         Set(GyroMode, ("0", "关闭"), ("1", "按住左扳机（推荐）"), ("2", "双击左扳机并按住"), ("3", "左扳机 + 独立背键"));
         Set(GyroDamping, ("0", "灵敏"), ("1", "均衡"), ("2", "稳定"));
         Set(GyroHorizontal, ("0", "自动适应握姿"), ("1", "水平转向"), ("2", "左右侧倾"));
@@ -31,7 +34,7 @@ public partial class MainWindow
     {
         string help = Value(GyroMode) switch
         {
-            "1" => "按住 LT / L2 / ZL 微调，松开即停。开车刹车也会触发，常开车可选双击。",
+            "1" => "按住 LT / L2 / ZL 至 35% 以上并转动手柄，松开即停。刹车也会触发，常开车可选双击。",
             "2" => "轻点左扳机，0.42 秒内再次按住才启用体感。单次刹车不会触发。",
             "3" => "同时按住左扳机和任一独立背键。仅复制其他按键的背键无法单独识别。",
             _ => "关闭时仍可按左扳机检测体感，不会开启游戏内体感。只有普通 XInput 时无法读取体感，可尝试手柄支持的 Switch / NS 模式。"
@@ -53,6 +56,7 @@ public partial class MainWindow
 
     GyroOptions ReadGyro()
     {
+        if (!GyroRuntime.Available) return prefs.Gyro;
         static int Number(ComboBox box) => int.Parse(Value(box), CultureInfo.InvariantCulture);
         return new GyroOptions
         {
@@ -70,7 +74,7 @@ public partial class MainWindow
 
     async void GyroTest_Click(object sender, RoutedEventArgs e)
     {
-        if (busy) return;
+        if (!GyroRuntime.Available || busy) return;
         await Work(async (progress, token) =>
         {
             GyroResult.Visibility = Visibility.Collapsed;
@@ -81,14 +85,25 @@ public partial class MainWindow
             {
                 2 => "轻点左扳机后立即再次按住，左右转动并上下抬压手柄",
                 3 => "同时按住左扳机和独立背键，左右转动并上下抬压手柄",
-                _ => "按住左扳机，左右转动并上下抬压手柄"
+                _ => "把左扳机按至 35% 以上，保持按住并转动手柄"
             };
-            string message = "检测约 5 秒。请先松开左扳机，静置 1 秒，再" + gesture + "，不要碰右摇杆。";
+            string message = "松开左扳机并静置 1 秒，再" + gesture + "。检测时请勿碰右摇杆。";
+            string setting = options.Mode == 0
+                ? "仅预览。游戏体感仍关闭，要启用请选「按住左扳机」并保存。"
+                : options != prefs.Gyro ? "当前选择尚未保存，点击「保存设置」后下次启动生效。" : "";
             GyroResult.Text = message;
             GyroResult.Visibility = Visibility.Visible;
+            GyroResult.BringIntoView();
             progress.Report(new(message));
-            try { GyroResult.Text = await GyroProbe.CheckAsync(options, token); }
+            try
+            {
+                GyroLive.Visibility = Visibility.Visible;
+                string result = await GyroProbe.CheckAsync(options, token, text => GyroLive.Text = text);
+                GyroResult.Text = setting.Length == 0 ? result : setting + Environment.NewLine + result;
+                GyroResult.BringIntoView();
+            }
             catch { GyroResult.Visibility = Visibility.Collapsed; throw; }
+            finally { GyroLive.Visibility = Visibility.Collapsed; GyroLive.Text = ""; }
         }, "手柄检测完成，设置没有改变。", true);
     }
 }

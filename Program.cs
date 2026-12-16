@@ -7,7 +7,16 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args is ["--probe-gyro"]) return GyroProbe.Run();
+        if (args is ["--probe-gyro", ..])
+        {
+            if (!GyroRuntime.Available) return 2;
+            return args switch
+            {
+                [_] => GyroProbe.Run(),
+                [_, "--live"] => GyroProbe.Run(live: true),
+                _ => 2
+            };
+        }
         if (args.Length > 0 && args[0] is "--run-game" or "--run-vodka") return Game.RunWorker(args);
         if (args.Length > 0 && args[0] == "--apply-launcher-update") return LauncherUpdate.Apply(args);
         var app = new Application();

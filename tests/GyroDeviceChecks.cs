@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using LarpManager;
 
-// Exercise the shipping DLL and the real diagnostic loop. All generated input
+// Exercise the optional DLL and the real diagnostic loop. All generated input
 // belongs to SDL virtual controllers in this test process only.
 internal static unsafe class GyroDeviceChecks
 {
@@ -65,6 +65,13 @@ internal static unsafe class GyroDeviceChecks
 
     internal static void Run(string home)
     {
+        if (!GyroRuntime.Available)
+        {
+            Check(LarpManager.Program.Main(["--probe-gyro"]) == 2 &&
+                LarpManager.Program.Main(["--probe-gyro", "--live"]) == 2,
+                "neither command-line probe can start in a standard build");
+            return;
+        }
         for (mode = 1; mode <= 3; mode++) Test(home);
     }
 
@@ -135,7 +142,8 @@ internal static unsafe class GyroDeviceChecks
             inputError = false;
             timer.Restart();
             string[] lines;
-            try { lines = GyroProbe.Detect(mode, home).Split(Environment.NewLine); }
+            var live = new List<string>();
+            try { lines = GyroProbe.Detect(mode, home, mode == 1 ? live.Add : null).Split(Environment.NewLine); }
             finally { stop.Set(); swap.GetAwaiter().GetResult(); }
             Check(swap.Result && lines.Any(x=>x.Contains("New receiver")) && !lines.Any(x=>x.Contains("First receiver")),
                 "device replacement during detection uses the new controller only");
@@ -143,6 +151,20 @@ internal static unsafe class GyroDeviceChecks
             foreach (string line in lines.Where(x=>x.Contains("QA Motion "))) Console.WriteLine(line);
             Check(!inputError, "no missing input reports");
             Check(Pad(1).Contains("已触发体感微调") && Pad(1).Contains("左扳机已响应"), "selected gesture generates stick motion");
+            if (mode == 1)
+            {
+                string[] DeviceLines(int id) => live.SelectMany(text => text.Split(Environment.NewLine))
+                    .Where(line => line.Contains($"QA Motion {id} ·")).ToArray();
+                var primary = DeviceLines(1);
+                Check(primary.Any(t => t.Contains("左扳机 0%") && t.Contains("静置")) &&
+                    primary.Any(t => t.Contains("左扳机 100%") && t.Contains("正在输出")) &&
+                    primary.Last().Contains("本次已触发"), "live probe distinguishes calibration, active output and prior output");
+                Check(DeviceLines(3).All(t => !t.Contains("正在输出")) &&
+                    DeviceLines(4).Any(t => t.Contains("左扳机 100%") && t.Contains("无陀螺仪数据")),
+                    "held trigger during calibration and ordinary controller cannot show live gyro output");
+                Check(live.Last().Contains("New receiver") && !live.Last().Contains("First receiver"),
+                    "live view retires a disconnected receiver");
+            }
             Check(Pad(1).Contains("独立背键已响应") == (mode==3), "independent paddle state");
             Check(Pad(2).Contains("未收到有效的加速度数据") && Pad(2).Contains("已触发体感微调") == (mode==1),
                 "standalone right gyro and single LT gating");

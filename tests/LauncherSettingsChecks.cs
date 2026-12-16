@@ -95,16 +95,23 @@ internal static class LauncherSettingsChecks
             Check(((TextBlock)window.FindName("ConsoleNote")).Text.Contains("超过主机默认值"), "Series S reports the effective lower streaming limit");
             Choice("StreamBudget").SelectedIndex = 0;
             Choice("TextLanguage").SelectedIndex = 1;
-            Check(Choice("GyroMode").SelectedIndex == 0 && Choice("GyroDamping").SelectedIndex == 1,
-                "gyro defaults to off with balanced filtering");
-            Choice("GyroMode").SelectedIndex = 2;
-            Choice("GyroGain").SelectedIndex = 3;
+            if (GyroRuntime.Available)
+            {
+                Check(Choice("GyroMode").SelectedIndex == 0 && Choice("GyroDamping").SelectedIndex == 1,
+                    "gyro defaults to off with balanced filtering");
+                Choice("GyroMode").SelectedIndex = 2;
+                Choice("GyroGain").SelectedIndex = 3;
+                ((CheckBox)window.FindName("GyroFlipY")).IsChecked = true;
+            }
+            else
+                Check(window.FindName("GyroCard") is Border { Visibility: Visibility.Collapsed, IsEnabled: false } &&
+                    Choice("GyroMode").Items.Count == 0 && Choice("Targeting").IsEnabled && Choice("AimStrength").IsEnabled,
+                    "LARP hides motion controls and leaves aim assistance available");
             Choice("Input").SelectedIndex = 2;
             Check(Choice("Input").Text == "仅手柄" && ((TextBlock)window.FindName("PromptNote")).Text.Contains("Xbox"),
                 "LARP gamepad mode is available with Xbox prompts");
             Check(File.ReadAllBytes(controls).SequenceEqual(beforeKeys), "input preview leaves custom controls untouched");
             Choice("ButtonPrompts").SelectedIndex = 2;
-            ((CheckBox)window.FindName("GyroFlipY")).IsChecked = true;
             Choice("Fps").Text = "165";
             Choice("Input").SelectedIndex = 1;
             using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.Read)) Save();
@@ -133,8 +140,8 @@ internal static class LauncherSettingsChecks
             Choice("MovementSpeed").SelectedIndex = 1;
             Choice("Targeting").SelectedIndex = 1;
             Choice("AimStrength").SelectedIndex = 2;
-            Check(Preferences.Load(home).Gyro == new GyroOptions { Mode=2, Gain=125, InvertY=true },
-                "LARP saves shared gyro settings");
+            var expectedGyro = GyroRuntime.Available ? new GyroOptions { Mode=2, Gain=125, InvertY=true } : new();
+            Check(Preferences.Load(home).Gyro == expectedGyro, "LARP respects motion availability when saving");
             Choice("Fps").Text = "144";
             Choice("EngineBox").SelectedIndex = 1;
             var external = Picture.Load(root) with { Resolution = "1920x1080", Quality = "balanced" };

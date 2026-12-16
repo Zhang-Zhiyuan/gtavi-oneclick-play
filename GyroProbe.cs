@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace LarpManager;
 
@@ -14,7 +15,11 @@ internal static class GyroProbe
         return profile.Mode == 0 ? profile with { Mode = 1 } : profile;
     }
 
-    internal static async Task<string> CheckAsync(GyroOptions options, CancellationToken token)
+    // Frame each update separately so a device name or a multi-pad report
+    // cannot be mistaken for another message. Only a final frame is a result.
+    internal sealed record Reading(string Text, bool Finished);
+
+    internal static async Task<string> CheckAsync(GyroOptions options, CancellationToken token, Action<string> update)
     {
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("找不到启动器。"))
         {
@@ -22,41 +27,54 @@ internal static class GyroProbe
             StandardOutputEncoding = Encoding.UTF8
         };
         start.ArgumentList.Add("--probe-gyro");
+        start.ArgumentList.Add("--live");
         GyroRuntime.SetRequest(start, null);
         start.Environment[GyroRuntime.ProbeVariable] = TestProfile(options).Encode();
         start.Environment["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1";
         using var child = Process.Start(start) ?? throw new IOException("无法启动手柄检测。");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(12));
+        limit.CancelAfter(TimeSpan.FromSeconds(18));
         try
         {
-            var output = child.StandardOutput.ReadToEndAsync(limit.Token);
+            string? result = null;
+            while (await child.StandardOutput.ReadLineAsync(limit.Token) is {} line)
+            {
+                var reading = JsonSerializer.Deserialize<Reading>(line);
+                if (reading == null) continue;
+                if (reading.Finished) result = reading.Text;
+                else update(reading.Text);
+            }
             await child.WaitForExitAsync(limit.Token);
-            string result = (await output).Trim();
-            if (result.Length == 0) throw new IOException("手柄检测进程意外结束，请重新连接手柄。");
+            if (string.IsNullOrWhiteSpace(result)) throw new IOException("手柄检测进程意外结束，请重新连接手柄。");
             if (child.ExitCode != 0) throw new IOException(result);
             return result;
         }
+        catch (JsonException ex) { throw new IOException("无法读取体感检测结果，请重新检测。", ex); }
         catch (OperationCanceledException)
         {
-            if (!child.HasExited) child.Kill();
             token.ThrowIfCancellationRequested();
             throw new IOException("手柄检测超时，请重新连接手柄。");
         }
+        finally
+        {
+            if (!child.HasExited) child.Kill();
+        }
     }
 
-    internal static int Run()
+    internal static int Run(bool live = false)
     {
-        using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+        using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        void Write(string text, bool final) =>
+            output.WriteLine(live ? JsonSerializer.Serialize(new Reading(text, final)) : text);
         try
         {
             var profile = TestProfile(GyroOptions.Decode(Environment.GetEnvironmentVariable(GyroRuntime.ProbeVariable)));
             Environment.SetEnvironmentVariable(GyroRuntime.Variable, null);
             Environment.SetEnvironmentVariable(GyroRuntime.ProbeVariable, profile.Encode());
-            output.WriteLine(Detect(profile.Mode));
+            Write(Detect(profile.Mode, update: live ? text => Write(text, false) : null), true);
             return 0;
         }
-        catch (Exception ex) { output.WriteLine("检测失败。" + ex.Message); return 1; }
+        catch (Exception ex) { Write("检测失败。" + ex.Message, true); return 1; }
     }
 
     internal sealed class Pad(nint handle, string name)
@@ -66,11 +84,17 @@ internal static class GyroProbe
         internal ulong Time;
         internal float Peak, Horizontal, Vertical;
         internal bool Trigger, Paddle, Calibrated;
-        int minX, minY, maxX, maxY;
+        int minX, minY, maxX, maxY, triggerNow, triggerPeak;
+        bool down, adjusting;
 
-        internal void ReadStick(bool pressed, short x, short y)
+        // Keep the two thresholds aligned with OA_Update in gyro/motion.h.
+        // A very light squeeze is visible even if LT has never crossed 35%.
+        internal void ReadStick(int lt, short x, short y)
         {
-            if (!pressed) return;
+            triggerNow = Math.Clamp(lt, 0, short.MaxValue);
+            triggerPeak = Math.Max(triggerNow, triggerPeak);
+            down = triggerNow >= (down ? 7209 : 11468);
+            if (!down) return;
             if (!Trigger) { minX = maxX = x; minY = maxY = y; }
             Trigger = true;
             minX = Math.Min(minX, x);
@@ -82,7 +106,9 @@ internal static class GyroProbe
         internal void Preview(bool ready, float dx, float dy)
         {
             Calibrated = ready;
+            adjusting = false;
             if (!ready || !(Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1)) return;
+            adjusting = Math.Abs(dx) > 0.005f || Math.Abs(dy) > 0.005f;
             Horizontal = Math.Max(Horizontal, Math.Abs(dx));
             Vertical = Math.Max(Vertical, Math.Abs(dy));
         }
@@ -96,7 +122,7 @@ internal static class GyroProbe
                 Time = 0;
                 Samples = 0;
                 Peak = Horizontal = Vertical = 0;
-                Calibrated = false;
+                Calibrated = adjusting = false;
             }
             if (status <= 0 || time == Time || !(Math.Abs(x) <= 40 && Math.Abs(y) <= 40 && Math.Abs(z) <= 40)) return;
             Samples++;
@@ -104,9 +130,32 @@ internal static class GyroProbe
             Peak = Math.Max(Peak, MathF.Sqrt(x*x + y*y + z*z));
         }
 
+        bool Fresh(ulong now) => Samples >= 3 && Time <= now && now - Time <= 60_000_000;
+
+        static int Percent(int raw) => raw < 11468 ? raw * 100 / short.MaxValue : Math.Max(35, raw * 100 / short.MaxValue);
+
+        internal string Live(ulong now, int mode)
+        {
+            if (Sensor < 0) return name + " · 手柄已断开或无法打开";
+            string lt = $"左扳机 {Percent(triggerNow)}%（峰值 {Percent(triggerPeak)}%）";
+            string state = Sensor switch
+            {
+                0 => "无陀螺仪数据，只能读取按键和摇杆",
+                _ when !Fresh(now) => "等待陀螺仪数据",
+                _ when !Calibrated => "陀螺仪有数据，请松开左扳机并静置 1 秒",
+                _ when adjusting => "已校准 · 正在输出体感微调",
+                _ when Horizontal > 0.005f || Vertical > 0.005f => "已校准 · 本次已触发体感微调",
+                _ when mode == 2 => "已校准 · 轻点后立即再次按住左扳机并转动",
+                _ when mode == 3 => "已校准 · 按住左扳机和独立背键并转动",
+                _ when !down => "已校准 · 左扳机按至 35% 以上，再转动手柄",
+                _ => "已校准 · 保持按住并转动手柄"
+            };
+            return $"{name} · {lt} · {state}";
+        }
+
         internal string Report(ulong now, int mode = 1)
         {
-            bool fresh = Samples >= 3 && Time <= now && now - Time <= 60_000_000;
+            bool fresh = Fresh(now);
             bool moved = Horizontal > 0.005f || Vertical > 0.005f;
             string sensor = Sensor switch
             {
@@ -138,12 +187,14 @@ internal static class GyroProbe
                     _ => "已校准，未触发微调。请" + hint
                 });
             }
-            return name + " · " + sensor + (Trigger ? " · 左扳机已响应" : " · 未检测到左扳机按下") +
+            string trigger = Trigger ? $"左扳机已响应（峰值 {Percent(triggerPeak)}%）"
+                : triggerPeak > 0 ? $"左扳机峰值 {Percent(triggerPeak)}%，未达到 35% 触发线" : "未检测到左扳机按下";
+            return name + " · " + trigger + " · " + sensor +
                 (Paddle ? " · 独立背键已响应" : "") + detail;
         }
     }
 
-    internal static unsafe string Detect(int mode, string? home = null)
+    internal static unsafe string Detect(int mode, string? home = null, Action<string>? update = null)
     {
         var path = GyroRuntime.Ensure(home);
         nint lib = NativeLibrary.Load(path, typeof(GyroProbe).Assembly,
@@ -159,7 +210,7 @@ internal static class GyroProbe
             var open = (delegate* unmanaged[Cdecl]<uint, nint>)Sym("SDL_OpenGamepad");
             var close = (delegate* unmanaged[Cdecl]<nint, void>)Sym("SDL_CloseGamepad");
             var name = (delegate* unmanaged[Cdecl]<nint, nint>)Sym("SDL_GetGamepadName");
-            var update = (delegate* unmanaged[Cdecl]<void>)Sym("SDL_UpdateGamepads");
+            var updateGamepads = (delegate* unmanaged[Cdecl]<void>)Sym("SDL_UpdateGamepads");
             var clock = (delegate* unmanaged[Cdecl]<ulong>)Sym("SDL_GetTicksNS");
             var read = (delegate* unmanaged[Cdecl]<nint, ulong*, float*, int>)Sym("OneClick_ReadMotion");
             var preview = (delegate* unmanaged[Cdecl]<nint, float*, int>)Sym("OneClick_TestMotion");
@@ -173,8 +224,9 @@ internal static class GyroProbe
 
             // Switching from XInput to a gyro-capable mode normally registers a
             // new SDL device. Keep state only for IDs that are still present.
-            void RefreshPads()
+            bool RefreshPads()
             {
+                bool opened = false;
                 int count = 0;
                 uint* ids = get(&count);
                 if (ids == null) throw new IOException(Marshal.PtrToStringUTF8(error()));
@@ -190,11 +242,14 @@ internal static class GyroProbe
                     {
                         if (pads.TryGetValue(id, out var existing) && existing.Handle != 0) continue;
                         var handle = open(id);
+                        opened |= handle != 0;
                         string? title = handle == 0 ? null : Marshal.PtrToStringUTF8(name(handle));
-                        pads[id] = new Pad(handle, string.IsNullOrWhiteSpace(title) ? "未知手柄" : title.Trim()) { Sensor = -1 };
+                        string label = string.IsNullOrWhiteSpace(title) ? "未知手柄" : title.Trim().ReplaceLineEndings(" ");
+                        pads[id] = new Pad(handle, label) { Sensor = -1 };
                     }
                 }
                 finally { free(ids); }
+                return opened;
             }
 
             ready();
@@ -204,18 +259,20 @@ internal static class GyroProbe
                 joystickEvents(0);
                 padEvents(0);
                 var timer = Stopwatch.StartNew();
-                long scanAt = 0;
+                long scanAt = 0, updateAt = 0, deadline = 5000;
                 bool seen = false;
                 float* gyro = stackalloc float[3];
                 float* stick = stackalloc float[2];
                 while (true)
                 {
                     pump();
-                    update();
+                    updateGamepads();
                     long elapsed = timer.ElapsedMilliseconds;
-                    if (elapsed >= scanAt || elapsed >= 5000)
+                    if (elapsed >= scanAt || elapsed >= deadline)
                     {
-                        RefreshPads();
+                        // Leave time to release, calibrate and aim after a hot
+                        // plug. Repeated disconnects must not prolong it forever.
+                        if (RefreshPads() && update != null) deadline = Math.Min(12000, elapsed + 8000);
                         seen |= pads.Count > 0;
                         scanAt = elapsed + 250;
                     }
@@ -229,10 +286,20 @@ internal static class GyroProbe
                         if (status < 0) continue;
                         bool calibrated = preview(p.Handle, stick) == 1;
                         p.Preview(calibrated, stick[0], stick[1]);
-                        p.ReadStick(axis(p.Handle, 4) >= 11468, axis(p.Handle, 2), axis(p.Handle, 3));
+                        p.ReadStick(axis(p.Handle, 4), axis(p.Handle, 2), axis(p.Handle, 3));
                         for (int i = 16; i <= 19; i++) p.Paddle |= button(p.Handle, i) != 0;
                     }
-                    if (elapsed >= 5000) break;
+                    if (elapsed >= deadline) break;
+                    if (update != null && elapsed >= updateAt)
+                    {
+                        ulong tick = clock();
+                        string state = pads.Count == 0
+                            ? seen ? "手柄已断开，等待重新连接" : "等待连接手柄"
+                            : string.Join(Environment.NewLine, pads.Values.Select((p, i) =>
+                                (pads.Count > 1 ? $"手柄 {i+1} · " : "") + p.Live(tick, mode)));
+                        update($"检测中 · 剩余 {(deadline - elapsed + 999) / 1000} 秒{Environment.NewLine}{state}");
+                        updateAt = elapsed + 150;
+                    }
                     Thread.Sleep(8);
                 }
                 if (pads.Count == 0)

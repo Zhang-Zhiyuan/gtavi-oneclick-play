@@ -10,7 +10,9 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LarpCity 与 VODKA 部署和设置</Description>
-    <Version>1.18.7</Version>
+    <Version>1.18.9</Version>
+    <!-- Keep the motion backend available for developer builds only. -->
+    <IncludeGyro>false</IncludeGyro>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <BundleDirectory Condition="'$(BundleDirectory)' == ''">$(MSBuildProjectDirectory)/artifacts/bundles</BundleDirectory>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>
@@ -33,21 +35,23 @@
     <EmbeddedResource Include="bundles/community-dlssg.props" LogicalName="LarpManager.community-dlssg.xml" />
     <InternalsVisibleTo Include="SaveChecks" />
     <EmbeddedResource Include="keyboard-default.ini" LogicalName="LarpManager.keyboard.ini" />
-    <EmbeddedResource Include="gyro/SDL3.dll" LogicalName="LarpManager.gyro.dll" />
-    <EmbeddedResource Include="gyro/SDL3.sha256" LogicalName="LarpManager.gyro.sha256" />
-    <EmbeddedResource Include="gyro/NOTICE.txt" LogicalName="LarpManager.gyro.NOTICE.txt" />
     <EmbeddedResource Include="trainer/OneClickQuickTools.asi" LogicalName="LarpManager.quick-tools.asi" />
     <EmbeddedResource Include="trainer/OneClickQuickTools.sha256" LogicalName="LarpManager.quick-tools.sha256" />
     <EmbeddedResource Include="trainer/NOTICE.txt" LogicalName="LarpManager.quick-tools-NOTICE.txt" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
   </ItemGroup>
+  <ItemGroup Condition="'$(IncludeGyro)' == 'true'">
+    <EmbeddedResource Include="gyro/SDL3.dll" LogicalName="LarpManager.gyro.dll" />
+    <EmbeddedResource Include="gyro/SDL3.sha256" LogicalName="LarpManager.gyro.sha256" />
+    <EmbeddedResource Include="gyro/NOTICE.txt" LogicalName="LarpManager.gyro.NOTICE.txt" />
+  </ItemGroup>
   <Target Name="ValidateOfflineBundles" BeforeTargets="PrepareForPublish">
-    <ReadLinesFromFile File="gyro/SDL3.sha256"><Output TaskParameter="Lines" PropertyName="GyroHash"/></ReadLinesFromFile>
+    <ReadLinesFromFile Condition="'$(IncludeGyro)' == 'true'" File="gyro/SDL3.sha256"><Output TaskParameter="Lines" PropertyName="GyroHash"/></ReadLinesFromFile>
     <ReadLinesFromFile File="trainer/OneClickQuickTools.sha256"><Output TaskParameter="Lines" PropertyName="QuickToolsHash"/></ReadLinesFromFile>
     <ItemGroup>
       <_Pin Include="@(CommunityPart->'$(BundleDirectory)/community-dlssg/%(Identity)')" />
-      <_Pin Include="$(MSBuildProjectDirectory)/gyro/SDL3.dll" Expected="$(GyroHash)" />
+      <_Pin Condition="'$(IncludeGyro)' == 'true'" Include="$(MSBuildProjectDirectory)/gyro/SDL3.dll" Expected="$(GyroHash)" />
       <_Pin Include="$(MSBuildProjectDirectory)/trainer/OneClickQuickTools.asi" Expected="$(QuickToolsHash)" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.1-windows-FULL.zip" Expected="646510D49837CAD8B7EFC6ADB5B48A7E1ABCAD36DA95A07BEE05CDE66E6DD7A8" />
       <_Pin Include="$(BundleDirectory)/larp-v1.3.1-amd-windows-amd-FULL.zip" Expected="CC0A6FC2A5E7551D432A38A36B60C4F24F2ACA9F9630CE2B7064AAB55F50FA50" />

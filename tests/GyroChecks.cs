@@ -10,6 +10,36 @@ internal static class GyroChecks
         Console.WriteLine("PASS " + message);
     }
 
+    static void CheckSuspended(string home, GyroOptions p)
+    {
+        Check(!typeof(GyroRuntime).Assembly.GetManifestResourceNames().Any(n => n.StartsWith("LarpManager.gyro.")),
+            "the standard launcher does not ship the private SDL backend");
+        LocalFiles.Text(Preferences.FilePath(home), """{"Gyro":{"Mode":1,"Gain":150,"InvertX":true},"Input":"pad","ButtonPrompts":"xbox"}""");
+        var prefs = Preferences.Load(home);
+        Check(prefs is { Input:"pad", ButtonPrompts:"xbox", Gyro: { Mode:0, Gain:150, InvertX:true } },
+            "an old LT profile is off, with tuning, controller mode and prompts preserved");
+        prefs.Store(home);
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Preferences.FilePath(home)));
+        Check(saved.RootElement.GetProperty("Gyro").GetProperty("Mode").GetInt32() == 0,
+            "saving an upgraded profile persists the disabled mode");
+        string[] keys = ["LARP_SDL_PATH", "LARP_DS_SDL", GyroRuntime.Request, GyroRuntime.Variable, GyroRuntime.ProbeVariable];
+        foreach (bool vodka in new[] { false, true })
+        {
+            var start = new ProcessStartInfo();
+            var env = start.Environment;
+            env["LARP_PROMPTS"] = "xbox";
+            env[vodka ? "LARP_MNK" : "LARP_CONTROLS"] = vodka ? "0" : "pad";
+            foreach (var key in keys) env[key] = p.Encode();
+            GyroRuntime.SetRequest(start, p);
+            Check(!keys.Any(env.ContainsKey), $"worker ignores enabled gyro and inherited overrides, VODKA={vodka}");
+            // A worker may also be launched directly with a valid request.
+            foreach (var key in keys) env[key] = p.Encode();
+            Check(GyroRuntime.Configure(start, vodka, home) == null && !keys.Any(env.ContainsKey) &&
+                env["LARP_PROMPTS"] == "xbox" && (vodka ? env["LARP_MNK"] == "0" : env["LARP_CONTROLS"] == "pad") &&
+                !Directory.Exists(Path.Combine(home, "gyro")), $"engine keeps normal controller input without gyro, VODKA={vodka}");
+        }
+    }
+
     internal static void Run(string home)
     {
         LocalFiles.Text(Preferences.FilePath(home), "{\"Input\":\"auto\"}");
@@ -39,30 +69,22 @@ internal static class GyroChecks
         Check(GyroRuntime.Configure(off, true, home) == null && !env.ContainsKey("LARP_SDL_PATH") &&
             !env.ContainsKey(GyroRuntime.Request) && !env.ContainsKey(GyroRuntime.Variable) && !env.ContainsKey(GyroRuntime.ProbeVariable) && !env.ContainsKey("LARP_DS_SDL") &&
             !Directory.Exists(Path.Combine(home, "gyro")), "disabled does not extract anything or inherit stale environment");
-        string dll = GyroRuntime.Ensure(home);
-        string folder = Path.GetDirectoryName(dll)!;
-        Check(Path.GetFileName(folder) == Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dll))) &&
-            File.ReadAllText(Path.Combine(folder,"NOTICE.txt")).Contains("Modified SDL"), "private component and license deployed with matching digest");
-        foreach (bool vodka in new[] { false, true })
-        {
-            var start = new ProcessStartInfo();
-            start.Environment["LARP_MNK"] = "1";
-            GyroRuntime.SetRequest(start,p);
-            string? log = GyroRuntime.Configure(start, vodka, home);
-            Check(log?.Contains(dll) == true && start.Environment[GyroRuntime.Variable] == p.Encode() &&
-                !start.Environment.ContainsKey(GyroRuntime.Request) && start.Environment["LARP_SDL_PATH"] == folder &&
-                start.Environment["LARP_MNK"] == "1" && start.Environment.ContainsKey("LARP_DS_SDL") == vodka,
-                $"route motion backend and preserve keyboard, VODKA={vodka}");
-        }
         var pad = new GyroProbe.Pad(0, "test");
         pad.Observe(0,0,0,0,0);
         Check(pad.Report(1).Contains("未提供"), "no IMU is not treated as ready");
         var stick = new GyroProbe.Pad(0, "XInput");
-        stick.ReadStick(false, 22000, 0);
-        stick.ReadStick(true, 0, 0);
-        stick.ReadStick(true, 80, 200);
+        stick.ReadStick(0, 22000, 0);
+        stick.ReadStick(11467, 22000, 0);
+        Check(stick.Report(1).Contains("未达到 35%") && !stick.Report(1).Contains("左扳机已响应"),
+            "partial trigger input is distinct from no input and does not round up to activation");
+        stick.ReadStick(11468, 0, 0);
+        stick.ReadStick(7209, 80, 200);
+        Check(stick.Report(1).Contains("左扳机已响应（峰值 35%）") &&
+            stick.Live(1, 1).Contains("无陀螺仪数据"), "LT reports activation independently of gyro availability");
         Check(!stick.Report(1).Contains("有变化"), "idle noise and changes without LT are not mistaken for firmware mapping");
-        stick.ReadStick(true, -8000, 0);
+        stick.ReadStick(7208, -8000, 0);
+        Check(!stick.Report(1).Contains("有变化"), "released LT does not include a later manual stick deflection");
+        stick.ReadStick(32767, -8000, 0);
         Check(stick.Report(1).Contains("右摇杆有变化") && !stick.Report(1).Contains("已触发体感"),
             "XInput stick output is distinct from raw gyro");
         pad.Observe(1,1,0,0,0);
@@ -78,13 +100,42 @@ internal static class GyroChecks
         Check(pad.Report(7).Contains("校准未完成") && !pad.Report(7).Contains("已触发体感"), "raw rotation cannot imply calibration or activation");
         pad.Preview(true,0,0);
         Check(pad.Report(7,2).Contains("轻点一次") && pad.Report(7,3).Contains("未检测到独立背键"), "probe identifies missing gesture");
+        Check(pad.Live(7,1).Contains("35%") && pad.Live(7,2).Contains("轻点") && pad.Live(7,3).Contains("背键"),
+            "calibrated live display shows the actual selected gesture");
+        pad.ReadStick(32767,0,0);
         pad.Preview(true,-0.7f,0.12f);
+        Check(pad.Live(7,1).Contains("左扳机 100%") && pad.Live(7,1).Contains("正在输出") &&
+            !pad.Live(70_000_000,1).Contains("正在输出"), "live output requires a fresh stream");
+        pad.ReadStick(0,0,0);
+        pad.Preview(true,0,0);
+        Check(pad.Live(7,1).Contains("左扳机 0%（峰值 100%）") && !pad.Live(7,1).Contains("正在输出") &&
+            pad.Live(7,1).Contains("本次已触发"), "released LT clears live output without losing the successful peak");
         Check(pad.Report(7).Contains("已触发体感") && !pad.Report(70_000_000).Contains("已触发体感"), "only fresh output counts as motion");
         for (ulong tick = 0; tick < 3; tick++) pad.Observe(1,70_000_000 + tick,0,0,0);
         Check(pad.Report(70_000_003).Contains("校准未完成") && !pad.Report(70_000_003).Contains("已触发体感"),
             "a new sensor stream does not inherit peak output");
         pad.Observe(-1,0,0,0,0);
         Check(pad.Report(7).Contains("断开"), "unplug during probe");
+        if (!GyroRuntime.Available)
+        {
+            CheckSuspended(home, p);
+            return;
+        }
+        string dll = GyroRuntime.Ensure(home);
+        string folder = Path.GetDirectoryName(dll)!;
+        Check(Path.GetFileName(folder) == Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dll))) &&
+            File.ReadAllText(Path.Combine(folder,"NOTICE.txt")).Contains("Modified SDL"), "private component and license deployed with matching digest");
+        foreach (bool vodka in new[] { false, true })
+        {
+            var start = new ProcessStartInfo();
+            start.Environment["LARP_MNK"] = "1";
+            GyroRuntime.SetRequest(start,p);
+            string? log = GyroRuntime.Configure(start, vodka, home);
+            Check(log?.Contains(dll) == true && start.Environment[GyroRuntime.Variable] == p.Encode() &&
+                !start.Environment.ContainsKey(GyroRuntime.Request) && start.Environment["LARP_SDL_PATH"] == folder &&
+                start.Environment["LARP_MNK"] == "1" && start.Environment.ContainsKey("LARP_DS_SDL") == vodka,
+                $"route motion backend and preserve keyboard, VODKA={vodka}");
+        }
         File.WriteAllText(dll, "changed");
         bool rejected = false;
         try { GyroRuntime.Ensure(home); } catch (InvalidDataException) { rejected = true; }

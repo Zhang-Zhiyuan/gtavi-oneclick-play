@@ -147,7 +147,13 @@ internal static partial class VodkaChecks
             Check(File.ReadAllText(mapped).Contains("Y = F, E") && File.ReadAllText(mapped).Contains("NativeAim = 0") &&
                 File.ReadAllText(keys).Contains("enabled = off") && File.ReadAllText(keys).Contains("MoveLeft = Z"),
                 "VODKA-only install uses launcher bindings and retains independent F10 settings intact");
-            Check(ButtonAt("GyroTest").IsEnabled && Choice("GyroMode").Items.Count == 4, "VODKA exposes motion settings and probe");
+            bool MotionHidden() => win.FindName("GyroCard") is Border { Visibility: Visibility.Collapsed, IsEnabled: false }
+                && !ButtonAt("GyroTest").IsEnabled && Choice("GyroMode").Items.Count == 0;
+            if (GyroRuntime.Available)
+                Check(ButtonAt("GyroTest").IsEnabled && Choice("GyroMode").Items.Count == 4, "VODKA exposes motion settings and probe");
+            else
+                Check(MotionHidden() && Choice("Targeting").IsEnabled && Choice("AimStrength").IsEnabled,
+                    "VODKA hides motion controls and leaves aim assistance available");
             Check(Choice("ButtonPrompts").Items.Count == 4 && Choice("ButtonPrompts").SelectedIndex == 0,
                 "old preferences default to automatic prompts for both engines");
             Check(((TextBlock)win.FindName("PromptNote")).Text.Contains("切回键鼠"),
@@ -156,17 +162,20 @@ internal static partial class VodkaChecks
             preview.IsExpanded = true;
             Check(((TextBlock)win.FindName("KeyList")).Text.Contains("D + J"), "UI shows the next launch's synchronized ignition keys");
             Choice("ButtonPrompts").SelectedIndex = 1;
-            Choice("GyroMode").SelectedIndex = 3;
-            Choice("GyroHorizontal").SelectedIndex = 2;
-            Choice("GyroOffset").SelectedIndex = 3;
+            if (GyroRuntime.Available)
+            {
+                Choice("GyroMode").SelectedIndex = 3;
+                Choice("GyroHorizontal").SelectedIndex = 2;
+                Choice("GyroOffset").SelectedIndex = 3;
+            }
             follow.IsChecked = false;
             guide.IsChecked = false;
             Choice("EngineBox").SelectedIndex = 0;
             Check(Preferences.Load(home) is {VodkaFollowLarpKeys:true, VodkaKeyGuideEnabled:true},
                 "switching engines does not commit pending VODKA keyboard options");
             Check(guide.Visibility==Visibility.Collapsed, "VODKA guide is hidden when switching to LARP");
-            Check(Choice("GyroMode").SelectedIndex == 3 && Choice("GyroHorizontal").SelectedIndex == 2,
-                "gyro follows engine switch without discarding edits");
+            Check(GyroRuntime.Available ? Choice("GyroMode").SelectedIndex == 3 && Choice("GyroHorizontal").SelectedIndex == 2 : MotionHidden(),
+                "switching engines preserves motion availability and edits");
             Check(follow.Visibility == Visibility.Collapsed, "LARP never shows the VODKA layout switch");
             Check(Choice("ButtonPrompts").SelectedIndex == 1 && ((TextBlock)win.FindName("PromptNote")).Text.Contains("Xbox"),
                 "fixed Xbox prompts follow the engine change");
@@ -192,7 +201,8 @@ internal static partial class VodkaChecks
             var saved = Preferences.Load(home);
             Check(saved.ButtonPrompts == "xbox", "VODKA saves fixed prompts separately from keyboard choice");
             Check(!saved.VodkaKeyGuideEnabled, "guide opt-out survives engine changes and saving");
-            Check(saved.Gyro == new GyroOptions { Mode=3, Horizontal=2, Compensation=18 }, "VODKA saves shared gyro settings");
+            var expectedGyro = GyroRuntime.Available ? new GyroOptions { Mode=3, Horizontal=2, Compensation=18 } : new();
+            Check(saved.Gyro == expectedGyro, "VODKA respects motion availability when saving");
             Check(!saved.VodkaFollowLarpKeys && saved.VodkaFps == "144" && saved.VodkaFrames == "community2" && saved.VodkaResolution == "2560x1440" &&
                 saved.VodkaInput == "mnk" && saved.VodkaPerformanceHud == "detailed" && saved.VodkaHudOnLeft == true &&
                 saved.Console == "series-x" && saved.Input == "auto", "VODKA preferences persist independently");

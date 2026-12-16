@@ -176,7 +176,16 @@ public static class LocalFiles
 
 public sealed class Preferences
 {
-    public GyroOptions Gyro {get;set;} = new();
+    GyroOptions gyro = new();
+    public GyroOptions Gyro
+    {
+        get => gyro;
+        set
+        {
+            var options = value?.Normalize() ?? new();
+            gyro = GyroRuntime.Available ? options : options with { Mode = 0 };
+        }
+    }
     public string Engine {get;set;}="larp";
     public string VodkaRoot {get;set;}="";
     public string VodkaConsole {get;set;}="series-s";
@@ -208,7 +217,6 @@ public sealed class Preferences
         Preferences p=new();
         try { if(File.Exists(path)) p=LocalFiles.Read<Preferences>(path); }
         catch(Exception ex) when(ex is IOException or InvalidDataException or JsonException) { }
-        p.Gyro = p.Gyro?.Normalize() ?? new();
         p.ButtonPrompts = Game.PromptChoice(p.ButtonPrompts);
         p.Gameplay = p.Gameplay?.Normalize() ?? new();
         if(string.IsNullOrWhiteSpace(p.InstallRoot))
