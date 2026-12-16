@@ -9,7 +9,7 @@ namespace LarpManager;
 // buttons emitted by build_bindings, not the English names of the actions.
 internal static class VodkaBindings
 {
-    const string Header = "# GTAVI OneClick - LARP keyboard profile";
+    internal const string Header = "# GTAVI OneClick - LARP keyboard profile";
     // F10 Reset replaces even our header. Fingerprint the full 0.7.3 template
     // (comments and ordered field names), allowing F10 to change values afterwards.
     static bool IsResetLayout(string text)
@@ -140,6 +140,14 @@ internal static class VodkaBindings
             var result = string.Join(", ", groups.SelectMany(g => g).Distinct());
             return result.Length > 0 ? result : "none";
         }
+        // LARP's trigger_for_seat adds the default mouse button only for
+        // keyboard bindings. A custom side button replaces that fallback.
+        string Trigger(string mouse, string fallback, params string[] names)
+        {
+            var binding = Bind(fallback, names).FirstOrDefault();
+            if (binding == null) return mouse;
+            return VodkaKeyGuide.IsMouse(VodkaKeyGuide.Canonical(binding)) ? binding : List([mouse, binding]);
+        }
         string Flag(string name, string fallback = "1") => local.GetValueOrDefault(name)?.ToLowerInvariant() switch
         {
             "true" or "on" or "yes" or "1" => "1", "false" or "off" or "no" or "0" => "0", _ => fallback
@@ -161,8 +169,8 @@ internal static class VodkaBindings
             ["Y"] = List(Bind("F","y","enter_vehicle")),
             ["LS"] = List(Bind("CTRL","ls","crouch")), ["RS"] = List(Bind("C","rs","look_behind")),
             ["LB"] = List(Bind("TAB","lb","weapon_wheel")), ["RB"] = List(Bind("Q","rb","cover")),
-            ["LT"] = List(["MOUSE2"], Bind("Z","lt","aim_key").Take(1)),
-            ["RT"] = List(["MOUSE1"], Bind("X","rt","shoot_key").Take(1)),
+            ["LT"] = Trigger("MOUSE2","Z","lt","aim_key"),
+            ["RT"] = Trigger("MOUSE1","X","rt","shoot_key"),
             ["Menu"] = List(Bind("ESC","menu","start"), Bind("P","pause"), Bind("M","map")),
             ["View"] = List(Bind("V","view","back","select")),
             ["DpadUp"] = List(Bind("UP","dpadup","dpad_up"), ["1"]),

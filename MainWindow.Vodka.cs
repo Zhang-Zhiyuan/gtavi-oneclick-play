@@ -65,7 +65,7 @@ public partial class MainWindow
         KeyboardNote.Text = !VodkaSelected ? larpKeyboardNote : mode == "pad"
             ? "仅使用手柄。切回键鼠或自动识别后，继续使用之前选择的键位。"
             : FollowLarpKeys.IsChecked == true
-                ? "跟随 LARP 的 F10 → Controls，保留 VODKA 鼠标灵敏度。吊臂和飞行等操作可能与游戏提示不同，可在下方按场景核对。"
+                ? "跟随 LARP 键位，保留 VODKA 鼠标灵敏度。同一个游戏图标可能对应不同操作。展开下方对照，按场景查看当前按键。"
                 : "使用 VODKA 独立键位。F10 → Controls 可改键，F6 锁定或释放鼠标。";
     }
 

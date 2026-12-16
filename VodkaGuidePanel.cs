@@ -38,6 +38,7 @@ internal static class VodkaGuidePanel
         var quiet=Ink(195,212,212);
         var heading=new DockPanel { Margin=new Thickness(7,1,7,12) };
         var close=Text("F2  收起",15,accent,true);
+        close.Margin=new Thickness(25,0,0,0);
         DockPanel.SetDock(close,Dock.Right);
         heading.Children.Add(close);
         heading.Children.Add(Text("键位对照",23,Brushes.White,true));
@@ -46,30 +47,35 @@ internal static class VodkaGuidePanel
             Text="VODKA   /   "+subtitle, FontSize=14, Foreground=quiet, VerticalAlignment=VerticalAlignment.Center,
             Margin=new Thickness(18,4,0,0)
         });
-        var page=new StackPanel { Width=888 };
+        var page=new StackPanel { Width=1012 };
         page.Children.Add(heading);
         if (guide!=null)
         {
+            var hint=Text("/ 任选其一　　 + 同时按下　　 · 分隔不同动作",14,quiet);
+            hint.HorizontalAlignment=HorizontalAlignment.Right;
+            heading.Children.Add(hint);
             var columns=new UniformGrid { Columns=2 };
             foreach (var section in guide.Sections)
             {
                 var content=new StackPanel();
-                var title=Text(section.Title,17,accent,true);
-                title.Margin=new Thickness(0,0,0,5);
-                content.Children.Add(title);
-                foreach (var (name,keys) in section.Rows)
+                void Line(string name,string prompt,string keys,bool header=false)
                 {
-                    var line=new DockPanel { Height=25 };
-                    var caption=Text(name,14,quiet);
-                    caption.Width=165;
-                    line.Children.Add(caption);
-                    line.Children.Add(new Viewbox
+                    var line=new DockPanel { Height=header ? 29 : 23 };
+                    Border Cell(TextBlock label,HorizontalAlignment alignment,double width=double.NaN) => new()
                     {
-                        Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,
-                        HorizontalAlignment=HorizontalAlignment.Right, Child=Text(keys,15,Brushes.White,true)
-                    });
+                        Width=width, Child=new Viewbox
+                        {
+                            Stretch=Stretch.Uniform, StretchDirection=StretchDirection.DownOnly,
+                            HorizontalAlignment=alignment, Child=label
+                        }
+                    };
+                    line.Children.Add(Cell(Text(name,header ? 17 : 14,header ? accent : quiet,header),HorizontalAlignment.Left,165));
+                    line.Children.Add(Cell(Text(prompt,14,header ? accent : quiet,header),HorizontalAlignment.Center,110));
+                    line.Children.Add(Cell(Text(keys,header ? 14 : 15,header ? accent : Brushes.White,true),HorizontalAlignment.Right));
                     content.Children.Add(line);
                 }
+                Line(section.Title,"常见键鼠提示","当前按键",true);
+                foreach (var row in section.Rows) Line(row.Name,row.Prompt,row.Keys);
                 columns.Children.Add(new Border
                 {
                     Margin=new Thickness(5), Background=Ink(33,48,51), CornerRadius=new CornerRadius(8),

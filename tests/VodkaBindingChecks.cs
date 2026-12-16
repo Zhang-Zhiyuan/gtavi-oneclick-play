@@ -20,6 +20,12 @@ internal static partial class VodkaChecks
             "vehicle ignition and four right-stick keys, horn, lights and handbrake");
         Check(stock["LT"]=="MOUSE2, Z" && stock["RT"]=="MOUSE1, X" && stock["QuickThrow"]=="none" &&
             stock["SwitchShoulder"]=="none" && stock["Dive"]=="none", "stock VODKA shortcuts cannot consume shared keyboard actions");
+        var side = Read(VodkaBindings.Convert("lt=XBUTTON1, Z\nshoot_key=0x06\n",null,"mnk"));
+        Check(side["LT"]=="MOUSE4" && side["RT"]=="0x06" && !side["LB"].Contains("MOUSE4") && !side["RB"].Contains("MOUSE5"),
+            "side-button triggers replace the standard mouse buttons without double-mapping the bumpers");
+        var hard = Read(VodkaBindings.Convert("lt=none\nrt=RMB\n",null,"mnk"));
+        Check(hard["LT"]=="MOUSE2" && hard["RT"]=="MOUSE2",
+            "an unbound keyboard trigger retains the hard mouse fallback while a remapped one does not");
         Check(stock["AircraftPitchForward"]=="NUM8" && stock["AircraftPitchBack"]=="NUM5" &&
             stock["AircraftYawLeft"]=="Q" && stock["AircraftGear"]=="G", "aircraft pitch alternatives avoid keys taken by throttle");
         Check(stock["RS"]=="C" && stock["LB"]=="TAB" && stock["RB"]=="Q, NUM0" && stock["DpadLeft"]=="LEFT, 3",

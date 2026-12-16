@@ -26,6 +26,7 @@ sealed class HardwareHud : Window
     };
     readonly Viewbox panel;
     readonly GuideToggle toggle = new();
+    readonly VodkaKeyGuide? launchGuide;
     Viewbox? guide;
     long nextHardware;
     readonly nint handle;
@@ -34,8 +35,15 @@ sealed class HardwareHud : Window
     nint rateWindow;
     long nextSample;
 
-    internal HardwareHud()
+    internal HardwareHud(string? bindings = null)
     {
+        if (bindings!=null)
+        {
+            // Keep just the initial keyboard layout for VODKA's cached icon
+            // labels. A missing or unfinished file can still be read on F2.
+            try { if (VodkaBindings.Read(bindings) is { } text) launchGuide=new VodkaKeyGuide(text); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { }
+        }
         Title = "GTAVI 硬件监控";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -85,7 +93,7 @@ sealed class HardwareHud : Window
     {
         if (gameFinished.IsCompleted || (!hardware && bindings==null)) return;
         using var sensors = hardware ? new HardwareSensors(platform) : null;
-        var hud = new HardwareHud();
+        var hud = new HardwareHud(bindings);
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(bindings==null ? 250 : 32) };
         timer.Tick += (_, _) =>
@@ -136,13 +144,13 @@ sealed class HardwareHud : Window
         return rate;
     }
 
-    internal static Viewbox? ReadGuide(string path, Action<string> log)
+    Viewbox? ReadGuide(string path, Action<string> log)
     {
         var source = Path.GetFileName(path).Equals("oneclick-larp-bindings.ini", StringComparison.OrdinalIgnoreCase)
             ? "跟随 LARP" : "独立键位";
         try
         {
-            var data = new VodkaKeyGuide(VodkaBindings.Read(path) ?? "");
+            var data = new VodkaKeyGuide(VodkaBindings.Read(path) ?? "", launchGuide);
             if (data.F2Bound)
             {
                 log("F2 已分配给游戏，暂停键位对照快捷键。");
