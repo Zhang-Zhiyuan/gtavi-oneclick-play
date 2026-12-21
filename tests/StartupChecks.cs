@@ -95,6 +95,24 @@ internal static class StartupChecks
         Check(EngineCrash.Latest(root) == null, "a partial final crash does not revive a previous entry");
         using (File.Open(crash, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             Check(EngineCrash.Exit("exit", root, 12345, now).Message == "exit", "locked log does not mask the original startup error");
+        var probe=Path.Combine(home,"exit-probe");
+        var probeLog=Path.Combine(probe,"logs","manager-20261216-224735-1234abcd.log");
+        string session=$"{now.AddMinutes(-2):O}  VODKA v0.7.6  series-x  pad  PID 8864\r\n";
+        string final=$"{now.AddMinutes(-1):O}  exit -1073740791\r\n";
+        LocalFiles.Text(EngineCrash.Log(probe),"");
+        LocalFiles.Text(probeLog,session+"private detail "+new string('x',9000)+"\r\n"+final);
+        var report=EngineCrash.LatestReport(probe,true);
+        Check(report.Contains("0xC0000409") && report.Contains(Path.GetFileName(probeLog)) && !report.Contains("private") &&
+            !EngineCrash.LatestReport(probe,false).Contains("0xC0000409"),"empty crash history falls back to the right engine's exit code without exposing log content");
+        Check(EngineCrash.Exit("exit",probe,8864,now,true).Message=="exit","historical exit codes cannot explain a new launch");
+        LocalFiles.Text(probeLog,session+final.TrimEnd());
+        Check(!EngineCrash.LatestReport(probe,true).Contains("退出码"),"partial final line cannot be a completed exit");
+        LocalFiles.Text(probeLog,session+final.Replace("-1073740791","0"));
+        Check(!EngineCrash.LatestReport(probe,true).Contains("退出码"),"clean exit is not an incident");
+        LocalFiles.Text(probeLog,session.Replace("VODKA ","")+final.Replace("-1073740791","7"));
+        Check(EngineCrash.LatestReport(probe,false).Contains("退出码 7"),"LARP process exit retains its short code");
+        LocalFiles.Text(EngineCrash.Log(probe),exception);
+        Check(EngineCrash.LatestReport(probe,false).Contains("0x80000003"),"a real engine report takes priority over the process log");
         string game = Path.Combine(home, "game");
         string bin = Directory.CreateDirectory(Path.Combine(root, "bin")).FullName;
         LocalFiles.Text(Path.Combine(game, LocalFiles.GameExe), "fixture");
@@ -131,15 +149,16 @@ internal static class StartupChecks
         {
             owner.StandardInput.Close();
             if (!owner.WaitForExit(10000)) throw new TimeoutException("The exit fixture did not finish");
+            foreach(bool isVodka in new[]{false,true})
             try
             {
-                GameWindow.WaitForGame(observer, vodka: false).GetAwaiter().GetResult();
+                GameWindow.WaitForGame(observer, vodka: isVodka).GetAwaiter().GetResult();
                 throw new Exception("An exited engine was accepted");
             }
             catch (IOException ex)
             {
-                Check(ex.Message.Contains("退出") && ex.Message.Contains("日志"),
-                    "a launcher attached by PID reports early exit without needing the owning process handle");
+                Check(ex.Message.Contains("退出") && ex.Message.Contains("日志") && ex.Message.Contains(isVodka?"VODKA":"LARP"),
+                    (isVodka?"VODKA":"LARP")+" attached by PID reports early exit without needing the owning process handle");
             }
         }
         error = null;

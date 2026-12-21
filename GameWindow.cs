@@ -74,10 +74,13 @@ internal static class GameWindow
                 if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
                 await Task.Delay(timer.Elapsed.TotalSeconds < 15 ? 30 : 150, ct);
             }
-            // Only the worker owns the LARP process handle and can reliably
-            // retrieve its exit code. It already records that code in the log.
-            throw EngineCrash.Exit(vodka ? $"VODKA 启动后退出（{process.ExitCode}）。" :
-                "LARP 在显示画面前已退出，请查看运行日志。", crashRoot, process.Id, started, vodka);
+            // A process attached by PID can disappear before we obtain its
+            // exit code. The worker still writes it to the session log.
+            string code = "";
+            try { code = $"（退出码 {EngineCrash.ExitCode(process.ExitCode)}）"; }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            throw EngineCrash.Exit($"{(vodka ? "VODKA" : "LARP")} 在显示画面前已退出{code}，请查看运行日志。",
+                crashRoot, process.Id, started, vodka);
         }
         finally { if (hook != 0) UnhookWinEvent(hook); GC.KeepAlive(onShow); }
     }

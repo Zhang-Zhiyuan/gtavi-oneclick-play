@@ -10,13 +10,14 @@ namespace LarpManager;
 internal static class VodkaBindings
 {
     internal const string Header = "# GTAVI OneClick - LARP keyboard profile";
-    // F10 Reset replaces even our header. Fingerprint the full 0.7.3 template
-    // (comments and ordered field names), allowing F10 to change values afterwards.
+    // F10 Reset replaces even our header. Check the complete layout, including
+    // comments and ordered names. Newer builds renamed the Controls tab.
     static bool IsResetLayout(string text)
     {
-        const string resetLayoutHash = "001009D725332007A09305F33E96CE2F876EB65D08CD1924106F15F9BBD325E9";
         string layout = Regex.Replace(text.ReplaceLineEndings("\n"), @"(?m)^([A-Za-z][A-Za-z0-9_]*) = [^#\r\n]+$", "$1 =");
-        return System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(layout))) == resetLayoutHash;
+        return System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(layout))) is
+            "001009D725332007A09305F33E96CE2F876EB65D08CD1924106F15F9BBD325E9" or // F10 → Controls
+            "94784CF22EF961864C0757B72B787C66245CF191DC65A28A887F92B7ACAA12BC";   // F10 → Key bindings
     }
 
     internal static string PathFor(VodkaRuntime runtime, bool follow) =>
@@ -303,7 +304,7 @@ internal static class VodkaBindings
             var plan = Plan(larp, runtime, input, follow);
             text = plan.Text ?? Read(plan.Path);
         }
-        if (string.IsNullOrWhiteSpace(text)) return "尚无独立键位文件。首次启动后可在 VODKA 的 F10 → Controls 查看。";
+        if (string.IsNullOrWhiteSpace(text)) return "尚无独立键位文件。首次启动后可在 F10 → Key bindings（旧版为 Controls）查看。";
         if (runtime!=null) return new VodkaKeyGuide(text).Summary();
         var keys = Parse(text);
         string KeyText(string id, bool first = false)

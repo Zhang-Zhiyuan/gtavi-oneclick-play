@@ -112,6 +112,30 @@ internal static partial class VodkaChecks
         VodkaBindings.Refresh(sync,runtime);
         var afterEdit=Read(File.ReadAllText(profile));
         Check(afterEdit["MoveRight"]=="R" && afterEdit["Sensitivity"]=="0.214", "F10 edits keep VODKA sensitivity but the source still owns movement");
+        // Use edited values to check ownership by layout, not by defaults.
+        string resetLayout = "# Save to reload bindings while playing, or use F10 -> Key bindings.\n" +
+            "# Restart to change Enabled, NativeAim, MenuMouse or prompt icons.\n" +
+            "# Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F8 = auto-center, [/] = AimSensitivity\n" +
+            "Sensitivity = 0.235\nNativeAim = 1\nAimSensitivity = 0.0015\nInvertY = 0\nMenuMouse = 1\nPrompts = xbox\n" +
+            "# Set to 0 when your on-foot bindings already match the game controller layout.\n" +
+            "AutoPadLayout = 1\nKeyboardDriving = 1\nVehicleAutoCenter = auto\nNativeActions = 1\nWheelWeaponSwitch = 1\n" +
+            string.Concat(("Headlights QuickThrow SwitchShoulder Dive VehicleAim Horn Handbrake AircraftYawLeft AircraftYawRight " +
+                "AircraftPitchForward AircraftPitchBack AircraftGear Focus RightStickMouse MoveUp MoveDown MoveLeft MoveRight Sprint SprintMode " +
+                "RT LT A B X Y LB RB LS RS Menu View DpadUp DpadDown DpadLeft DpadRight LookUp LookDown LookLeft LookRight")
+                .Split(' ').Select(k=>k+" = "+(k=="SprintMode"?"tap":"none")+"\n"));
+        foreach(var tab in new[]{"Controls","Key bindings"})
+        {
+            string reset=resetLayout.Replace("Key bindings.",tab+".").ReplaceLineEndings(tab=="Controls"?"\n":"\r\n");
+            LocalFiles.Text(profile,reset);
+            var planned=VodkaBindings.Plan(sync.InstallRoot,runtime,"auto",true);
+            Check(planned.Text!=null && Read(planned.Text)["MoveRight"]=="R" && Read(planned.Text)["Sensitivity"]=="0.235" &&
+                File.ReadAllText(profile)==reset,"F10 reset via "+tab+" keeps sensitivity and previews synced keys without writing");
+            VodkaBindings.Refresh(sync,runtime);
+            Check(File.ReadAllText(profile)==planned.Text && File.ReadAllBytes(native).SequenceEqual(independent),
+                "sync after "+tab+" reset leaves independent bindings intact");
+        }
+        LocalFiles.Text(profile,resetLayout+"PersonalBinding = R\n");
+        Reject(()=>VodkaBindings.Refresh(sync,runtime),"a similar template with an additional user field is never taken over");
         LocalFiles.Text(profile,"# user file\nMoveRight=X\n");
         Reject(()=>VodkaBindings.Refresh(sync,runtime), "an unrelated file at the generated path is not taken over");
         Check(File.ReadAllText(profile)=="# user file\nMoveRight=X\n", "foreign map remains intact");

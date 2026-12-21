@@ -80,9 +80,9 @@ internal sealed partial class VodkaRuntime
     internal static bool SupportsTrainer(VodkaBuild build) =>
         ValidTag(build.Tag) && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") >= 0;
 
-    // The 0.7.3, 0.7.4 and 0.7.5 release notes explicitly allow forward
-    // reuse of both VSH5 translations and PSOs from this set of archives.
-    static bool VerifiedVsh5(string tag, string sha256)
+    // 0.7.7 introduced per-profile digests. Only reuse within a verified
+    // family so a future version or a replaced archive gets a clean cache.
+    static int? CacheFamily(string tag, string sha256)
     {
         string? expected = tag switch
         {
@@ -90,14 +90,19 @@ internal sealed partial class VodkaRuntime
             "v0.7.3" => "6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047",
             "v0.7.4" => "68840b0ab0dfd82e68d96279dc5f6e663bf672932fbd152afbe37ad07d847e4b",
             "v0.7.5" => "7470b853d01d175240aa90221274b3f174489d6c28a905cfe10da053b3536607",
+            "v0.7.6" => "7424562edf1573cb1d5254295c37c36cba9babbf3b1a753a00c5515a9a706b72",
+            "v0.7.7" => "33adef9bf127396137a40876e6ff0eae59da65ca95745c61224234db10961971",
+            "v0.8.0" => "a5aff08c3e97dff451f5f7031378986ee25431abc7934e6fcfe13f7d9730c907",
+            "v0.8.1" => "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040",
             _ => null
         };
-        return expected != null && expected.Equals(sha256, StringComparison.OrdinalIgnoreCase);
+        if (expected == null || !expected.Equals(sha256, StringComparison.OrdinalIgnoreCase)) return null;
+        return ReleaseInfo.CompareVersions(tag, "v0.7.7") < 0 ? 1 : 2;
     }
 
     internal static bool ReusesShaderCache(VodkaBuild? previous, GitHubAsset next) =>
         previous != null && next is { Preview: false, Name: AssetName } &&
-        VerifiedVsh5(previous.Tag, previous.ArchiveHash) && VerifiedVsh5(next.Tag, next.Sha256) &&
+        CacheFamily(previous.Tag, previous.ArchiveHash) is {} family && CacheFamily(next.Tag, next.Sha256) == family &&
         ReleaseInfo.CompareVersions(next.Tag, previous.Tag) > 0;
 
     internal static string FrameMode(string? mode, GraphicsCard card)

@@ -221,6 +221,21 @@ internal static partial class VodkaChecks
                   !VodkaRuntime.ReusesShaderCache(v073 with { ArchiveHash = v074.Sha256 }, v075) &&
                   !VodkaRuntime.ReusesShaderCache(v073, v075 with { Tag = "v0.7.6" }) &&
                   !VodkaRuntime.ReusesShaderCache(installed074, pin), "cache sharing rejects mismatches, previews, unknown builds and downgrades");
+            var v076 = pin with { Tag = "v0.7.6", Sha256 = "7424562edf1573cb1d5254295c37c36cba9babbf3b1a753a00c5515a9a706b72" };
+            var v077 = pin with { Tag = "v0.7.7", Sha256 = "33adef9bf127396137a40876e6ff0eae59da65ca95745c61224234db10961971" };
+            var v080 = pin with { Tag = "v0.8.0", Sha256 = "a5aff08c3e97dff451f5f7031378986ee25431abc7934e6fcfe13f7d9730c907" };
+            var v081 = pin with { Tag = "v0.8.1", Sha256 = "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040" };
+            VodkaBuild Installed(GitHubAsset a) => v072 with { Tag=a.Tag, ArchiveHash=a.Sha256.ToUpperInvariant() };
+            Check(VodkaRuntime.ReusesShaderCache(v072,v076) && VodkaRuntime.ReusesShaderCache(Installed(v075),v076),
+                "0.7.6 retains compatible 0.7.2 through 0.7.5 caches");
+            Check(!VodkaRuntime.ReusesShaderCache(Installed(v076),v077) && !VodkaRuntime.ReusesShaderCache(Installed(v076),v081)
+                  && !VodkaRuntime.ReusesShaderCache(v073,v080), "per-profile digest transition isolates old shaders even across skipped releases");
+            Check(VodkaRuntime.ReusesShaderCache(Installed(v077),v080) && VodkaRuntime.ReusesShaderCache(Installed(v080),v081)
+                  && VodkaRuntime.ReusesShaderCache(Installed(v077),v081), "verified 0.7.7 through 0.8.1 upgrades reuse compatible shaders");
+            Check(!VodkaRuntime.ReusesShaderCache(Installed(v081),v080) && !VodkaRuntime.ReusesShaderCache(Installed(v077),v081 with {Preview=true})
+                  && !VodkaRuntime.ReusesShaderCache(Installed(v077),v081 with {Sha256=source.Digest})
+                  && !VodkaRuntime.ReusesShaderCache(Installed(v077 with {Tag="v0.8.2"}),v081 with {Tag="v0.8.3"}),
+                  "unknown cache families cannot match and new hashes, previews and downgrades remain isolated");
             var zip=Path.Combine(home,"embedded-vodka.zip");
             Check(!Releases.CopyBundledVodka(pin with {Sha256=source.Digest},zip,default).GetAwaiter().GetResult() &&
                 !Releases.CopyBundledVodka(pin with {Bytes=pin.Bytes-1},zip,default).GetAwaiter().GetResult() && !File.Exists(zip),

@@ -66,7 +66,7 @@ public partial class MainWindow
             ? "仅使用手柄。切回键鼠或自动识别后，继续使用之前选择的键位。"
             : FollowLarpKeys.IsChecked == true
                 ? "跟随 LARP 键位，保留 VODKA 鼠标灵敏度。同一个游戏图标可能对应不同操作。展开下方对照，按场景查看当前按键。"
-                : "使用 VODKA 独立键位。F10 → Controls 可改键，F6 锁定或释放鼠标。";
+                : "使用 VODKA 独立键位。F10 → Key bindings（旧版为 Controls）可改键，F6 锁定或释放鼠标。";
     }
 
     void SwitchEngineFields()
@@ -193,7 +193,8 @@ public partial class MainWindow
             compare < 0 ? "保留本机较新的版本，可联网检查更新。" :
             damaged ? "安装记录损坏，可校验并修复。" :
             build == null ? (bundled ? "可部署内置引擎。" : "首次部署将下载 VODKA 官方稳定版。") :
-            compare > 0 ? "更新将保留共享进度和键位设置。" :
+            compare > 0 ? "更新保留进度和键位。" + (VodkaRuntime.ReusesShaderCache(build, offer!)
+                ? "将复用兼容缓存，变化部分按需编译。" : "首次启动可能重新编译，旧缓存随还原版本保留。") :
             !ready ? "运行文件不完整，请先校验并修复。" : "";
         if (frameIssue != null)
             note += frameIssue + (conflict || compare < 0 ? "" : $"也可点击「{InstallButton.Content}」补齐组件。");

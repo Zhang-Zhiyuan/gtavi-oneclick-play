@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     readonly IReadOnlyList<GraphicsCard> cards;
     GpuPlatform? installedPlatform;
     bool bundledOffer;
+    PackageSource packageSource;
     string? checkError;
     readonly bool networkOnLoad;
     readonly string? preferencesFolder;
@@ -185,6 +186,7 @@ public partial class MainWindow : Window
     void LoadOffer()
     {
         release=null;cachedOnly=false;bundledOffer=false;checkError=null;
+        packageSource=PackageSource.Online;
         if(TargetPlatform is not {} platform)return;
         var cached=releases.Cached(ChannelValue,platform);
         release=Releases.PreferredOffer(cached,platform,ChannelValue);
@@ -569,14 +571,16 @@ public partial class MainWindow : Window
         CheckButton.ToolTip = "检查启动器和所选显卡的 LARP 版本";
         LocalVersion.Text=currentVersion??(needsRepair?"待修复":"未安装");
         ChannelCaption.Text=(bundledOffer?(Releases.Packaged?"内置":"已知"):"官方")+(ChannelValue=="preview"?"候选版":"稳定版");
-        OnlineVersion.Text=release?.BuildTag??(checking!=null?"检查中…":"待检查");
+        OnlineVersion.Text=release?.BuildTag??(checking!=null?"检查中…":packageSource==PackageSource.Missing?"不可用":"待检查");
         int compare=release!=null && currentVersion!=null ? ReleaseInfo.CompareVersions(release.BuildTag,currentVersion) : 1;
         bool canDeploy=release!=null && compare>=0;
         string action=recovery?"恢复安装":compare<0?"本机版本较新":Switching?"切换显卡版":needsRepair?"校验并修复":currentVersion==null?"一键部署":compare==0 && release!=null?"校验并修复":"一键更新";
-        InstallButton.Content=action;
+        bool missing=packageSource==PackageSource.Missing;
+        InstallButton.Content=missing && !recovery && compare>=0?"无可用安装包":action;
         bool cacheChange=release?.SeparateCache(currentVersion)??false;
         ReleaseNote.Text=recovery?"检测到未完成的安装操作。":
             TargetPlatform==null?"请在「安装与恢复」选择显卡版本。":
+            missing && compare>=0?(release==null?"发布源不可用，可在「安装与恢复」查看内置稳定版。":"仅有版本记录，请在「安装与恢复」选择匹配的完整 ZIP。"):
             Switching?"此目录已安装 "+installedPlatform!.Value.Label()+" 版，当前选择 "+TargetPlatform.Value.Label()+" 版。":
             release==null?"可以检查官方发布，或在「安装与恢复」使用内置稳定版。":
             needsRepair?"检测到已有安装缺少关键文件，修复时会保留存档、键位和画面设置。":
@@ -586,7 +590,7 @@ public partial class MainWindow : Window
             compare<0 && Releases.CanReturnToStable(currentVersion,Releases.BuiltIn(release.Platform)) && !release.Preview?
                 "本机为候选版。可在「安装与恢复」切回内置稳定版。":
             compare<0?"当前通道发布的版本早于本机版本。":"更新会保留现有设置、键位和存档。";
-        if (!recovery && canDeploy && compare > 0 && !StoryTrainer.Supports(release!.BuildTag))
+        if (!recovery && !missing && canDeploy && compare > 0 && !StoryTrainer.Supports(release!.BuildTag))
         {
             if (trainer.Enabled && StoryTrainer.Supports(currentVersion))
                 ReleaseNote.Text += " 更新后将暂停加载故事模式修改器。要继续使用，请保留当前版或在「安装与恢复」还原。";
@@ -604,7 +608,7 @@ public partial class MainWindow : Window
         RefreshLauncher();
         CheckButton.IsEnabled=!busy && checking==null && launcherChecking==null;
         bool canConfigure = currentVersion != null || needsRepair || settingsError == null;
-        InstallButton.IsEnabled=!busy && (recovery || canDeploy && checking==null && canConfigure);
+        InstallButton.IsEnabled=!busy && (recovery || !missing && canDeploy && checking==null && canConfigure);
         var pin=TargetPlatform is {} edition?Releases.BuiltIn(edition):null;
         bool canPin=pin!=null && (currentVersion==null || ReleaseInfo.CompareVersions(pin.BuildTag,currentVersion)>=0);
         bool canReturn=pin!=null && Releases.CanReturnToStable(currentVersion,pin);
@@ -732,6 +736,7 @@ public partial class MainWindow : Window
             {
                 release=Releases.Packaged?Releases.PreferredOffer(fresh,platform,channel):fresh;
                 bundledOffer=release!=fresh;cachedOnly=false;checkError=null;
+                packageSource=PackageSource.Online;
                 if(!busy) Status("已检查 LARP 官方发布。");
             }
         }
@@ -741,7 +746,18 @@ public partial class MainWindow : Window
             if(checking==operation && !closing && !VodkaSelected)
             {
                 LoadOffer();
-                checkError=ex.Message+(bundledOffer && Releases.Packaged?" 当前可离线部署内置 "+release!.BuildTag+"。":cachedOnly?" 已载入上次核验的发布。":"");
+                PackageSource source;
+                try { source=await releases.OfflineSource(release,operation.Token); }
+                catch(OperationCanceledException) when(operation.IsCancellationRequested){return;}
+                if(checking!=operation || operation.IsCancellationRequested || closing || VodkaSelected ||
+                   TargetPlatform!=platform || ChannelValue!=channel)return;
+                packageSource=source;
+                if(source==PackageSource.Embedded){bundledOffer=true;cachedOnly=false;}
+                checkError=ex.Message+(source switch {
+                    PackageSource.Embedded => " 内置 "+release!.BuildTag+" 可离线使用。",
+                    PackageSource.VerifiedCache => " 本地 "+release!.BuildTag+" 完整包已通过校验。",
+                    _ => " 当前通道没有可用的离线完整包。"
+                });
                 if(!busy) Status(checkError,true);
             }
         }
@@ -1004,7 +1020,7 @@ public partial class MainWindow : Window
             "已完成 "+target.BuildTag+" 的安装与校验。";
         await Work(async(progress,ct)=>
         {
-            var zip=await releases.Package(target,progress,ct,local);
+            var zip=await releases.Package(target,progress,ct,local,offline:packageSource!=PackageSource.Online);
             await installer.Install(zip,target,game,progress,ct,allowPinnedSwitch:downgrade);
             if(initial!=null)
             {
@@ -1080,12 +1096,9 @@ public partial class MainWindow : Window
     {
         bool vodka = VodkaSelected;
         var note = LarpCrashNote;
-        string engine = vodka ? "VODKA" : "LarpCity";
         try
         {
-            var crash = EngineCrash.Latest(vodka ? VodkaRootBox.Text : RootBox.Text);
-            note.Text = crash == null ? $"未找到可识别的 {engine} 异常记录。" :
-                $"{engine} 最近记录于 {crash.Description(vodka)}";
+            note.Text = EngineCrash.LatestReport(vodka ? VodkaRootBox.Text : RootBox.Text, vodka);
         }
         catch (Exception ex) { note.Text = "读取异常记录失败。" + ex.Message; }
     }
@@ -1099,7 +1112,7 @@ public partial class MainWindow : Window
         try{Process.Start(new ProcessStartInfo(address){UseShellExecute=true});}
         catch(Exception ex){Status(ex.Message,true);}
     }
-    void Page_Click(object sender,RoutedEventArgs e)=>OpenWebsite(release?.Page??"https://github.com/larpcity/larp/releases");
+    void Page_Click(object sender,RoutedEventArgs e)=>OpenWebsite(release?.Page??GitHubReleases.LarpReleases);
     void LauncherPage_Click(object sender,RoutedEventArgs e)=>OpenWebsite(LauncherUpdate.Page);
     void Share_RequestNavigate(object sender,RequestNavigateEventArgs e)
     {

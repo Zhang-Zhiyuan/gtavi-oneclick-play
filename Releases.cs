@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace LarpManager;
 
+internal enum PackageSource { Online, Embedded, VerifiedCache, Missing }
+
 public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Published, string Asset, long AssetId, long Bytes,
     string Sha256, string CacheNote, DateTimeOffset Checked)
 {
@@ -30,7 +32,7 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
         return prefix.Equals(tag,StringComparison.OrdinalIgnoreCase) || prefix.Equals(normal,StringComparison.OrdinalIgnoreCase) ||
             prefix.Equals(Regex.Replace(normal,@"^(v[\d.]+)","$1-amd"),StringComparison.OrdinalIgnoreCase);
     }
-    public string Page => "https://github.com/larpcity/larp/releases/tag/"+Uri.EscapeDataString(Tag);
+    public string Page => GitHubReleases.LarpReleases+"/tag/"+Uri.EscapeDataString(Tag);
     public void Validate()
     {
         if(string.IsNullOrEmpty(Tag) || string.IsNullOrEmpty(Asset) || CacheNote==null || !Matches(Tag,Asset,Platform) ||
@@ -161,16 +163,40 @@ public sealed class Releases
             (tag,name)=>ReleaseInfo.Matches(tag,name,platform),ct).ConfigureAwait(false);
         var result=Runtime(found);
         result.Validate();
+        if (!result.Preview && result.Tag == BuiltIn(platform).Tag && !IsBundled(result))
+            throw new InvalidDataException("LarpCity 同版本完整包与内置清单不一致，已保留原版本。");
         ct.ThrowIfCancellationRequested();
         LocalFiles.Save(Index(channel,platform),result);
         return result;
     }
-    public async Task<string> Package(ReleaseInfo release,IProgress<WorkProgress> progress,CancellationToken ct,string? localZip=null)
+    string PackagePath(ReleaseInfo release) => Path.Combine(home,"packages",release.Sha256+"-"+release.Asset);
+
+    internal async Task<PackageSource> OfflineSource(ReleaseInfo? release,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if(release==null)return PackageSource.Missing;
+        release.Validate();
+        if(Packaged && IsBundled(release))return PackageSource.Embedded;
+        try
+        {
+            var path=PackagePath(release);
+            LocalFiles.NoLinks(path);
+            await Verify(path,release,ct).ConfigureAwait(false);
+            return PackageSource.VerifiedCache;
+        }
+        catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return PackageSource.Missing;
+        }
+    }
+
+    public async Task<string> Package(ReleaseInfo release,IProgress<WorkProgress> progress,CancellationToken ct,string? localZip=null,bool offline=false)
     {
         release.Validate();
-        var dir=Path.Combine(home,"packages");Directory.CreateDirectory(dir);
-        var dest=Path.Combine(dir,release.Sha256+"-"+release.Asset);
         if(localZip!=null){progress.Report(new("正在校验本地完整包"));await Verify(localZip,release,ct);return localZip;}
+        var dest=PackagePath(release);
+        LocalFiles.NoLinks(dest);
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         if(File.Exists(dest))
         {
             progress.Report(new("正在校验已下载的安装包"));
@@ -192,6 +218,7 @@ public sealed class Releases
                 finally { if(File.Exists(part))File.Delete(part); }
             },ct).ConfigureAwait(false);
         }
+        if(offline)throw new IOException("本地完整包缺失或未通过校验，请重新检查更新或选择匹配的本地 ZIP。");
         var asset = new GitHubAsset(release.Tag,release.Preview,release.Published,release.Asset,release.AssetId,release.Bytes,release.Sha256,release.CacheNote);
         return await Feed.Download(GitHubReleases.Larp,asset,dest,progress,ct).ConfigureAwait(false);
     }

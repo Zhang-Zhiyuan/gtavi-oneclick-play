@@ -17,7 +17,7 @@ if ($larp.Count -ne 2 -or @($larp | Where-Object { $_.Preview -or $_.Tag -notmat
     $vodka.Preview -or $vodka.Tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Only stable engine packages may be bundled.' }
 $pins = @(
     foreach ($item in $larp) {
-        [PSCustomObject]@{ Asset=$item.Asset; Sha256=$item.Sha256; Bytes=$item.Bytes; Url="https://github.com/larpcity/larp/releases/download/$($item.Tag)/$($item.Asset)" }
+        [PSCustomObject]@{ Asset=$item.Asset; Sha256=$item.Sha256; Bytes=$item.Bytes; Url="https://git.larpcity.xyz/larpcity/larp/releases/download/$($item.Tag)/$($item.Asset)" }
     }
     [PSCustomObject]@{ Asset="vodka-$($vodka.Tag)-win64.zip"; Original=$vodka.Name; Sha256=$vodka.Sha256; Bytes=$vodka.Bytes; Url="https://github.com/skuza-oss/vodka/releases/download/$($vodka.Tag)/$($vodka.Name)" }
     $neededArchives

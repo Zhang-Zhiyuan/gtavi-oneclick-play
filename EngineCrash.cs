@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -51,6 +52,56 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return new(DateTimeOffset.FromUnixTimeSeconds(unix), pid, code.Success ? "0x" + code.Groups[1].Value.ToUpperInvariant() : "", gpu,
             site is { Success: true } ? site.Groups[1].Value.ToLowerInvariant() : null);
+    }
+
+    internal static string ExitCode(int code) => code < 0 ? $"0x{code:X8}" : code.ToString(CultureInfo.InvariantCulture);
+
+    // Only the manual diagnostics button searches prior sessions. An exit
+    // code alone is not a crash signature and must never trigger a repair hint.
+    internal static string LatestReport(string root, bool vodka)
+    {
+        string engine=vodka ? "VODKA" : "LarpCity";
+        if (Latest(root) is {} crash) return $"{engine} 最近记录于 {crash.Description(vodka)}";
+        string folder=Path.Combine(LocalFiles.BasePath(root),"logs");
+        LocalFiles.NoLinks(folder);
+        if (Directory.Exists(folder))
+        {
+            var paths=Directory.EnumerateFiles(folder,"manager-*.log").Where(path=>
+                Regex.IsMatch(Path.GetFileName(path),@"\Amanager-\d{8}-\d{6}-[0-9a-f]{8}\.log\z"))
+                .OrderDescending(StringComparer.Ordinal).Take(12);
+            foreach (var path in paths)
+            {
+                try
+                {
+                    if (ReadExit(path,vodka) is {} exit)
+                        return $"{engine} 在 {exit.Time.ToLocalTime():yyyy-MM-dd HH:mm:ss} 退出，退出码 {ExitCode(exit.Code)}。" +
+                            $"引擎未记录具体原因。请查看运行日志 {Path.GetFileName(path)}。";
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        return $"未找到可识别的 {engine} 异常记录。";
+    }
+
+    static (DateTimeOffset Time,int Code)? ReadExit(string path,bool vodka)
+    {
+        LocalFiles.NoLinks(path);
+        using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+        long length=file.Length;
+        var head=new byte[(int)Math.Min(4096,length)];
+        file.ReadExactly(head);
+        var session=Regex.Match(Encoding.UTF8.GetString(head),
+            @"(?m)^(\S{20,35})  (VODKA )?v[0-9A-Za-z.\-]{1,80}  series-[sx]  (?:auto|pad|mnk)  PID [0-9]{1,10}\r?\n");
+        if (!session.Success || session.Groups[2].Success!=vodka ||
+            !DateTimeOffset.TryParseExact(session.Groups[1].Value,"O",CultureInfo.InvariantCulture,DateTimeStyles.None,out var start))return null;
+        var tail=new byte[(int)Math.Min(128,length)];
+        file.Position=length-tail.Length;
+        file.ReadExactly(tail);
+        var final=Regex.Match(Encoding.UTF8.GetString(tail),@"\n(\S{20,35})  exit (-?[0-9]{1,10})\r?\n\z");
+        if (!final.Success || !int.TryParse(final.Groups[2].Value,out int code) || code==0 ||
+            !DateTimeOffset.TryParseExact(final.Groups[1].Value,"O",CultureInfo.InvariantCulture,DateTimeStyles.None,out var end) ||
+            end<start || end>DateTimeOffset.UtcNow)return null;
+        return (end,code);
     }
 
     internal static EngineCrash? ForSession(string? root, int pid, DateTimeOffset started)

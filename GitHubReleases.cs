@@ -10,7 +10,7 @@ namespace LarpManager;
 internal sealed record GitHubAsset(string Tag, bool Preview, DateTimeOffset Published, string Name,
     long Id, long Bytes, string Sha256, string CacheNote);
 
-internal sealed class GitHubReleases
+internal sealed partial class GitHubReleases
 {
     internal const string Larp = "larpcity/larp";
     internal const string Vodka = "skuza-oss/vodka";
@@ -23,16 +23,20 @@ internal sealed class GitHubReleases
     readonly HttpClient client;
     internal GitHubReleases(HttpClient? client = null) => this.client = client ?? Shared;
     internal static string DownloadUrl(string repo, string tag, string name) =>
-        $"https://github.com/{repo}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
+        (repo == Larp ? LarpReleases : $"https://github.com/{repo}/releases") +
+        $"/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
 
     internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false, long offset = 0)
     {
         var uri = new Uri(url);
+        bool larp = uri.Host == LarpHost;
+        string source = larp ? "LarpCity" : "GitHub";
         for (int i = 0; i < 8; i++)
         {
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-                !(uri.Host is "github.com" or "api.github.com" || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("发布文件跳转到了非 GitHub 地址。");
+                !(larp ? uri.Host == LarpHost : uri.Host is "github.com" or "api.github.com" ||
+                    uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"发布文件跳转到了非 {source} 地址。");
             var response = await Headers(uri, accept, head, offset, ct).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is {} location)
             {
@@ -43,11 +47,13 @@ internal sealed class GitHubReleases
             if (response.IsSuccessStatusCode) return response;
             var status = response.StatusCode;
             response.Dispose();
+            if (status == HttpStatusCode.UnavailableForLegalReasons)
+                throw new HttpRequestException($"{source} 已限制访问此发布源（HTTP 451）。", null, status);
             string error = status is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests
-                ? $"GitHub 请求受限（HTTP {(int)status}）。" : $"GitHub 返回 HTTP {(int)status}。";
+                ? $"{source} 请求受限（HTTP {(int)status}）。" : $"{source} 返回 HTTP {(int)status}。";
             throw new HttpRequestException(error, null, status);
         }
-        throw new HttpRequestException("GitHub 发布文件跳转次数过多。");
+        throw new HttpRequestException($"{source} 发布文件跳转次数过多。");
     }
 
     async Task<HttpResponseMessage> Headers(Uri uri, string accept, bool head, long offset, CancellationToken ct)
@@ -59,6 +65,7 @@ internal sealed class GitHubReleases
             using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd("GTAVI-OneClick-Play/" + LauncherUpdate.Current.ToString(3));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+            if (uri.Host == LarpHost && accept == "text/html") request.Headers.AcceptLanguage.ParseAdd("en-US");
             if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
             try
             {
@@ -75,9 +82,8 @@ internal sealed class GitHubReleases
         }
     }
 
-    static async Task<string> Text(HttpResponseMessage response, CancellationToken ct)
+    static async Task<string> Text(HttpResponseMessage response, CancellationToken ct, int limit = 12 * 1024 * 1024)
     {
-        const int limit = 12 * 1024 * 1024;
         using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var output = new MemoryStream();
         byte[] buffer = new byte[32768];
@@ -123,7 +129,7 @@ internal sealed class GitHubReleases
         return header;
     }
 
-    internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches)
+    internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches, bool larp = false)
     {
         GitHubAsset? best = null;
         foreach (var row in root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToArray() : [root])
@@ -133,6 +139,7 @@ internal sealed class GitHubReleases
                 !row.TryGetProperty("prerelease", out var pre) || pre.ValueKind != (preview ? JsonValueKind.True : JsonValueKind.False) ||
                 !row.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) continue;
             string tag = Field(row, "tag_name");
+            if (larp && !preview && IsTestTag(tag)) continue;
             if (!DateTimeOffset.TryParse(Field(row, "published_at"), out var published)) continue;
             string[] lines = Field(row, "body").Split('\n');
             foreach (var file in assets.EnumerateArray())
@@ -151,7 +158,9 @@ internal sealed class GitHubReleases
                         .SelectMany(s => Regex.Matches(s, @"\b[0-9a-fA-F]{64}\b").Select(m => m.Value.ToLowerInvariant())).Distinct().ToArray();
                     if (hashes.Length == 1) hash = hashes[0];
                 }
-                if (!ValidHash(hash)) continue;
+                // LarpCity's API omits digest. Its per-tag manifest is checked
+                // separately before a release is cached or offered for install.
+                if (!ValidHash(hash) && (!larp || digest.Length != 0)) continue;
                 string note = CacheImpact(lines);
                 best = Newer(best, new(tag, preview, published, name, id, length, hash.ToLowerInvariant(), note));
             }
@@ -161,14 +170,16 @@ internal sealed class GitHubReleases
 
     async Task<GitHubAsset?> FromApi(string repo, bool preview, Func<string,string,bool> matches, CancellationToken ct)
     {
-        string api = $"https://api.github.com/repos/{repo}/releases";
+        bool larp = repo == Larp;
+        string api = larp ? LarpApi : $"https://api.github.com/repos/{repo}/releases";
+        string accept = larp ? "application/json" : "application/vnd.github+json";
         if (!preview)
         {
             try
             {
-                using var latest = await Request(api + "/latest", "application/vnd.github+json", ct).ConfigureAwait(false);
+                using var latest = await Request(api + "/latest", accept, ct).ConfigureAwait(false);
                 using var json = JsonDocument.Parse(await Text(latest, ct).ConfigureAwait(false));
-                var result = SelectApi(json.RootElement, false, matches);
+                var result = SelectApi(json.RootElement, false, matches, larp);
                 if (result != null || repo != Larp) return result;
             }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound && repo == Larp) { }
@@ -176,9 +187,11 @@ internal sealed class GitHubReleases
         GitHubAsset? best = null;
         for (int page = 1; ; page++)
         {
-            using var response = await Request($"{api}?per_page=100&page={page}", "application/vnd.github+json", ct).ConfigureAwait(false);
+            if (page > 12) throw new InvalidDataException("发布清单分页过多。");
+            string query = larp ? "limit=50" : "per_page=100";
+            using var response = await Request($"{api}?{query}&page={page}", accept, ct).ConfigureAwait(false);
             using var json = JsonDocument.Parse(await Text(response, ct).ConfigureAwait(false));
-            best = Newer(best, SelectApi(json.RootElement, preview, matches));
+            best = Newer(best, SelectApi(json.RootElement, preview, matches, larp));
             if (!response.Headers.TryGetValues("Link", out var links) || !links.Any(v => v.Contains("rel=\"next\"", StringComparison.Ordinal))) return best;
         }
     }
@@ -205,53 +218,15 @@ internal sealed class GitHubReleases
     }
     async Task<GitHubAsset?> FromWeb(string repo, bool preview, Func<string,bool> supportsTag, Func<string,string,bool> matches, CancellationToken ct)
     {
-        string releases = $"https://github.com/{repo}/releases";
-        if (!preview)
-        {
-            using var latest = await Request(releases + "/latest", "text/html", ct).ConfigureAwait(false);
-            var final = latest.RequestMessage!.RequestUri!;
-            string prefix = $"/{repo}/releases/tag/";
-            if (final.Host == "github.com" && final.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                string tag = Uri.UnescapeDataString(final.AbsolutePath[prefix.Length..]);
-                if (supportsTag(tag))
-                {
-                    var match = await WebAsset(repo, tag, false, DateTimeOffset.MinValue, matches, ct).ConfigureAwait(false);
-                    if (match != null)
-                    {
-                        if (repo != Larp) return match;
-                        string html = await Text(latest, ct).ConfigureAwait(false);
-                        var section = Regex.Match(html, @"<h3>Shader cache impact</h3>\s*<ul>(.*?)</ul>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
-                        if (!section.Success) return match;
-                        var lines = Regex.Replace(section.Groups[1].Value, "<[^>]+>", "").Split('\n');
-                        return match with { CacheNote = CacheImpact(["Shader cache impact", ..lines]) };
-                    }
-                }
-            }
-            if (repo != Larp) return null;
-        }
-        // The public release list includes the channel for each tag, including preview tags without an RC suffix.
-        var candidates = new List<(string Tag, DateTimeOffset Published)>();
-        for (int page = 1; ; page++)
-        {
-            using var response = await Request($"{releases}?page={page}", "text/html", ct).ConfigureAwait(false);
-            string html = await Text(response, ct).ConfigureAwait(false);
-            var rows = Regex.Matches(html, """<section\b[^>]*\bid="release-([^"]+)"[^>]*>(.*?)</section>""", RegexOptions.Singleline)
-                .Where(m => supportsTag(m.Groups[1].Value) && Regex.IsMatch(m.Groups[2].Value, """<span\b[^>]*class="[^"]*\bLabel\b[^"]*"[^>]*>\s*Pre-release\s*</span>""") == preview);
-            foreach (var row in rows)
-            {
-                var stamp = Regex.Match(row.Groups[2].Value, "<relative-time\\b[^>]*datetime=\"([^\"]+)\"");
-                DateTimeOffset.TryParse(stamp.Groups[1].Value, out var published);
-                candidates.Add((row.Groups[1].Value, published));
-            }
-            if (!html.Contains($"href=\"/{repo}/releases?page={page + 1}\"", StringComparison.OrdinalIgnoreCase)) break;
-        }
-        foreach (var version in candidates.DistinctBy(v=>v.Tag).OrderByDescending(v=>v.Tag,Comparer<string>.Create(ReleaseInfo.CompareVersions)).ThenByDescending(v=>v.Published))
-        {
-            var match = await WebAsset(repo, version.Tag, preview, version.Published, matches, ct).ConfigureAwait(false);
-            if (match != null) return match;
-        }
-        return null;
+        if (repo == Larp) return await LarpFromWeb(preview, supportsTag, matches, ct).ConfigureAwait(false);
+        // The launcher and VODKA only consume GitHub's latest stable release.
+        if (preview) return null;
+        using var latest = await Request($"https://github.com/{repo}/releases/latest", "text/html", ct).ConfigureAwait(false);
+        var final = latest.RequestMessage!.RequestUri!;
+        string prefix = $"/{repo}/releases/tag/";
+        if (final.Host != "github.com" || !final.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        string tag = Uri.UnescapeDataString(final.AbsolutePath[prefix.Length..]);
+        return supportsTag(tag) ? await WebAsset(repo, tag, false, DateTimeOffset.MinValue, matches, ct).ConfigureAwait(false) : null;
     }
 
     internal async Task<GitHubAsset> Find(string repo, bool preview, Func<string,bool> supportsTag,
@@ -262,14 +237,20 @@ internal sealed class GitHubReleases
         {
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
             try { found = await FromApi(repo, preview, matches, deadline.Token).ConfigureAwait(false); }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.UnavailableForLegalReasons) { throw; }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException) { }
         }
-        if (found != null) return found;
         ct.ThrowIfCancellationRequested();
         using var web = CancellationTokenSource.CreateLinkedTokenSource(ct);
         web.CancelAfter(TimeSpan.FromSeconds(40));
-        try { found = await FromWeb(repo, preview, supportsTag, matches, web.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("连接 GitHub 发布页超时，请稍后重试。"); }
+        try
+        {
+            found ??= await FromWeb(repo, preview, supportsTag, matches, web.Token).ConfigureAwait(false);
+            if (repo == Larp && found != null)
+                found = await VerifyLarpManifest(found, web.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new IOException(repo == Larp ? "连接 LarpCity 发布站超时，请稍后重试。" : "连接 GitHub 发布页超时，请稍后重试。"); }
         return found ?? throw new InvalidDataException(repo switch {
             Launcher => "最新正式 Release 缺少可校验的 Windows x64 启动器。",
             Vodka => "VODKA 最新正式版缺少可校验的 vodka-win64.zip。",
@@ -287,7 +268,7 @@ internal sealed class GitHubReleases
             Exception? last = null;
             for (int attempt = 0; attempt < 3; attempt++)
             {
-                string url = attempt == 1 && asset.Id > 0
+                string url = repo != Larp && attempt == 1 && asset.Id > 0
                     ? $"https://api.github.com/repos/{repo}/releases/assets/{asset.Id}?download={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
                     : DownloadUrl(repo, asset.Tag, asset.Name);
                 try
@@ -303,13 +284,14 @@ internal sealed class GitHubReleases
                     File.Move(part, destination, true);
                     return destination;
                 }
+                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.UnavailableForLegalReasons) { throw; }
                 catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
                 {
                     last = ex;
                     if (ex is InvalidDataException or HttpRequestException { StatusCode: HttpStatusCode.RequestedRangeNotSatisfiable })
                         File.Delete(part);
                     if (attempt == 2) break;
-                    progress.Report(new("下载中断，正在重试 GitHub 官方来源…"));
+                    progress.Report(new("下载中断，正在重试官方来源…"));
                     await Task.Delay(400 * (attempt + 1), ct).ConfigureAwait(false);
                 }
             }
