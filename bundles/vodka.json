@@ -1,10 +1,10 @@
 {
-  "Tag": "v0.7.3",
+  "Tag": "v0.9.0",
   "Preview": false,
-  "Published": "2026-12-14T17:36:21Z",
+  "Published": "2026-12-22T07:05:03Z",
   "Name": "vodka-win64.zip",
-  "Id": 880894697,
-  "Bytes": 20104631,
-  "Sha256": "6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047",
+  "Id": 920117970,
+  "Bytes": 26358082,
+  "Sha256": "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e",
   "CacheNote": ""
 }

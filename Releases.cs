@@ -92,7 +92,7 @@ public sealed class Releases
     }
     internal string Home => home;
     static readonly IReadOnlyList<ReleaseInfo> pins = LoadPins("stable");
-    static T Catalog<T>(string name) where T : class
+    internal static T Catalog<T>(string name) where T : class
     {
         using var data=typeof(Releases).Assembly.GetManifestResourceStream($"LarpManager.{name}.json")!;
         return JsonSerializer.Deserialize<T>(data) ?? throw new InvalidDataException("缺少内置版本清单。");

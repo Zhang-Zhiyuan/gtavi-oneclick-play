@@ -83,6 +83,22 @@ int main() {
     inVehicle = true; use("出行整备"); use("检修并清洗座驾");
     assert(fixes == 2 && engine == 1000 && body == 1000 && tank == 1000 && dirt == 0);
     assert(tyres.size() == 8 && *tyres.begin() == 0 && *tyres.rbegin() == 7);
+    engine = 750;
+    tick(nullptr, .3);
+    assert(repair.vehicle.valid() && lastNotice.find("正在检修") != std::string::npos);
+    engine = 1000;
+    tick(nullptr, .1);
+    assert(!repair.vehicle.valid() && lastNotice.find("检修完成") != std::string::npos);
+    use("检修并清洗座驾");
+    burst = 2; tick(nullptr, 1.3); burst = -1;
+    assert(!repair.vehicle.valid() && lastNotice.find("暂未确认") != std::string::npos);
+    use("出行整备");
+    tank = .5f; tick(nullptr, 1.3);
+    assert(!repair.vehicle.valid() && lastNotice.find("暂未确认") != std::string::npos);
+    use("检修并清洗座驾");
+    inVehicle = false; lastNotice.clear(); tick(nullptr, .4);
+    assert(!repair.vehicle.valid() && lastNotice.empty());
+    inVehicle = true;
     use("停车并扶正座驾");
     assert(speed == 0 && rotation.x == 0 && rotation.y == 0 && rotation.z == 75);
     assert(velocity.x == 0 && velocity.y == 0 && velocity.z == 0 && spin.x == 0 && spin.y == 0 && spin.z == 0);
@@ -119,7 +135,7 @@ int main() {
         assert(lastLog.empty());
         actions.clear(); rows.clear(); pickers.clear(); pageLimit = limit;
         assert(kerosene_addon_init(&api) == KEROSENE_OK && rows.size() <= limit);
-        assert(actions.count("领取所选武器") && actions.count("生成所选载具") && pickers.count("武器") && pickers.count("车型"));
+        assert(actions.count("检查武器库存") && actions.count("生成所选载具") && pickers.count("武器") && pickers.count("车型"));
         if (limit < 13) {
             auto time = pickers.at("时间");
             time.choose(time.user, 2); use("应用所选时段"); assert(hour == 19);

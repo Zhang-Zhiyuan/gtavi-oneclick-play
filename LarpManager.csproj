@@ -10,7 +10,7 @@
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
     <Description>GTAVI 游戏启动、LarpCity 与 VODKA 部署和设置</Description>
-    <Version>1.18.12</Version>
+    <Version>1.18.16</Version>
     <!-- Keep the motion backend available for developer builds only. -->
     <IncludeGyro>false</IncludeGyro>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -32,6 +32,7 @@
     <ProjectReference Include="bundles/dlssg/CommunityDlssgBundle.csproj" />
     <EmbeddedResource Include="bundles/stable.json" LogicalName="LarpManager.stable.json" />
     <EmbeddedResource Include="bundles/vodka.json" LogicalName="LarpManager.vodka.json" />
+    <EmbeddedResource Include="bundles/kerosene.json" LogicalName="LarpManager.kerosene.json" />
     <EmbeddedResource Include="bundles/community-dlssg.props" LogicalName="LarpManager.community-dlssg.xml" />
     <InternalsVisibleTo Include="SaveChecks" />
     <EmbeddedResource Include="keyboard-default.ini" LogicalName="LarpManager.keyboard.ini" />
@@ -57,7 +58,8 @@
       <_Pin Include="$(BundleDirectory)/larp-v1.3.1-amd-windows-amd-FULL.zip" Expected="CC0A6FC2A5E7551D432A38A36B60C4F24F2ACA9F9630CE2B7064AAB55F50FA50" />
       <_Pin Include="$(BundleDirectory)/larp.bin" Expected="7525F4D91B3C298B57360B8E3286290246050342115F902F2EDB5D023B504E74" />
       <_Pin Include="$(BundleDirectory)/larp-index.json" Expected="09B055D1EE2057C26B0304487AAEF577AF6D7FBDBCEA33AEFDCC268EAE79A6DE" />
-      <_Pin Include="$(BundleDirectory)/vodka-v0.7.3-win64.zip" Expected="6FC2091E7F894448AE57934873C2848472AA63996B9678FF5EB25769FBB61047" />
+      <_Pin Include="$(BundleDirectory)/vodka-v0.9.0-win64.zip" Expected="C748557FD805EE45D5EE331CAE6B08790B490F0882333018BE9CE4759EAA437E" />
+      <_Pin Include="$(BundleDirectory)/Kerosene-0.14.5-alpha-larp.zip" Expected="499CDBD3E5A0D3D32EBA5689A3531C4BDC996DBF641D42320F0DE3C4D23463EA" />
     </ItemGroup>
     <Error Condition="!Exists('%(_Pin.Identity)')" Text="Missing runtime file. Run bundles/Prepare.ps1 before publishing." />
     <GetFileHash Files="@(_Pin)" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_VerifiedPin" /></GetFileHash>

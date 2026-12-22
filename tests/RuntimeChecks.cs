@@ -90,9 +90,10 @@ internal static class RuntimeChecks
             Field<Button>("PlayButton").IsEnabled,"stable button deploys the offline AMD build and saves FSR defaults ("+status+")");
         Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
             "the AMD install exposes the optional story trainer through the launch tab");
-        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string zip)
+        if (Releases.Packaged || Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") != null)
         {
-            using var http = new HttpClient(new ArchiveResponse(File.ReadAllBytes(zip)));
+            using var http = !Releases.Packaged && Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string zip
+                ? new HttpClient(new ArchiveResponse(File.ReadAllBytes(zip))) : null;
             StoryTrainer.Install(root, Progress, Token, http).GetAwaiter().GetResult();
             var second = new MainWindow(prefs, service, false, home, cards) { ShowInTaskbar = false, ShowActivated = false };
             var key = (ComboBox)second.FindName("TrainerKeyBox");
@@ -125,21 +126,45 @@ internal static class RuntimeChecks
             var previousSettings = File.ReadAllBytes(menuSettings);
             try
             {
-                foreach (var (existing, action) in new[] { ("F5", "步行"), ("F8", "回正") })
+                var pad = (TextBlock)second.FindName("TrainerPadHint");
+                var restore = (Button)second.FindName("TrainerPadEnable");
+                var favoriteHint = (TextBlock)second.FindName("TrainerWeaponHint");
+                var fill = (Button)second.FindName("TrainerFillFavorites");
+                Check(pad.Text.Contains("RB + 十字键左") && pad.Text.Contains("150") &&
+                    favoriteHint.Text.Contains("6/6") && favoriteHint.Text.Contains("发放武器") &&
+                    fill.Visibility == Visibility.Collapsed && restore.Visibility == Visibility.Collapsed,
+                    "the trainer displays real controller timing and distinguishes favorites from inventory");
+                File.WriteAllText(menuSettings, "menu_key=Page Down\npad_input=0\nmenu_pad=LS+LB\npad_combo_window=230\nfavthing.2=weapon|B46F4EFE|My ES18\n");
+                Activate();
+                Check(pad.Text.Contains("关闭") && restore.Visibility == Visibility.Visible && restore.IsEnabled &&
+                    favoriteHint.Text.Contains("1/6") && fill.Visibility == Visibility.Visible && fill.IsEnabled,
+                    "a partial collection and disabled gamepad offer only the relevant actions");
+                key.SelectedItem = "Page Up";
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitUntil(() => restore.Visibility == Visibility.Collapsed);
+                Check(pad.Text.Contains("LB + LS") && pad.Text.Contains("230") && (string?)key.SelectedItem == "Page Up",
+                    "restoring pad input refreshes the actual custom combination and preserves a pending menu key");
+                fill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitUntil(() => fill.Visibility == Visibility.Collapsed);
+                Check(favoriteHint.Text.Contains("6/6") && File.ReadAllText(menuSettings).Contains("My ES18") &&
+                    (string?)key.SelectedItem == "Page Up" && TrainerMenuKey.Effective(root) == "Page Down",
+                    "fill button appends only missing favorites without applying or discarding a draft shortcut");
+                key.SelectedItem = "Page Down";
+                foreach (var existing in new[] { "F5", "F8" })
                 {
                     string conflictingBinding = $"menu_key={existing}\n";
                     File.WriteAllText(menuSettings, conflictingBinding);
                     Activate();
-                    Check(!key.Items.Contains(existing) && key.SelectedItem == null && !apply.IsEnabled &&
-                        menuHint.Text.Contains(existing) && menuHint.Text.Contains(action) && menuHint.Text.Contains("Home") &&
-                        File.ReadAllText(menuSettings) == conflictingBinding, $"conflicting {existing} stays visible without being offered or rewritten");
+                    Check(!key.Items.Contains(existing) && (string?)key.SelectedItem == "F4" &&
+                        menuHint.Text.Contains("F4") && File.ReadAllText(menuSettings) == conflictingBinding,
+                        $"Kerosene skips reserved {existing} and reports its effective F4 without rewriting the user's setting");
                 }
                 key.SelectedItem = "Home";
                 Activate();
-                Check((string?)key.SelectedItem == "Home" && apply.IsEnabled && TrainerMenuKey.Effective(root) == "F8",
+                Check((string?)key.SelectedItem == "Home" && apply.IsEnabled && TrainerMenuKey.Effective(root) == "F4",
                     "reactivation preserves a pending replacement and leaves the conflicting key on disk");
                 apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                WaitUntil(() => !menuHint.Text.Contains("F8"));
+                WaitUntil(() => menuHint.Text.Contains("Home"));
                 Check(TrainerMenuKey.Effective(root) == "Home" && menuHint.Text.Contains("Home"),
                     "explicitly applying Home clears the old game shortcut conflict");
             }
@@ -481,9 +506,13 @@ internal static class RuntimeChecks
         try { Install([1, 2, 3]); throw new Exception("trainer accepted an invalid download"); } catch (InvalidDataException) { }
         Check(StoryTrainer.Read(root) == default, "a failed download leaves the installation untouched");
         var path = Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP");
-        if (string.IsNullOrEmpty(path)) return;
-        var archive = File.ReadAllBytes(path);
-        Install(archive);
+        if (Releases.Packaged)
+        {
+            TrainerSpawnChecks.Upgrade(root);
+            StoryTrainer.Install(root, Progress, Token).GetAwaiter().GetResult();
+        }
+        else if (string.IsNullOrEmpty(path)) return;
+        else Install(File.ReadAllBytes(path));
         var dir = Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
         var settings = Path.Combine(dir, "mods", "Kerosene", "settings.ini");
         var plugin = Path.Combine(dir, "mods", "Kerosene.asi");
@@ -497,16 +526,29 @@ internal static class RuntimeChecks
         }
         string addonHash = File.ReadAllText(receipt).Trim();
         var cache = Path.Combine(dir, StoryTrainer.CacheName);
+        var archive = File.ReadAllBytes(path ?? cache);
+        Check(LocalFiles.Hash(cache) == "499cdbd3e5a0d3d32eba5689a3531c4bdc996dbf641d42320f0de3c4d23463ea" &&
+            File.ReadLines(settings).Count(line => line.StartsWith("favthing.")) == 6,
+            "the official 0.14.5-alpha release and six native favorites install offline");
         Check(File.ReadAllBytes(cache).SequenceEqual(archive), "the first install keeps a verified package for offline repairs");
         Check(LocalFiles.Hash(addon) == addonHash && TrainerMenuKey.Effective(root) == "Home",
             "fresh installs deploy the verified in-game addon and its configured shortcut");
+        TrainerSpawnChecks.ExerciseSettings(root);
+        File.Delete(settings);
+        Prepare();
+        Check(TrainerMenuKey.Read(root) is { Key: "Home", WeaponCount: 6 } && File.ReadAllText(settings).Contains("language=zh-CN"),
+            "a missing settings file restores the same language, menu and favorites as a fresh install");
+        File.WriteAllText(settings, TrainerMenuKey.Defaults);
+        Prepare();
+        Check(TrainerMenuKey.Read(root).WeaponCount == 0, "a deliberately cleared collection stays empty on launch");
         File.Delete(addon); File.Delete(receipt);
         StoryTrainer.SetEnabled(root, false); Prepare();
         Check(!File.Exists(addon), "disabled legacy installations do not acquire an addon at launch");
         StoryTrainer.SetEnabled(root, true); Prepare(); Prepare();
         Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
             "an enabled legacy install migrates offline on the normal preparation path and can retry");
-        foreach (string variable in new[] { "LARP_MANAGER_TEST_TRAINER_PREVIOUS", "LARP_MANAGER_TEST_TRAINER_14" })
+        foreach (string variable in new[] { "LARP_MANAGER_TEST_TRAINER_PREVIOUS", "LARP_MANAGER_TEST_TRAINER_14",
+            "LARP_MANAGER_TEST_TRAINER_142", "LARP_MANAGER_TEST_TRAINER_143" })
         {
             if (Environment.GetEnvironmentVariable(variable) is not string previous) continue;
             File.Copy(previous, addon, true); File.Delete(receipt);
@@ -557,7 +599,7 @@ internal static class RuntimeChecks
         foreach (var (name, code) in keyCodes)
         {
             File.WriteAllText(settings, $"menu_key=0x{code:X2}\n");
-            Check(TrainerMenuKey.Effective(root) == name, $"host virtual key 0x{code:X2} resolves to {name}");
+            Check(TrainerMenuKey.Effective(root) == (name is "F5" or "F8" ? "F4" : name), $"host virtual key 0x{code:X2} respects engine reservations");
             if (name is "F5" or "F8")
             {
                 try { TrainerMenuKey.Set(root, name); throw new Exception("a game shortcut was accepted"); }
@@ -569,7 +611,7 @@ internal static class RuntimeChecks
             Check(File.ReadAllText(settings) == $"menu_key={name}\n", $"the launcher stores {name} as a named host binding");
         }
         File.WriteAllText(settings, "menu_key=F6\nclean_key=F5\nghost_key=F4\nnoclip_key=F12\nfirst_person_key=F11\n");
-        Check(TrainerMenuKey.Effective(root) == "F8", "a reserved key leaves all four explicit bindings in place and picks the first free spare");
+        Check(TrainerMenuKey.Effective(root) == "F3", "the first free spare skips F5 through F10 and explicitly assigned F4/F12/F11");
         File.WriteAllText(settings, "# keep my settings\nlanguage=en-US\nmenu_key=auto\nclean_key=F5\nghost_key=Home\n");
         Check(TrainerMenuKey.Effective(root) == "F4", "a claimed automatic menu key uses Kerosene's first spare");
         try { TrainerMenuKey.Set(root, "Home"); throw new Exception("a conflicting hotkey was accepted"); } catch (IOException) { }

@@ -13,6 +13,7 @@ namespace world {
     inline Vector3 velocity{11, 30, -4, 0}, spin{8, 16, 3, 0};
     inline std::array<float, 6> vitals{};
     inline std::set<int> tyres;
+    inline int burst = -1;
 }
 namespace CAM { inline BOOL IS_SCREEN_FADED_OUT() { return world::fadedOut; } }
 namespace STREAMING { inline BOOL IS_PLAYER_SWITCH_IN_PROGRESS() { return world::switchingCharacter; } }
@@ -40,6 +41,10 @@ namespace PED {
     inline void VI_SET_PED_VITAL(Ped, float value, int i) { world::vitals.at(i) = value; }
 }
 namespace VEHICLE {
+    inline float GET_VEHICLE_ENGINE_HEALTH(Vehicle) { return world::engine / 1000.f; }
+    inline float GET_VEHICLE_BODY_HEALTH(Vehicle) { return world::body / 1000.f; }
+    inline float GET_VEHICLE_PETROL_TANK_HEALTH(Vehicle) { return world::tank / 1000.f; }
+    inline BOOL IS_VEHICLE_TYRE_BURST(Vehicle, int i, BOOL) { return world::burst == i; }
     inline void SET_VEHICLE_FIXED(Vehicle) { ++world::fixes; }
     inline void SET_VEHICLE_ENGINE_HEALTH(Vehicle, float v) { world::engine = v; }
     inline void SET_VEHICLE_BODY_HEALTH(Vehicle, float v) { world::body = v; }

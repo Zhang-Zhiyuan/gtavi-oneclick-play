@@ -121,6 +121,15 @@ internal static partial class VodkaChecks
         var repeated = File.GetLastWriteTimeUtc(privateProfile);
         Check(VodkaRuntime.PrepareCommunityFrames(Start("community4", Old)) == null &&
             File.GetLastWriteTimeUtc(privateProfile) == repeated, "unchanged MFG profile is reused");
+        Check(VodkaRuntime.PrepareCommunityFrames(first, "Home") == null && Read("ToggleKey") == 145,
+            "community menu avoids ViceHook plugin reload on Insert with an enabled trainer");
+        Check(VodkaRuntime.PrepareCommunityFrames(first, "Scroll Lock") == null && Read("ToggleKey") == 19,
+            "MFG avoids a Scroll Lock trainer shortcut");
+        Check(VodkaRuntime.PrepareCommunityFrames(first, "Pause") == null && Read("ToggleKey") == 145,
+            "MFG moves off Pause when the trainer claims the fallback key");
+        LocalFiles.Text(file, "[Overlay]\r\nToggleKey=119\r\n");
+        Check(VodkaRuntime.PrepareCommunityFrames(first, "Home") == null && Read("ToggleKey") == 119,
+            "trainer migration preserves a custom MFG shortcut");
         const string original = "[Other]\r\nFirstLaunchMenuShown=0\r\n[overlay]\r\nFirstLaunchMenuShown=0\r\nToggleKey=8\r\nLayoutScale=1.333333\r\n[Keybinds]\r\n; keep this\r\n";
         LocalFiles.Text(file, original);
         Check(VodkaRuntime.PrepareCommunityFrames(first) == null && Read("FirstLaunchMenuShown") == 1 && Read("ToggleKey") == 45 &&
@@ -194,7 +203,7 @@ internal static partial class VodkaChecks
         {
             int initialRequests=source.Requests;
             var future=offer with {Tag="v9.0.0"};
-            Check(pin.Tag=="v0.7.3" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
+            Check(pin.Tag=="v0.9.0" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
                 VodkaRuntime.PreferredOffer(null)==pin && VodkaRuntime.PreferredOffer(offer)==pin,
                 "offline and stale feeds prefer the bundled stable VODKA");
             Check(VodkaRuntime.PreferredOffer(future)==future &&
@@ -202,13 +211,14 @@ internal static partial class VodkaChecks
                 "newer online VODKA wins and matching web metadata uses the embedded archive");
             var v072 = new VodkaBuild("v0.7.2", Guid.NewGuid().ToString("N"),
                 "1409b689d96a380bb0b36298226e581eb538212732ccae8a753325f211e23760", true);
-            Check(VodkaRuntime.ReusesShaderCache(v072,pin) &&
-                  !VodkaRuntime.ReusesShaderCache(v072 with {ArchiveHash=source.Digest},pin) &&
-                  !VodkaRuntime.ReusesShaderCache(v072,pin with {Sha256=source.Digest}) &&
-                  !VodkaRuntime.ReusesShaderCache(v072,pin with {Tag="v0.7.4"}) &&
+            var oldPin = pin with { Tag = "v0.7.3", Sha256 = "6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047" };
+            Check(VodkaRuntime.ReusesShaderCache(v072,oldPin) &&
+                  !VodkaRuntime.ReusesShaderCache(v072 with {ArchiveHash=source.Digest},oldPin) &&
+                  !VodkaRuntime.ReusesShaderCache(v072,oldPin with {Sha256=source.Digest}) &&
+                  !VodkaRuntime.ReusesShaderCache(v072,oldPin with {Tag="v0.7.4"}) &&
                   VodkaRuntime.SupportsTrainer(v072 with {Tag=pin.Tag}),
-                  "stable 0.7.3 supports native trainer plugins and reuses only the verified 0.7.2 cache");
-            var v073 = v072 with { Tag = pin.Tag, ArchiveHash = pin.Sha256 };
+                  "bundled VODKA supports native trainer plugins and 0.7.3 reuses only verified 0.7.2 caches");
+            var v073 = v072 with { Tag = oldPin.Tag, ArchiveHash = oldPin.Sha256 };
             var v074 = pin with { Tag = "v0.7.4", Sha256 = "68840b0ab0dfd82e68d96279dc5f6e663bf672932fbd152afbe37ad07d847e4b" };
             var v075 = pin with { Tag = "v0.7.5", Sha256 = "7470b853d01d175240aa90221274b3f174489d6c28a905cfe10da053b3536607" };
             var installed074 = v072 with { Tag = v074.Tag, ArchiveHash = v074.Sha256.ToUpperInvariant() };
@@ -220,12 +230,16 @@ internal static partial class VodkaChecks
                   !VodkaRuntime.ReusesShaderCache(v073, v075 with { Sha256 = v074.Sha256 }) &&
                   !VodkaRuntime.ReusesShaderCache(v073 with { ArchiveHash = v074.Sha256 }, v075) &&
                   !VodkaRuntime.ReusesShaderCache(v073, v075 with { Tag = "v0.7.6" }) &&
-                  !VodkaRuntime.ReusesShaderCache(installed074, pin), "cache sharing rejects mismatches, previews, unknown builds and downgrades");
+                  !VodkaRuntime.ReusesShaderCache(installed074, oldPin), "cache sharing rejects mismatches, previews, unknown builds and downgrades");
             var v076 = pin with { Tag = "v0.7.6", Sha256 = "7424562edf1573cb1d5254295c37c36cba9babbf3b1a753a00c5515a9a706b72" };
             var v077 = pin with { Tag = "v0.7.7", Sha256 = "33adef9bf127396137a40876e6ff0eae59da65ca95745c61224234db10961971" };
             var v080 = pin with { Tag = "v0.8.0", Sha256 = "a5aff08c3e97dff451f5f7031378986ee25431abc7934e6fcfe13f7d9730c907" };
             var v081 = pin with { Tag = "v0.8.1", Sha256 = "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040" };
             VodkaBuild Installed(GitHubAsset a) => v072 with { Tag=a.Tag, ArchiveHash=a.Sha256.ToUpperInvariant() };
+            Check(VodkaRuntime.ReusesShaderCache(Installed(v081),pin) && VodkaRuntime.ReusesShaderCache(Installed(v077),pin)
+                  && !VodkaRuntime.ReusesShaderCache(Installed(v076),pin) && !VodkaRuntime.ReusesShaderCache(Installed(pin),v081)
+                  && !VodkaRuntime.ReusesShaderCache(Installed(v081),pin with {Sha256=source.Digest}),
+                  "verified 0.9.0 upgrade keeps compatible shaders while old formats, repacks and downgrades remain isolated");
             Check(VodkaRuntime.ReusesShaderCache(v072,v076) && VodkaRuntime.ReusesShaderCache(Installed(v075),v076),
                 "0.7.6 retains compatible 0.7.2 through 0.7.5 caches");
             Check(!VodkaRuntime.ReusesShaderCache(Installed(v076),v077) && !VodkaRuntime.ReusesShaderCache(Installed(v076),v081)

@@ -28,7 +28,6 @@ Ped currentPlayer() {
     notice("请先进入故事模式并取得角色控制权。");
     return {};
 }
-#include "quick-request.h"
 #include "quick-weapons.h"
 #include "quick-vehicles.h"
 
@@ -48,23 +47,52 @@ bool restoreVitals(Ped p) {
     }
     return maximum > 0 && ENTITY::GET_ENTITY_HEALTH(p) >= maximum;
 }
-void service(Vehicle v) {
+struct RepairCheck {
+    Ped player{};
+    Vehicle vehicle{};
+    double elapsed = 0;
+};
+RepairCheck repair;
+void service(Ped p, Vehicle v) {
     VEHICLE::SET_VEHICLE_FIXED(v);
     VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 1000.f);
     VEHICLE::SET_VEHICLE_BODY_HEALTH(v, 1000.f);
     VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.f);
     for (int tyre = 0; tyre < 8; ++tyre) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, tyre);
     VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
+    repair = {p, v, 0};
+}
+void checkRepair(double dt) {
+    if (!repair.vehicle.valid()) return;
+    if (CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
+        !(PLAYER::PLAYER_PED_ID() == repair.player) || !ENTITY::DOES_ENTITY_EXIST(repair.player) ||
+        ENTITY::IS_ENTITY_DEAD(repair.player) || !(currentVehicle(repair.player) == repair.vehicle)) {
+        repair = {};
+        return;
+    }
+    // On 1.0.2.1 the setters take 1000 but the getters return 1.0 at full
+    // health. They can still report the old damage on the frame of the repair.
+    repair.elapsed += dt;
+    if (repair.elapsed < .25) return;
+    const Vehicle v = repair.vehicle;
+    auto full = [](float value) { return std::isfinite(value) && value >= .999f; };
+    bool ok = full(VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v)) && full(VEHICLE::GET_VEHICLE_BODY_HEALTH(v)) &&
+        full(VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v));
+    for (int i = 0; ok && i < 8; ++i) ok = !VEHICLE::IS_VEHICLE_TYRE_BURST(v, i, FALSE);
+    if (!ok && repair.elapsed < 1.25) return;
+    repair = {};
+    notice(ok ? "座驾检修完成，引擎、车身、油箱和轮胎状态正常。" :
+        "已执行检修，暂未确认座驾完全修复。请停车后检查。");
 }
 void tripPrep(void*) {
     Ped p = currentPlayer();
     if (!p.valid()) return;
     bool healthRestored = restoreVitals(p);
     Vehicle v = currentVehicle(p);
-    if (v.valid()) service(v);
+    if (v.valid()) service(p, v);
     if (!healthRestored)
-        return notice(v.valid() ? "已补充耐力并检修座驾，生命值暂未恢复到上限。" : "已补充耐力，生命值暂未恢复到上限。");
-    notice(v.valid() ? "角色生命和耐力已恢复，座驾已完成检修。" : "角色生命和耐力已恢复。");
+        return notice(v.valid() ? "已补充耐力，正在检修座驾。生命值暂未恢复到上限。" : "已补充耐力，生命值暂未恢复到上限。");
+    notice(v.valid() ? "角色生命和耐力已恢复，正在检修座驾。" : "角色生命和耐力已恢复。");
 }
 void clearWanted(void*) {
     Ped p = currentPlayer();
@@ -78,8 +106,8 @@ void serviceCar(void*) {
     if (!p.valid()) return;
     Vehicle v = currentVehicle(p);
     if (!v.valid()) return notice("请先坐进需要检修的载具。");
-    service(v);
-    notice("已检修引擎、车身、油箱和轮胎，并清洗车身。");
+    service(p, v);
+    notice("正在检修座驾并清洗车身。");
 }
 void rightCar(void*) {
     Ped p = currentPlayer();
@@ -164,8 +192,7 @@ bool addExistingTools(const KeroseneApiV1* api, KeroMenu page) {
 }
 void tick(void*, double dt) {
     if (!host) return;
-    if (quickRequest::reportError()) quickWeapons::shutdown();
-    else quickWeapons::tick(dt);
+    checkRepair(dt);
     quickVehicles::tick(dt);
 }
 void menuEvent(void*, const KeroEventV1* event) {
@@ -182,7 +209,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.4.1");
+    std::snprintf(info->version, sizeof(info->version), "1.4.4");
     return KEROSENE_OK;
 }
 
@@ -195,6 +222,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
     }
     host = api;
     canRestoreTime = false;
+    repair = {};
     void* c = api->context;
     KeroMenu page = api->menu_create(c, "一键玩快捷工具");
     if (!page) return KEROSENE_ERROR;
@@ -206,8 +234,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
 }
 
 extern "C" KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown() {
-    quickWeapons::shutdown();
+    repair = {};
     quickVehicles::shutdown();
-    quickRequest::disconnect();
     host = nullptr;
 }

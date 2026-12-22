@@ -94,6 +94,7 @@ internal sealed partial class VodkaRuntime
             "v0.7.7" => "33adef9bf127396137a40876e6ff0eae59da65ca95745c61224234db10961971",
             "v0.8.0" => "a5aff08c3e97dff451f5f7031378986ee25431abc7934e6fcfe13f7d9730c907",
             "v0.8.1" => "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040",
+            "v0.9.0" => "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e",
             _ => null
         };
         if (expected == null || !expected.Equals(sha256, StringComparison.OrdinalIgnoreCase)) return null;
@@ -438,7 +439,7 @@ internal sealed partial class VodkaRuntime
     // Run under the installation lock. A saved fixed/dynamic plug-in preset
     // wins even over its environment multiplier. Route this child to a private
     // follow-game profile so VODKA can still step down on unsupported hardware.
-    internal static string? PrepareCommunityFrames(ProcessStartInfo start)
+    internal static string? PrepareCommunityFrames(ProcessStartInfo start, string? trainerKey = null)
     {
         var env = start.Environment;
         if (!env.ContainsKey("LARP_MFG_UNLOCKER")) return null;
@@ -474,14 +475,18 @@ internal sealed partial class VodkaRuntime
             // heading. Transcode marked Unicode files to its UTF-16LE format.
             bool transcode = encoding.GetPreamble().Length != 0 && encoding.CodePage != Encoding.Unicode.CodePage;
             if (transcode) encoding = Encoding.Unicode;
-            // VK_BACK also means Back in both the game and Kerosene.
-            // Use VK_INSERT only for the default or an unset binding.
+            // ViceHook reloads plugins on Insert. Avoid that key when the
+            // story trainer is active, including profiles created by older launchers.
+            string toggle = trainerKey switch { null => "45", "Scroll Lock" => "19", _ => "145" };
             string updated = IniFile.UpdateWindowsProfile(prior, "Overlay", new(StringComparer.OrdinalIgnoreCase)
             {
-                ["FirstLaunchMenuShown"] = "1", ["ToggleKey"] = "45"
+                ["FirstLaunchMenuShown"] = "1", ["ToggleKey"] = toggle
             }, (key, value) => key.Equals("FirstLaunchMenuShown", StringComparison.OrdinalIgnoreCase)
                 ? value == "1"
-                : value.Length != 0 && !Regex.IsMatch(value, @"^(?:0[xX])?0*[08]$"));
+                : value.Length != 0 && !Regex.IsMatch(value, @"^(?:0[xX])?0*[08]$") &&
+                  !(trainerKey != null && Regex.IsMatch(value, @"^(?:0*45|0[xX]0*2[dD])$")) &&
+                  !(trainerKey == "Scroll Lock" && Regex.IsMatch(value, @"^(?:0*145|0[xX]0*91)$")) &&
+                  !(trainerKey == "Pause" && Regex.IsMatch(value, @"^(?:0*19|0[xX]0*13)$")));
             if (updated == prior && !transcode) return null;
             LocalFiles.AtomicWrite(file, output =>
             {

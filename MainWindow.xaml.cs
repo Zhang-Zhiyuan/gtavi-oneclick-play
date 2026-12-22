@@ -38,8 +38,7 @@ public partial class MainWindow : Window
     string loadedTextLanguage = "keep";
     string? currentVersion, previousVersion;
     StoryTrainer.State trainer;
-    string trainerMenuKey = TrainerMenuKey.Default;
-    bool trainerPageEnabled = true;
+    TrainerMenuKey.Menu trainerMenu = new(TrainerMenuKey.Default, true);
     string? trainerError;
     bool recovery, needsRepair, closing, initialized, cachedOnly, busy, quitAfterWork;
     CancellationTokenSource? activeWork, checking;
@@ -82,9 +81,11 @@ public partial class MainWindow : Window
         UpdateConsoleNote();
         FollowLarpKeys.IsChecked = prefs.VodkaFollowLarpKeys;
         VodkaGuide.IsChecked = prefs.VodkaKeyGuideEnabled;
+        VodkaGuide.Checked += (_, _) => RefreshTrainer();
+        VodkaGuide.Unchecked += (_, _) => RefreshTrainer();
         FollowLarpKeys.Checked += (_,_) => ShowKeyboardNote();
         FollowLarpKeys.Unchecked += (_,_) => ShowKeyboardNote();
-        Input.SelectionChanged += (_, _) => ShowKeyboardNote();
+        Input.SelectionChanged += (_, _) => { ShowKeyboardNote(); RefreshTrainer(); };
         ButtonPrompts.SelectionChanged += (_, _) => ShowKeyboardNote();
         Choose(ButtonPrompts, Game.PromptChoice(prefs.ButtonPrompts));
         SetupGameplay();
@@ -424,7 +425,7 @@ public partial class MainWindow : Window
         bool community = generation.EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal);
         if (community && VodkaSelected)
         {
-            message += $" 社区 DLSS-G {generation[0]}× 会自动配置超分和 Reflex。加载时插帧可能暂停，进入剧情后按 F9 查看。插件菜单默认用 Insert 打开，无需手动设置。";
+            message += $" 社区 DLSS-G {generation[0]}× 会自动配置超分和 Reflex。加载时插帧可能暂停，进入剧情后按 F9 查看。启用修改器时，插帧菜单默认用 Scroll Lock。";
         }
         else if (community)
         {
@@ -539,19 +540,18 @@ public partial class MainWindow : Window
     }
     void LoadTrainerState(bool keepChoice = false)
     {
-        string? pending = keepChoice && TrainerKeyBox.SelectedItem is string choice && choice != trainerMenuKey ? choice : null;
+        string? pending = keepChoice && TrainerKeyBox.SelectedItem is string choice && choice != trainerMenu.Key ? choice : null;
         trainer = default;
         trainerError = null;
-        trainerMenuKey = TrainerMenuKey.Default;
-        trainerPageEnabled = true;
+        trainerMenu = new(TrainerMenuKey.Default, true);
         if (currentVersion != null || VodkaSelected || SharedSaves.HasStore(RootBox.Text))
             try
             {
                 trainer = StoryTrainer.Read(RootBox.Text);
-                if (trainer.Installed) (trainerMenuKey, trainerPageEnabled) = TrainerMenuKey.Read(RootBox.Text);
+                if (trainer.Installed) trainerMenu = TrainerMenuKey.Read(RootBox.Text, VodkaSelected);
             }
             catch (Exception ex) { trainerError = ex.Message; }
-        TrainerKeyBox.SelectedItem = pending ?? (trainerError == null && !TrainerMenuKey.ConflictsWithGame(trainerMenuKey) ? trainerMenuKey : null);
+        TrainerKeyBox.SelectedItem = pending ?? (trainerError == null && TrainerMenuKey.Choices.Contains(trainerMenu.Key) ? trainerMenu.Key : null);
     }
     void Refresh()
     {
@@ -630,25 +630,40 @@ public partial class MainWindow : Window
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? "请先部署支持原生插件的 VODKA v0.7.1 或更新版本。" :
             "请在「安装与恢复」部署 LARP 正式版 v1.3.1，支持 NVIDIA 和 AMD。") :
-            !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · 首次安装需从作者发布页下载 2.6 MiB。" :
-            !trainer.HostHealthy ? "修改器主文件待修复。" :
+            !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · " + (Releases.Packaged ? "内置，可离线安装。" : "首次安装需从作者发布页下载。") :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
+            trainer.UpdateAvailable ? $"可更新至 Kerosene {StoryTrainer.Version}。" +
+                (trainer.Enabled && Releases.Packaged && trainer.QuickTools != TrainerQuickTools.Status.Damaged ? "下次启动游戏时自动升级。" : "保留设置和启用状态。") :
+            !trainer.HostHealthy ? "修改器主文件待修复。" :
             trainer.QuickTools == TrainerQuickTools.Status.Damaged ? "快捷工具已损坏，可离线修复。修复前会备份现有文件。" :
             !trainer.Enabled ? "已停用，保留修改器设置。" :
-            !trainerPageEnabled ? "游戏菜单中已停用快捷工具，可在「扩展 → 扩展设置」重新启用。" :
-            toolsOnly ? "已启用，下次启动游戏时会离线补齐快捷工具。" : "已启用，下次启动游戏时加载。");
-        TrainerInstall.Content = !trainer.Installed ? "安装并启用" : toolsOnly ? "修复快捷工具" : "修复文件";
+            !trainerMenu.QuickToolsEnabled ? "游戏菜单中已停用快捷工具，可在「扩展 → 扩展设置」重新启用。" :
+            toolsOnly ? $"Kerosene {StoryTrainer.Version} · 已启用，下次启动游戏时会离线更新快捷工具。" : $"Kerosene {StoryTrainer.Version} · 已启用，下次启动游戏时加载。");
+        TrainerInstall.Content = !trainer.Installed ? "安装并启用" : trainer.UpdateAvailable ? "更新修改器" :
+            toolsOnly && trainer.QuickTools == TrainerQuickTools.Status.Outdated ? "更新快捷工具" : toolsOnly ? "修复快捷工具" : "修复文件";
         TrainerInstall.IsEnabled = !busy && trainerSupported && available && trainerError == null &&
             trainer.QuickTools != TrainerQuickTools.Status.Conflict;
         TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
             !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
             !trainerSupported ? (VodkaSelected ? "修改器设置已保留，更新 VODKA 后生效。" :
                 $"当前 LARP {currentVersion} 暂不支持修改器，设置已保留。") :
-            TrainerMenuKey.ConflictsWithGame(trainerMenuKey) ?
-                $"当前呼出键 {trainerMenuKey} 还可能{(trainerMenuKey == "F5" ? "切换强制步行模式" : "切换载具镜头回正模式")}，建议改用 Home 或其他空闲键。" :
-            !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenuKey} 呼出菜单。" :
-            !trainer.Healthy ? $"修复后，进游戏按 {trainerMenuKey} 呼出菜单。" :
-            $"进入故事模式，按 {trainerMenuKey} 打开或关闭菜单。";
+            trainer.UpdateAvailable ? "升级后会重新核对修改器的呼出键。" :
+            !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenu.Key} 呼出菜单。" :
+            !trainer.Healthy ? $"修复后，进游戏按 {trainerMenu.Key} 呼出菜单。" :
+            $"按 {trainerMenu.Key} 打开或收起菜单。";
+        if (trainer.Enabled && trainer.Healthy && VodkaSelected && VodkaGuide.IsChecked == true && Value(Input) != "pad" && trainerMenu.ExplicitF2)
+            TrainerMenuHint.Text += trainerMenu.Key == "F2" ? "呼出键与 F2 对照冲突，建议改用 Home。"
+                : "修改器内有手动绑定的 F2，可在修改器里改键或关闭 F2 对照。";
+        bool configured = trainer.HostHealthy && trainerError == null;
+        TrainerPadHint.Text = !trainerSupported ? "当前引擎暂不可加载修改器。" : trainerError != null ? "无法确认当前手柄组合键。" :
+            trainer.UpdateAvailable ? "更新后可查看手柄组合键。" : trainerMenu.PadHint;
+        TrainerPadEnable.Visibility = configured && trainerMenu.PadCombo == null ? Visibility.Visible : Visibility.Collapsed;
+        TrainerPadEnable.IsEnabled = TrainerInstall.IsEnabled;
+        string favoritePath = configured && trainerMenu.WeaponCount > 0 ? "「收藏夹 → 武器」可领取已收藏的枪。" : "";
+        TrainerWeaponHint.Text = (configured ? $"常用武器已收藏 {trainerMenu.WeaponCount}/{TrainerFavorites.Total}。{favoritePath}" : "") +
+            "完整列表在「武器 → 发放武器」。枪位满时可能替换原枪。";
+        TrainerFillFavorites.Visibility = configured && trainerMenu.WeaponCount < TrainerFavorites.Total ? Visibility.Visible : Visibility.Collapsed;
+        TrainerFillFavorites.IsEnabled = TrainerInstall.IsEnabled;
         TrainerKeyControls.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
         TrainerKeyControls.IsEnabled = TrainerInstall.IsEnabled;
         TrainerToggle.Visibility = trainer.Installed ? Visibility.Visible : Visibility.Collapsed;
@@ -664,7 +679,9 @@ public partial class MainWindow : Window
         var runtime = VodkaSelected ? Vodka : null;
         await Work((progress, token) => Task.Run(() => StoryTrainer.Install(root, progress, token, vodka: runtime), token),
             !trainer.Installed ? "修改器已安装并启用。下次进入游戏按 Home 打开菜单。" :
-            trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current ? "快捷工具已修复。" : "修改器文件已修复。", true);
+            trainer.UpdateAvailable ? $"修改器已更新至 Kerosene {StoryTrainer.Version}，已保留启用状态和个人设置。" :
+            trainer.HostHealthy && trainer.QuickTools == TrainerQuickTools.Status.Outdated ? "快捷工具已更新，下次启动游戏时生效。" :
+            trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current ? "快捷工具已修复。" : "修改器文件已修复。", true, trainerOnly: true);
     }
 
     async void TrainerToggle_Click(object sender, RoutedEventArgs e)
@@ -673,14 +690,27 @@ public partial class MainWindow : Window
         bool enable = !trainer.Enabled;
         var runtime = VodkaSelected ? Vodka : null;
         await Work((_, _) => Task.Run(() => StoryTrainer.SetEnabled(root, enable, runtime)),
-            enable ? "修改器已启用，下次启动游戏时加载。" : "修改器已停用，下次启动游戏时生效。", false);
+            enable ? "修改器已启用，下次启动游戏时加载。" : "修改器已停用，下次启动游戏时生效。", false, trainerOnly: true);
     }
     async void TrainerKeyApply_Click(object sender, RoutedEventArgs e)
     {
         if (TrainerKeyBox.SelectedItem is not string key) return;
         string root = RootBox.Text;
         await Work((_, _) => Task.Run(() => TrainerMenuKey.Set(root, key)),
-            $"游戏菜单呼出键已设为 {key}，下次进入故事模式时生效。", false);
+            $"游戏菜单呼出键已设为 {key}，下次进入故事模式时生效。", false, trainerOnly: true);
+    }
+    async void TrainerPadEnable_Click(object sender, RoutedEventArgs e)
+    {
+        string root = RootBox.Text;
+        await Work((_, _) => Task.Run(() => TrainerMenuKey.EnablePad(root)),
+            "已恢复修改器的手柄输入，原组合键保留，下次启动生效。", false, trainerOnly: true);
+    }
+    async void TrainerFillFavorites_Click(object sender, RoutedEventArgs e)
+    {
+        string root = RootBox.Text;
+        int count = 0;
+        await Work((_, _) => Task.Run(() => count = TrainerMenuKey.AddWeaponFavorites(root)),
+            "", false, () => count == 0 ? "常用武器已全部收藏。" : $"已添加 {count} 项收藏。下次启动后在「收藏夹 → 武器」领取。", trainerOnly: true);
     }
     void Status(string text,bool error=false)
     {
@@ -957,7 +987,8 @@ public partial class MainWindow : Window
             InvalidOperationException or Win32Exception) { /* Log telemetry is optional. */ }
         finally { if (session == pipelineSession) PipelineNote.Visibility = Visibility.Collapsed; }
     }
-    async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel,Func<string>? completed=null)
+    async Task Work(Func<IProgress<WorkProgress>,CancellationToken,Task> perform,string success,bool allowCancel,Func<string>? completed=null,
+        bool trainerOnly = false)
     {
         if(busy)return;
         busy=true;
@@ -982,7 +1013,7 @@ public partial class MainWindow : Window
         {
             activeWork=null;busy=false;
             CancelButton.Visibility=Visibility.Collapsed;ProgressBar.Visibility=Visibility.Collapsed;
-            if (VodkaSelected) { LoadTrainerState(); Refresh(); } else LoadInstallation(false);
+            if (trainerOnly || VodkaSelected) { LoadTrainerState(keepChoice: trainerOnly); Refresh(); } else LoadInstallation(false);
             Status(result,error);
             if(quitAfterWork)Close();
         }

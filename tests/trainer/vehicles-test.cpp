@@ -40,6 +40,18 @@ int main() {
         queued = fn; queuedArg = arg; return KEROSENE_OK;
     };
     api = &mock;
+    Vector3 spot{};
+    blockedPositions = 4;
+    assert(findSpace(PLAYER::PLAYER_PED_ID(), spot) && spot.x == 17 && spot.y == 16);
+    waterKnown = true; waterHeight = 1.5f;
+    assert(!findSpace(PLAYER::PLAYER_PED_ID(), spot));
+    highWaterOnly = true;
+    assert(!findSpace(PLAYER::PLAYER_PED_ID(), spot));
+    waterHeight = .5f; // A bridge over water remains a valid surface.
+    assert(findSpace(PLAYER::PLAYER_PED_ID(), spot));
+    waterHeight = std::numeric_limits<float>::quiet_NaN();
+    assert(!findSpace(PLAYER::PLAYER_PED_ID(), spot));
+    waterKnown = highWaterOnly = false;
     world::lastVehicleStillExists = true;
     world::switchingCharacter = true;
     spawn(nullptr);
@@ -63,6 +75,12 @@ int main() {
     assert(creates == 2 && lastNotice.find("空间不足") != std::string::npos);
     ground = 1000; spawn(nullptr); run(); ground = 1.f;
     assert(creates == 2);
+    groundKnown = false; spawn(nullptr); run(); groundKnown = true;
+    assert(!pending && creates == 2 && loads == releases && lastNotice.find("平地") != std::string::npos);
+    ground = std::numeric_limits<float>::quiet_NaN(); spawn(nullptr); run(); ground = 1.f;
+    assert(!pending && creates == 2);
+    heading = std::numeric_limits<float>::quiet_NaN(); spawn(nullptr); run(); heading = 1.25f;
+    assert(!pending && creates == 2 && lastNotice.find("朝向") != std::string::npos);
     playerPosition.x = std::numeric_limits<float>::infinity(); spawn(nullptr); run(); playerPosition.x = 10;
     assert(creates == 2);
     spawn(nullptr); tick(16);
@@ -78,7 +96,12 @@ int main() {
     assert(!pending && visible == 2 && lastNotice.find("未确认") != std::string::npos);
     sdkAccepts = false; spawn(nullptr); run(); sdkAccepts = true;
     assert(!pending && visible == 2 && lastNotice.find("未确认") != std::string::npos);
+    highProbeOnly = true; spawn(nullptr); run(); highProbeOnly = false;
+    assert(!pending && visible == 3 && creates == 5 && std::fabs(vehiclePosition.z - 1.8f) < .001f);
+    duringCreate = []{ world::switchingCharacter = true; };
+    spawn(nullptr); run(); duringCreate = nullptr; world::switchingCharacter = false;
+    assert(!pending && visible == 3 && lastNotice.find("角色已切换") != std::string::npos);
     spawn(nullptr); shutdown(); run();
-    assert(!pending && !lastSpawn.valid() && loads == releases && creates == 4);
+    assert(!pending && !lastSpawn.valid() && loads == releases && creates == 6);
     std::puts("Vehicle selection, async SDK spawning, model identity/release, placement, duplicate requests, transition and timeout passed.");
 }

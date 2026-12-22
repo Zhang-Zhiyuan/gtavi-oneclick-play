@@ -7,21 +7,70 @@ namespace LarpManager;
 internal static class TrainerMenuKey
 {
     internal const string Default = "Home";
-    // Kerosene v0.10.1's LARP parser recognizes F5/F8, including for automatic
-    // assignments. The engine also handles both in WM_KEYDOWN.
+    // Menu choices common to LarpCity and VODKA. The launcher uses F2 for the guide.
     static readonly Dictionary<int, string> Keys = new()
     {
         [0x24] = Default, [0x23] = "End", [0x21] = "Page Up", [0x22] = "Page Down",
         [0x2e] = "Delete", [0x91] = "Scroll Lock", [0x13] = "Pause", [0x6a] = "Num *",
         [0x6f] = "Num /", [0x6d] = "Num -", [0x6b] = "Num +",
-        [0x70] = "F1", [0x72] = "F3", [0x73] = "F4", [0x74] = "F5", [0x77] = "F8", [0x7a] = "F11", [0x7b] = "F12"
+        [0x70] = "F1", [0x72] = "F3", [0x73] = "F4", [0x7a] = "F11", [0x7b] = "F12"
     };
-    internal static bool ConflictsWithGame(string key) => key is "F5" or "F8";
-    internal static IEnumerable<string> Choices => Keys.Values.Where(key => !ConflictsWithGame(key));
-    internal readonly record struct Menu(string Key, bool QuickToolsEnabled);
-    static readonly string[] Other = ["clean_key", "ghost_key", "noclip_key", "first_person_key"];
-    // At most four explicit actions can occupy the first five automatic choices.
-    static readonly string[] Automatic = ["F5", "F4", "F12", "F11", "F8"];
+    internal static IEnumerable<string> Choices => Keys.Values;
+    internal const string DefaultPad = "RB + 十字键左";
+    internal readonly record struct Menu(string Key, bool QuickToolsEnabled, string? PadCombo = DefaultPad,
+        int PadWindow = 150, int WeaponCount = 0, bool ExplicitF2 = false)
+    {
+        internal string PadHint => PadCombo == null ? "修改器已关闭手柄输入，仍可用键盘操作。"
+            : $"Xbox 手柄同时按 {PadCombo} 打开或收起菜单" +
+              (PadWindow > 0 ? $"，两键间隔不超过 {PadWindow} 毫秒。" : "。") + "A 确认，B 返回。";
+    }
+    // Order and names match Kerosene's padComboName/FromName. RB+Right belongs to ViceMenu.
+    static readonly string[] PadButtons = ["LB","RB","LT","RT","LS","RS","View","Menu","A","B","X","Y","Up","Down","Left","Right"];
+    static string PadCombo(string raw)
+    {
+        var parts = raw.Split('+', StringSplitOptions.TrimEntries);
+        if (parts.Length != 2) return DefaultPad;
+        var names = PadButtons.Where(b => parts.Contains(b, StringComparer.OrdinalIgnoreCase)).ToArray();
+        if (names.Length != 2 || names is ["RB","Right"]) return DefaultPad;
+        return string.Join(" + ", names.Select(b => b switch
+        {
+            "Up" => "十字键上", "Down" => "十字键下", "Left" => "十字键左", "Right" => "十字键右", _ => b
+        }));
+    }
+
+    // Ini::geti uses strtol(base 0), so a numeric prefix also counts. These
+    // settings need only the sign, zero and a window clamped to 400 ms.
+    static int Number(string raw, int fallback)
+    {
+        var match = Regex.Match(raw, @"^([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)");
+        if (!match.Success) return fallback;
+        string digits = match.Groups[2].Value;
+        int radix = digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 16 : digits[0] == '0' ? 8 : 10;
+        int value = 0;
+        foreach (char c in digits.AsSpan(radix == 16 ? 2 : 0))
+            value = Math.Min(400, value * radix + Uri.FromHex(c));
+        return match.Groups[1].Value == "-" ? -value : value;
+    }
+    static readonly string[] Other = ["clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
+        "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key", "spooner_key",
+        "search_key", "favorites_key", "favorite_row_key"];
+    // Kerosene 0.14.5's kSpare after filtering engine-reserved keys F5–F10.
+    static readonly string[] Automatic = ["F4", "F12", "F11", "F3", "F1", "F2", "Home", "End", "Page Up", "Page Down", "Delete", "Pause", "Scroll Lock"];
+    // Hotkeys with a nonzero VODKA default, in Kerosene's allocation order.
+    static readonly (string Name, string DefaultKey)[] VodkaDefaults =
+    [
+        ("menu_key", "F4"), ("clean_key", "F3"), ("ghost_key", "F2"), ("noclip_key", "F11"),
+        ("first_person_key", "F12"), ("spooner_key", "F1"), ("favorite_row_key", "=")
+    ];
+    static readonly Dictionary<int,string> CustomKeys = new(Keys)
+    {
+        [0x71] = "F2", [0x69] = "Num 9", [0x6e] = "Num .", [0xba] = ";", [0xde] = "'", [0xbc] = ",",
+        [0xbe] = ".", [0xbf] = "/", [0xdb] = "[", [0xdd] = "]", [0xbb] = "="
+    };
+    static TrainerMenuKey()
+    {
+        foreach (char c in "BCEFGHIJKLMNOPQRTUVXYZ0123456789") CustomKeys[c] = c.ToString();
+    }
     static string? Normalize(string? raw)
     {
         if (raw == null) return null;
@@ -30,9 +79,9 @@ internal static class TrainerMenuKey
             int end = 2;
             while (end < raw.Length && Uri.IsHexDigit(raw[end])) ++end;
             return int.TryParse(raw.AsSpan(2, end - 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int vk)
-                ? Keys.GetValueOrDefault(vk) : null;
+                ? CustomKeys.GetValueOrDefault(vk) : null;
         }
-        return Keys.Values.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
+        return CustomKeys.Values.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
     }
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
     // Kerosene 0.10.1's visual settings writer prepends this header directly to
@@ -79,12 +128,86 @@ internal static class TrainerMenuKey
         if (bom) file.Write(Encoding.UTF8.Preamble);
         file.Write(Encoding.Latin1.GetBytes(text));
     });
-    internal static void PrepareForLaunch(string root)
+    static string AppendLines(string text, string lines)
+    {
+        string eol = text.Contains("\r\n") ? "\r\n" : "\n";
+        return text + (text.Length > 0 && !text.EndsWith('\n') ? eol : "") + lines.Replace("\n", eol) + eol;
+    }
+
+    static string FreshSettings => AppendLines(Defaults, TrainerFavorites.Defaults);
+
+    internal static void EnsureSettings(string folder)
+    {
+        string path = Path.Combine(folder, "mods", "Kerosene", "settings.ini");
+        LocalFiles.NoLinks(path);
+        if (File.Exists(path)) return;
+        LocalFiles.Text(path, FreshSettings);
+    }
+
+    // During a migration an existing collection is never changed. Adding the
+    // missing entries to such a collection requires an explicit button click.
+    internal static void SeedWeaponFavorites(string path)
+    {
+        string text = Contents(path, out bool bom, requireReadable: false);
+        if (UnsupportedEncoding(text)) return;
+        // Inspect the same keys the launch-time repair will expose. Otherwise
+        // the legacy visual header can hide an existing slot until after seeding.
+        var cfg = Values(RecoverVisualHeader(text, protect: false));
+        if (cfg.Keys.Any(k => k.StartsWith("favthing.", StringComparison.Ordinal))) return;
+        Write(path, AppendLines(text, TrainerFavorites.Defaults), bom);
+    }
+
+    internal static int AddWeaponFavorites(string root)
+    {
+        using var guard = LocalFiles.Lock(root);
+        LocalFiles.RequireStopped(root);
+        if (!StoryTrainer.Read(root).HostHealthy) throw new IOException("请先安装、更新或修复修改器。");
+        string path = Settings(root);
+        var text = Contents(path, out bool bom);
+        if (!File.Exists(path)) text = Defaults;
+        text = RecoverVisualHeader(text, protect: false);
+        var missing = TrainerFavorites.Missing(Values(text));
+        if (missing.Count != 0) Write(path, AppendLines(text, missing.Lines()), bom);
+        return missing.Count;
+    }
+
+    internal static void PrepareForLaunch(string root, bool reserveGuide = false)
     {
         string path = Settings(root);
         var original = Contents(path, out bool bom, requireReadable: false);
         var repaired = RecoverVisualHeader(original, protect: true);
+        if (reserveGuide && !UnsupportedEncoding(repaired)) repaired = ReserveGuideKey(repaired);
         if (original != repaired) Write(path, repaired, bom);
+    }
+
+    static string ReserveGuideKey(string text)
+    {
+        var cfg = Values(text);
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string name in Other.Prepend("menu_key"))
+            if (Normalize(cfg.GetValueOrDefault(name)) is string key && key is not ("[" or "]")) taken.Add(key);
+        if (taken.Contains("F2")) return text; // A manual choice takes precedence. The UI explains the conflict.
+
+        // Moving Ghost off F2 alone is insufficient. When the menu uses F4,
+        // Spooner can inherit F2 as its first spare. Follow the host's order
+        // and only adjust automatic bindings that would claim the guide key.
+        foreach (var (name, defaultKey) in VodkaDefaults)
+        {
+            string raw = cfg.GetValueOrDefault(name, "");
+            if (Normalize(raw) is string key && key is not ("[" or "]")) continue;
+            if (name != "menu_key" && raw.Equals("none", StringComparison.OrdinalIgnoreCase)) continue;
+            string candidate = taken.Contains(defaultKey) ? Automatic.FirstOrDefault(k => !taken.Contains(k)) ?? defaultKey : defaultKey;
+            if (candidate == "F2")
+            {
+                if (raw != "" && !raw.Equals("auto", StringComparison.OrdinalIgnoreCase)) continue;
+                candidate = name == "ghost_key" ? (taken.Contains("F1") ? "none" : "F1")
+                    : Automatic.FirstOrDefault(k => k != "F2" && (name == "menu_key" || k != Default) && !taken.Contains(k)) ?? "none";
+                if (name == "menu_key" && candidate == "none") continue;
+                text = WithSetting(text, name, candidate);
+            }
+            taken.Add(candidate);
+        }
+        return text;
     }
     // Keys are flat and case-sensitive. Only whole lines are comments.
     static Dictionary<string, string> Values(string text)
@@ -99,25 +222,31 @@ internal static class TrainerMenuKey
         }
         return values;
     }
-    internal static Menu Read(string root)
+    internal static Menu Read(string root, bool vodka = false)
     {
-        var cfg = Values(RecoverVisualHeader(Contents(Settings(root), out _), protect: false));
+        string path = Settings(root);
+        var cfg = Values(RecoverVisualHeader(Contents(path, out _), protect: false));
+        if (!File.Exists(path)) return new(Default, true, WeaponCount: TrainerFavorites.Total);
         var key = Normalize(cfg.GetValueOrDefault("menu_key"));
-        key ??= Automatic.First(candidate => !Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == candidate));
-        // The host parses this switch with strtol(base 0), including a numeric prefix before trailing text.
-        var number = Regex.Match(cfg.GetValueOrDefault("addons_enabled", ""), @"^[+-]?(?:0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)");
-        bool enabled = !number.Success || number.Value.Any(c => Uri.IsHexDigit(c) && c != '0');
+        if ((!vodka && key == "F2") || (vodka && key is "[" or "]")) key = null;
+        key ??= Automatic.FirstOrDefault(candidate => (vodka || candidate != "F2") &&
+            !Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == candidate)) ?? "F4";
+        bool enabled = Number(cfg.GetValueOrDefault("addons_enabled", ""), 1) != 0;
         var disabled = cfg.GetValueOrDefault("addon_disabled", "").Split(',');
-        return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"));
+        string? pad = Number(cfg.GetValueOrDefault("pad_input", ""), 1) == 0 ? null : PadCombo(cfg.GetValueOrDefault("menu_pad", ""));
+        return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"),
+            pad, Math.Max(0, Number(cfg.GetValueOrDefault("pad_combo_window", ""), 150)),
+            TrainerFavorites.Total - TrainerFavorites.Missing(cfg).Count,
+            vodka && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"));
     }
     internal static string Effective(string root) => Read(root).Key;
 
-    static readonly Regex Assignment = new(@"^(?<indent>[ \t]*)(?<name>menu_key[ \t]*=[ \t]*)(?<value>[^\r\n]*)(?=\r?$)", RegexOptions.Multiline);
-    static string WithKey(string text, string key)
+    static string WithSetting(string text, string name, string key)
     {
         var eol = text.Contains("\r\n") ? "\r\n" : "\n";
-        var matches = Assignment.Matches(text);
-        if (matches.Count == 0) return text + (text.Length > 0 && !text.EndsWith('\n') ? eol : "") + "menu_key=" + key + eol;
+        var matches = Regex.Matches(text, @"^(?<indent>[ \t]*)(?<name>" + Regex.Escape(name) +
+            @"[ \t]*=[ \t]*)(?<value>[^\r\n]*)(?=\r?$)", RegexOptions.Multiline);
+        if (matches.Count == 0) return AppendLines(text, name + "=" + key);
         var last = matches[^1];
         var value = last.Groups["value"].Value;
         int comment = value.IndexOfAny(['#',';']);
@@ -126,6 +255,16 @@ internal static class TrainerMenuKey
         string replacement = (comment >= 0 ? indent + value[comment..] + eol : "") + indent + last.Groups["name"].Value + key;
         return text[..last.Index] + replacement + text[(last.Index + last.Length)..];
     }
+    internal static void EnablePad(string root)
+    {
+        using var guard = LocalFiles.Lock(root);
+        LocalFiles.RequireStopped(root);
+        if (!StoryTrainer.Read(root).HostHealthy) throw new IOException("请先安装、更新或修复修改器。");
+        string path = Settings(root), original = Contents(path, out bool bom);
+        var text = RecoverVisualHeader(original, protect: false);
+        if (Number(Values(text).GetValueOrDefault("pad_input", ""), 1) == 0)
+            Write(path, WithSetting(text, "pad_input", "1"), bom);
+    }
     internal static void Set(string root, string key)
     {
         using var guard = LocalFiles.Lock(root);
@@ -133,11 +272,13 @@ internal static class TrainerMenuKey
         if (!StoryTrainer.Read(root).Installed) throw new IOException("请先安装故事模式修改器。");
         if (!Choices.Contains(key)) throw new InvalidDataException("请选择可用的游戏菜单呼出键。");
         string path = Settings(root), original = Contents(path, out bool bom);
-        string repaired = RecoverVisualHeader(original, protect: false);
+        // A shortcut can be changed before the first launch recreates a lost
+        // settings file. An existing empty collection, however, is intentional.
+        string repaired = File.Exists(path) ? RecoverVisualHeader(original, protect: false) : FreshSettings;
         var cfg = Values(repaired);
         if (Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == key))
             throw new IOException(key + " 已被修改器中的其他操作使用，请另选呼出键。");
-        if (cfg.GetValueOrDefault("menu_key") != key) repaired = WithKey(repaired, key);
+        if (cfg.GetValueOrDefault("menu_key") != key) repaired = WithSetting(repaired, "menu_key", key);
         if (original != repaired) Write(path, repaired, bom);
     }
 }

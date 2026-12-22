@@ -235,15 +235,37 @@ internal static partial class VodkaChecks
         }
         finally { win.Close(); SynchronizationContext.SetSynchronizationContext(context); }
 
-        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string pinned)
+        if (Releases.Packaged || Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") != null)
         {
-            using var client = new HttpClient(new TrainerArchive(File.ReadAllBytes(pinned)));
+            using var client = !Releases.Packaged && Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") is string pinned
+                ? new HttpClient(new TrainerArchive(File.ReadAllBytes(pinned))) : null;
             StoryTrainer.Install(shared, quiet, default, client, runtime).GetAwaiter().GetResult();
             StoryTrainer.PrepareVodka(shared, runtime, first, launch);
             string mods = Path.Combine(StoryTrainer.Folder(shared), "mods");
             Check(launch.Environment["LARP_MODS_DIR"] == mods && launch.Environment[StoryTrainer.LaunchVariable] == "1" &&
                 StoryTrainer.Read(shared).Healthy && TrainerMenuKey.Effective(shared) == "Home" &&
                 !File.Exists(Path.Combine(runtime.BuildPath(first), "xinput1_4.dll")), "VODKA-only trainer uses its native mod directory with quick tools");
+            TrainerSpawnChecks.ExerciseSettings(shared);
+            var trainerIni = Path.Combine(mods, "Kerosene", "settings.ini");
+            var previous = File.ReadAllBytes(trainerIni);
+            File.WriteAllText(trainerIni, "menu_key=Home\nghost_key=F2\nmenu_pad=RT+LB\npad_combo_window=0\n");
+            var helper = new MainWindow(new Preferences { Engine = "vodka", InstallRoot = shared, VodkaRoot = root, GameDir = game,
+                VodkaInput = "mnk", VodkaKeyGuideEnabled = true }, service, false, home, [Old]);
+            try
+            {
+                var hint = (TextBlock)helper.FindName("TrainerMenuHint");
+                var padHint = (TextBlock)helper.FindName("TrainerPadHint");
+                var help = (CheckBox)helper.FindName("VodkaGuide");
+                Check(hint.Text.Contains("F2") && hint.Text.Contains("Home") && padHint.Text.Contains("LB + RT") &&
+                    !padHint.Text.Contains("毫秒"), "VODKA identifies explicit F2 and a custom pad combo without a time limit");
+                help.IsChecked = false;
+                Check(!hint.Text.Contains("F2"), "turning off the guide clears the conflict notice immediately");
+                help.IsChecked = true;
+                ((ComboBox)helper.FindName("Input")).SelectedIndex = 2;
+                Check(!hint.Text.Contains("F2") && File.ReadAllText(trainerIni).Contains("ghost_key=F2"),
+                    "pad-only preview clears F2 notice and preserves the explicit action");
+            }
+            finally { helper.Close(); File.WriteAllBytes(trainerIni, previous); }
             TrainerMenuKey.Set(shared, "End");
             StoryTrainer.SetEnabled(shared, false, runtime);
             var plain = runtime.Command(first, game, "series-s", "auto", "off", Old);

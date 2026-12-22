@@ -11,6 +11,9 @@ internal static class TrainerQuickTools
     const string PreviousAddon12 = "7c9fe63428d4e9e09b1902f914e39c0cc9895b3281ba01c6488c8c6d045ef2ea";
     const string PreviousAddon13 = "a849d888e5f1fd3cfe626e45a0964d550a9c286ac8a08c8a2d4c638c8345e117";
     const string PreviousAddon14 = "3608127379771b9647a1867f32728ee38b5b9e2b9ba6250525dda6fdbfd9c88d";
+    const string PreviousAddon141 = "05bbc0029940b55233ab2b9df34ea790bccffc1a1d7963f95f1c5aa1dd710a24";
+    const string PreviousAddon142 = "9f08f89a62a2051a5b13f62a9b2aaf94d70bb1059e6591b942c16025e8964133";
+    const string PreviousAddon143 = "1e4dd20ae757e1f34af99f4a56772e2a6138c7b7d147c29328b1356079936257";
     internal enum Status { Missing, Current, Outdated, Damaged, Conflict }
     static readonly Lazy<string> Digest = new(() =>
     {
@@ -28,7 +31,7 @@ internal static class TrainerQuickTools
         return new FileInfo(path) is { Exists: true, Length: <= 128 }
             ? File.ReadAllText(path).Trim().ToLowerInvariant() : null;
     }
-    static bool IsPrevious(string? hash) => hash is Version180 or PreviousAddon11 or PreviousAddon12 or PreviousAddon13 or PreviousAddon14;
+    static bool IsPrevious(string? hash) => hash is Version180 or PreviousAddon11 or PreviousAddon12 or PreviousAddon13 or PreviousAddon14 or PreviousAddon141 or PreviousAddon142 or PreviousAddon143;
     internal static bool HasKnownReceipt(string folder) => ReadReceipt(folder) is string hash && (IsPrevious(hash) || hash == Digest.Value);
 
     static (Status State, string? Installed, string? Owned) Inspect(string folder)

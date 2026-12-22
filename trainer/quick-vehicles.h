@@ -25,18 +25,45 @@ float distanceSquared(Vector3 a, Vector3 b) {
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
     return x*x + y*y + z*z;
 }
+bool submerged(Vector3 surface) {
+    // Shorelines report the seabed as ground. A bridge can have water below it.
+    const float heights[] = {surface.z + 3.f, (surface.z > 0.f ? surface.z : 0.f) + 40.f};
+    for (float height : heights) {
+        alignas(16) float water[4]{};
+        Vector3 probe = surface;
+        probe.z = height;
+        if (!WATER::GET_WATER_HEIGHT_NO_WAVES(probe, reinterpret_cast<Any>(water))) continue;
+        if (!std::isfinite(water[0]) || (water[0] > surface.z + .15f && water[0] < surface.z + 80.f)) return true;
+    }
+    return false;
+}
 bool findSpace(Ped player, Vector3& spot) {
-    const Vector3 offsets[] = {{0,8,0.5f,0}, {7,3,0.5f,0}, {-7,3,0.5f,0}, {0,-8,0.5f,0}};
+    // Keep the usual four positions first. Try both rear corners and a wider
+    // ring before giving up, without relaxing the clearance or ground checks.
+    constexpr Vector3 offsets[] = {
+        {0,8,.5f,0}, {7,3,.5f,0}, {-7,3,.5f,0}, {0,-8,.5f,0},
+        {7,-4,.5f,0}, {-7,-4,.5f,0}, {6,10,.5f,0}, {-6,10,.5f,0},
+        {11,0,.5f,0}, {-11,0,.5f,0}, {6,-10,.5f,0}, {-6,-10,.5f,0}
+    };
     for (Vector3 offset : offsets) {
         Vector3 p = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(player, offset);
         if (!finitePoint(p)) continue;
         alignas(16) float ground[4]{}, normal[4]{};
         Vector3 probe = p;
         probe.z += 2.f;
-        if (MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(probe, reinterpret_cast<Any>(ground), reinterpret_cast<Any>(normal))) {
-            if (!std::isfinite(ground[0]) || std::fabs(ground[0] - p.z) > 3.f) continue;
-            p.z = ground[0] + .8f;
+        auto probeGround = [&] {
+            return MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(probe, reinterpret_cast<Any>(ground), reinterpret_cast<Any>(normal));
+        };
+        // Prefer the player's level on stacked roads. Retry with Kerosene's
+        // high probe if needed, never use a point with no confirmed surface.
+        if (!probeGround()) {
+            probe.z = 1000.f;
+            if (!probeGround()) continue;
         }
+        if (!std::isfinite(ground[0]) || std::fabs(ground[0] - p.z) > 3.f) continue;
+        p.z = ground[0];
+        if (submerged(p)) continue;
+        p.z += .8f;
         if (lastSpawn.valid() && ENTITY::DOES_ENTITY_EXIST(lastSpawn) &&
             distanceSquared(ENTITY::GET_ENTITY_COORDS(lastSpawn, FALSE), p) < 16.f) continue;
         if (MISC::IS_POSITION_OCCUPIED(p, 3.f, FALSE, TRUE, TRUE, TRUE, FALSE, player, FALSE)) continue;
@@ -92,12 +119,21 @@ void createJob(void* arg) {
     Vector3 point;
     if (!findSpace(requestedBy, point)) {
         clearRequest();
-        return notice("附近空间不足，请移到开阔的平地再生成。");
+        return notice("附近空间不足或地面不合适，请移到远离水面的开阔平地再生成。");
+    }
+    const float heading = ENTITY::GET_ENTITY_HEADING(requestedBy);
+    if (!std::isfinite(heading)) {
+        clearRequest();
+        return notice("暂时无法确认角色朝向，请稍后重试。");
     }
     Vehicle car{};
     creating = true;
-    const bool ok = spawnVehicle(model.key, point, ENTITY::GET_ENTITY_HEADING(requestedBy), &car) != FALSE;
+    const bool ok = spawnVehicle(model.key, point, heading, &car) != FALSE;
     if (ticket != serial) return;
+    if (!samePlayer()) {
+        clearRequest();
+        return notice("生成期间角色已切换或进入加载，请先确认附近是否已有载具。");
+    }
     const uint64_t actual = car.valid() && ENTITY::DOES_ENTITY_EXIST(car) && ENTITY::IS_ENTITY_A_VEHICLE(car)
         ? vh::invoke<uint64_t>(entityModel, car) : 0;
     const bool verified = ok && actual == model.key;

@@ -3,6 +3,8 @@
 namespace weaponWorld {
     inline bool valid = true;
     inline int inventory = 17;
+    inline bool countUnavailable = false;
+    inline int queries = 0;
     inline std::set<Hash> carried, got, stored;
 }
 namespace WEAPON {
@@ -12,5 +14,8 @@ namespace WEAPON {
 }
 namespace INVENTORY {
     inline int _INVENTORY_GET_INVENTORY_ID_FROM_PED(Entity) { return weaponWorld::inventory; }
-    inline int _INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(int, Hash hash, BOOL) { return int(weaponWorld::stored.count(hash)); }
+    inline int _INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(int, Hash hash, BOOL) {
+        ++weaponWorld::queries;
+        return weaponWorld::countUnavailable ? -1 : int(weaponWorld::stored.count(hash));
+    }
 }

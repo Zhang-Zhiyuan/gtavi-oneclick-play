@@ -189,7 +189,6 @@ public static class Game
             try { Console.WriteLine(JsonSerializer.Serialize(new LaunchReply(pid, error, logName))); }
             catch (IOException) { /* The launcher closed while the runtime was preparing. */ }
         }
-        TrainerSpawns? trainerSpawns = null;
         IDisposable? trainerMount = null;
         try
         {
@@ -230,8 +229,16 @@ public static class Game
                     start.RedirectStandardOutput = start.RedirectStandardError = true;
                     LocalFiles.NoLinks(vodka.CacheFor(build));
                     Directory.CreateDirectory(vodka.CacheFor(build));
-                    StoryTrainer.PrepareVodka(root, vodka, build, start);
-                    menuWarning = VodkaRuntime.PrepareCommunityFrames(start);
+                    if (VodkaRuntime.SupportsTrainer(build)) StoryTrainer.UpgradeEnabledLocked(root, vodka);
+                    StoryTrainer.PrepareVodka(root, vodka, build, start,
+                        args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");
+                    string? trainerKey = null;
+                    if (start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
+                    {
+                        try { trainerKey = TrainerMenuKey.Read(root, true).Key; }
+                        catch (InvalidDataException) { trainerKey = TrainerMenuKey.Default; } // Leave unsupported settings encodings intact.
+                    }
+                    menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
                     engineVersion = "VODKA " + build.Tag;
                     platform = card!.Platform;
                 }
@@ -239,13 +246,13 @@ public static class Game
                 {
                     platform = GraphicsAdapters.Installed(root) ?? cards.FirstOrDefault()?.Platform;
                     var gpu = cards.FirstOrDefault(c => c.Platform == platform)?.Name ?? "";
+                    StoryTrainer.UpgradeEnabledLocked(root, null);
                     start = Engine(root, game, args[3], args[4], gpu, monitorMode, prompts);
                     CommunityDlssg.PrepareForLaunch(root, start);
                     trainerMount = StoryTrainer.PrepareForLaunch(root, start);
                     engineVersion = LocalFiles.VersionAt(root);
                 }
                 string? motion = GyroRuntime.Configure(start, isVodka);
-                start.Environment.Remove(TrainerSpawns.Variable);
                 foreach (var folder in isVodka ? new[] { "logs", "data" } : new[] { "logs", "data", "cache" })
                 {
                     string path = Path.Combine(engineRoot, folder);
@@ -254,12 +261,6 @@ public static class Game
                 log = Path.Combine(engineRoot, "logs", $"manager-{DateTime.Now:yyyyMMdd-HHmmss}-{args[5][..8]}.log");
                 writer = new StreamWriter(new FileStream(log, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
                 if (motion != null) writer.WriteLine(motion);
-                if (start.Environment.TryGetValue(StoryTrainer.LaunchVariable, out var trainerOn) && trainerOn == "1")
-                {
-                    try { trainerSpawns = new TrainerSpawns(StoryTrainer.Folder(root), start, Guid.ParseExact(args[5], "N")); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    { writer.WriteLine("快捷领取武器未连接，可使用修改器主菜单。" + ex.Message); }
-                }
                 try { engine = Process.Start(start) ?? throw new IOException("无法启动 " + Path.GetFileName(start.FileName)); }
                 catch { writer.Dispose(); throw; }
             }
@@ -308,8 +309,7 @@ public static class Game
                 var errors = Pump(engine.StandardError);
                 Reply(engine.Id, null, Path.GetFileName(log));
                 var exited = engine.WaitForExitAsync();
-                var spawned = trainerSpawns?.RunUntilExit(exited, WriteLine) ?? Task.CompletedTask;
-                var finished = Task.WhenAll(output, errors, exited, spawned);
+                var finished = Task.WhenAll(output, errors, exited);
                 bool hardware = PerformanceMode.ShowsHardware(monitorMode);
                 string? bindings = isVodka && args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1"
                     ? engine.StartInfo.Environment["LARP_MNK_BINDINGS"] : null;
@@ -329,6 +329,6 @@ public static class Game
             Reply(0, e.Message);
             return 1;
         }
-        finally { trainerMount?.Dispose(); trainerSpawns?.Dispose(); }
+        finally { trainerMount?.Dispose(); }
     }
 }
