@@ -502,6 +502,59 @@ internal static class RuntimeChecks
         Check(File.ReadAllBytes(path).SequenceEqual(wide), "unsupported UTF-16 is preserved byte for byte");
     }
 
+    static void AimChecks(string root, string game, string settings)
+    {
+        var original = File.ReadAllBytes(settings);
+        try
+        {
+            using var guard = LocalFiles.Lock(root);
+            var start = Game.Engine(root, game, "series-s", "mnk", "AMD Radeon");
+            string? Follow()
+            {
+                using var session = StoryTrainer.PrepareForLaunch(root, start);
+                return start.Environment.TryGetValue(TrainerMenuKey.FollowVariable, out var v) ? v : null;
+            }
+            var initial = TrainerMenuKey.Read(root).Aim;
+            start.Environment[TrainerMenuKey.FollowVariable] = "head";
+            Check(initial == default && Follow() == null, "both optional assists start off and reject inherited aim settings");
+            File.AppendAllText(settings, "\nremember.Aim Assist.FOV Radius=9\n");
+            TrainerMenuKey.StoreAim(root, initial, "head", "chest", () => {});
+            var both = TrainerMenuKey.Read(root).Aim;
+            Check(both is { Follow: "head", Shot: "chest", Direct: false, CustomTargets: false } && Follow() == "head" &&
+                File.ReadAllText(settings).Contains("remember.Aim Assist.Line-of-Sight Check=1"),
+                "camera follows the head independently of hostile-only chest shot correction");
+            var saved = File.ReadAllBytes(settings);
+            try { TrainerMenuKey.StoreAim(root, both, null, null, () => throw new IOException("profile")); throw new Exception("missing profile failure"); }
+            catch (IOException ex) when (ex.Message == "profile") { }
+            Check(saved.SequenceEqual(File.ReadAllBytes(settings)), "profile failure restores the previous trainer file exactly");
+            TrainerMenuKey.StoreAim(root, both, null, "head", () => {});
+            var shot = TrainerMenuKey.Read(root).Aim;
+            Check(shot is { Follow: null, Shot: "head" } && Follow() == null &&
+                File.ReadAllText(settings).Contains("remember.Aim Assist.FOV Radius=9"),
+                "shot-only mode clears follow and keeps the in-game radius");
+            TrainerMenuKey.StoreAim(root, shot, "chest", null, () => {});
+            Check(TrainerMenuKey.Read(root).Aim is { Shot: null } && Follow() == "chest",
+                "camera-only mode clears shot correction");
+            File.WriteAllText(settings, TrainerMenuKey.Defaults + "remember.Aim Assist.Mode=2|Silent Aim (Direct Hit)\n" +
+                "remember.Aim Assist.Aim Part=0|Chest\nremember.Aim Assist.Target Filter=2|All Living Peds\n");
+            var custom = TrainerMenuKey.Read(root).Aim;
+            var customBytes = File.ReadAllBytes(settings);
+            TrainerMenuKey.StoreAim(root, custom, null, custom.Shot, () => {});
+            Check(custom is { Direct: true, CustomTargets: true, Shot: "chest" } && File.ReadAllBytes(settings).SequenceEqual(customBytes),
+                "named in-game options win and a plain save preserves custom effects");
+            File.AppendAllText(settings, "remember_options=0\n");
+            try { TrainerMenuKey.StoreAim(root, custom, null, "head", () => {}); throw new Exception("accepted stale options"); }
+            catch (IOException) {}
+            var disabled = TrainerMenuKey.Read(root).Aim;
+            try { TrainerMenuKey.StoreAim(root, disabled, null, "head", () => {}); throw new Exception("enabled remember implicitly"); }
+            catch (IOException) {}
+            TrainerMenuKey.StoreAim(root, disabled, "head", disabled.Shot, () => {});
+            Check(TrainerMenuKey.Read(root).Aim is { Follow: "head", RememberOff: true, Direct: true, Shot: "chest" },
+                "disabled remember blocks new shot settings without affecting camera follow");
+        }
+        finally { File.WriteAllBytes(settings, original); }
+    }
+
     static void TrainerChecks(string root, string game)
     {
         bool StartsWithTrainer() => Game.Engine(root, game, "series-s", "mnk", "AMD Radeon").Environment.ContainsKey(StoryTrainer.LaunchVariable);
@@ -541,6 +594,7 @@ internal static class RuntimeChecks
         Check(File.ReadAllBytes(cache).SequenceEqual(archive), "the first install keeps a verified package for offline repairs");
         Check(LocalFiles.Hash(addon) == addonHash && TrainerMenuKey.Effective(root) == "Home",
             "fresh installs deploy the verified in-game addon and its configured shortcut");
+        AimChecks(root, game, settings);
         TrainerSpawnChecks.ExerciseSettings(root);
         File.Delete(settings);
         Prepare();
@@ -557,7 +611,7 @@ internal static class RuntimeChecks
             "an enabled legacy install migrates offline on the normal preparation path and can retry");
         foreach (string variable in new[] { "LARP_MANAGER_TEST_TRAINER_PREVIOUS", "LARP_MANAGER_TEST_TRAINER_14",
             "LARP_MANAGER_TEST_TRAINER_142", "LARP_MANAGER_TEST_TRAINER_143", "LARP_MANAGER_TEST_TRAINER_144",
-            "LARP_MANAGER_TEST_TRAINER_145" })
+            "LARP_MANAGER_TEST_TRAINER_145", "LARP_MANAGER_TEST_TRAINER_146" })
         {
             if (Environment.GetEnvironmentVariable(variable) is not string previous) continue;
             File.Copy(previous, addon, true); File.Delete(receipt);

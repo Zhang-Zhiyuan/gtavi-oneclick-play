@@ -540,6 +540,8 @@ public partial class MainWindow : Window
     }
     void LoadTrainerState(bool keepChoice = false)
     {
+        bool keepFollow = keepChoice && Part(AimFollow) != trainerMenu.Aim.Follow;
+        bool keepShot = keepChoice && Part(AimShot) != trainerMenu.Aim.Shot;
         string? pending = keepChoice && TrainerKeyBox.SelectedItem is string choice && choice != trainerMenu.Key ? choice : null;
         trainer = default;
         trainerError = null;
@@ -552,6 +554,8 @@ public partial class MainWindow : Window
             }
             catch (Exception ex) { trainerError = ex.Message; }
         TrainerKeyBox.SelectedItem = pending ?? (trainerError == null && TrainerMenuKey.Choices.Contains(trainerMenu.Key) ? trainerMenu.Key : null);
+        if (!keepFollow) Choose(AimFollow, trainerMenu.Aim.Follow ?? "off");
+        if (!keepShot) Choose(AimShot, trainerMenu.Aim.Shot ?? "off");
     }
     void Refresh()
     {
@@ -629,6 +633,7 @@ public partial class MainWindow : Window
     {
         bool trainerSupported = TrainerSupported;
         DescribeSprint();
+        DescribeAim();
         bool available = VodkaSelected ? vodkaReady : !recovery && !needsRepair && !Switching;
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? "请先部署支持原生插件的 VODKA v0.7.1 或更新版本。" :

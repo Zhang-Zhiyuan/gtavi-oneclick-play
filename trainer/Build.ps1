@@ -14,7 +14,7 @@ $build = [IO.Directory]::CreateTempSubdirectory('gtavi-addon-build-')
 try {
     if ($Test) {
         $testDir = Join-Path $PSScriptRoot '../tests/trainer'
-        foreach ($testName in 'quick-tools-test','quick-weapons-test','vehicles-test','sprint-test') {
+        foreach ($testName in 'quick-tools-test','quick-weapons-test','vehicles-test','sprint-test','aim-test') {
             $testExe = Join-Path $build.FullName "$testName.exe"
             g++ -std=c++17 -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 "-I$testDir" "-I$sourceDir/include" "-I$sourceDir/sdk/vicehook/inc" (Join-Path $testDir "$testName.cpp") -o $testExe
             if ($LASTEXITCODE) { throw "Could not compile $testName." }

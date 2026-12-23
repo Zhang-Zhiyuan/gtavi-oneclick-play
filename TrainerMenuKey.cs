@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace LarpManager;
 
-internal static class TrainerMenuKey
+internal static partial class TrainerMenuKey
 {
     internal const string Default = "Home";
     // Menu choices common to LarpCity and VODKA. The launcher uses F2 for the guide.
@@ -18,7 +18,7 @@ internal static class TrainerMenuKey
     internal static IEnumerable<string> Choices => Keys.Values;
     internal const string DefaultPad = "RB + 十字键左";
     internal readonly record struct Menu(string Key, bool QuickToolsEnabled, string? PadCombo = DefaultPad,
-        int PadWindow = 150, int WeaponCount = 0, bool ExplicitF2 = false)
+        int PadWindow = 150, int WeaponCount = 0, bool ExplicitF2 = false, AimState Aim = default)
     {
         internal string PadHint => PadCombo == null ? "修改器已关闭手柄输入，仍可用键盘操作。"
             : $"Xbox 手柄同时按 {PadCombo} 打开或收起菜单" +
@@ -171,13 +171,19 @@ internal static class TrainerMenuKey
         return missing.Count;
     }
 
-    internal static void PrepareForLaunch(string root, bool reserveGuide = false)
+    internal static void PrepareForLaunch(string root, bool reserveGuide = false, System.Diagnostics.ProcessStartInfo? start = null)
     {
         string path = Settings(root);
         var original = Contents(path, out bool bom, requireReadable: false);
         var repaired = RecoverVisualHeader(original, protect: true);
         if (reserveGuide && !UnsupportedEncoding(repaired)) repaired = ReserveGuideKey(repaired);
         if (original != repaired) Write(path, repaired, bom);
+        if (start != null)
+        {
+            start.Environment.Remove(FollowVariable);
+            if (!UnsupportedEncoding(repaired) && ReadAim(Values(repaired)).Follow is string part)
+                start.Environment[FollowVariable] = part;
+        }
     }
 
     static string ReserveGuideKey(string text)
@@ -237,7 +243,7 @@ internal static class TrainerMenuKey
         return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"),
             pad, Math.Max(0, Number(cfg.GetValueOrDefault("pad_combo_window", ""), 150)),
             TrainerFavorites.Total - TrainerFavorites.Missing(cfg).Count,
-            vodka && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"));
+            vodka && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
     }
     internal static string Effective(string root) => Read(root).Key;
 

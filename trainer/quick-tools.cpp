@@ -31,6 +31,7 @@ Ped currentPlayer() {
 #include "quick-weapons.h"
 #include "quick-vehicles.h"
 #include "quick-sprint.h"
+#include "quick-aim.h"
 
 Vehicle currentVehicle(Ped p) {
     // The game can return the previous vehicle's valid handle after the player gets out.
@@ -194,6 +195,7 @@ bool addExistingTools(const KeroseneApiV1* api, KeroMenu page) {
 void tick(void*, double dt) {
     if (!host) return;
     padSprint::update(host, dt);
+    aimFollow::update(host, dt);
     checkRepair(dt);
     quickVehicles::tick(dt);
 }
@@ -211,7 +213,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.4.6");
+    std::snprintf(info->version, sizeof(info->version), "1.5.0");
     return KEROSENE_OK;
 }
 
@@ -226,6 +228,10 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
     wchar_t requested[2]{};
     padSprint::configure(api, GetEnvironmentVariableW(L"GTAVI_ONECLICK_PAD_SPRINT", requested, 2) == 1 &&
         requested[0] == L'1');
+    wchar_t part[8]{};
+    DWORD n = GetEnvironmentVariableW(L"GTAVI_ONECLICK_AIM_FOLLOW", part, 8);
+    aimFollow::configure(n == 4 && !std::wcscmp(part, L"head") ? aimFollow::Part::head :
+        n == 5 && !std::wcscmp(part, L"chest") ? aimFollow::Part::chest : aimFollow::Part::off);
     canRestoreTime = false;
     repair = {};
     void* c = api->context;
@@ -240,6 +246,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
 
 extern "C" KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown() {
     padSprint::configure(nullptr, false);
+    aimFollow::configure(aimFollow::Part::off);
     repair = {};
     quickVehicles::shutdown();
     host = nullptr;

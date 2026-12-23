@@ -155,10 +155,10 @@ internal static class StoryTrainer
         if (!string.Equals(start.FileName, Path.Combine(vodka.BuildPath(build), "vodka.exe"), StringComparison.OrdinalIgnoreCase))
             throw new IOException("VODKA 启动路径与安装记录不一致。");
         CheckLaunch(root, start);
-        start.Environment["LARP_MODS_DIR"] = PrepareMods(root, reserveGuide);
+        start.Environment["LARP_MODS_DIR"] = PrepareMods(root, start, reserveGuide);
     }
 
-    static string PrepareMods(string root, bool reserveGuide = false)
+    static string PrepareMods(string root, System.Diagnostics.ProcessStartInfo start, bool reserveGuide = false)
     {
         string folder = Folder(root), mods = Path.Combine(folder, "mods");
         LocalFiles.NoLinks(mods);
@@ -172,7 +172,7 @@ internal static class StoryTrainer
         }
         TrainerQuickTools.Ensure(folder);
         TrainerMenuKey.EnsureSettings(folder);
-        TrainerMenuKey.PrepareForLaunch(root, reserveGuide);
+        TrainerMenuKey.PrepareForLaunch(root, reserveGuide, start);
         return mods;
     }
 
@@ -198,7 +198,7 @@ internal static class StoryTrainer
         if (!start.Environment.TryGetValue(LaunchVariable, out var on) || on != "1") return null;
         if (!string.Equals(start.FileName, Path.Combine(root, "bin", "larp.exe"), StringComparison.OrdinalIgnoreCase))
             throw new IOException("LARP 启动路径与安装记录不一致。");
-        return DirectoryJunction.Temporary(FreeModPath(root), PrepareMods(root));
+        return DirectoryJunction.Temporary(FreeModPath(root), PrepareMods(root, start));
     }
 
     static bool PackageMod(string name) => name is "mods/Kerosene.asi" or "mods/ViceHook.dll" or "mods/Kerosene/themes/keys.json" ||

@@ -120,14 +120,15 @@ internal static partial class VodkaChecks
         var win = new MainWindow(prefs, service, false, home, [Old]) { ShowActivated=false, ShowInTaskbar=false };
         ComboBox Choice(string name) => (ComboBox)win.FindName(name);
         Button ButtonAt(string name) => (Button)win.FindName(name);
-        void Save()
+        void Save(MainWindow? other = null)
         {
-            var button = ButtonAt("SaveButton");
-            if (!button.IsEnabled) throw new Exception("VODKA save disabled: " + ((TextBlock)win.FindName("ReleaseNote")).Text);
+            var window = other ?? win;
+            var button = (Button)window.FindName("SaveButton");
+            if (!button.IsEnabled) throw new Exception("VODKA save disabled: " + ((TextBlock)window.FindName("ReleaseNote")).Text);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var until = DateTime.UtcNow.AddSeconds(12);
             while (!button.IsEnabled && DateTime.UtcNow < until) app.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
-            string status = ((TextBlock)win.FindName("StatusText")).Text;
+            string status = ((TextBlock)window.FindName("StatusText")).Text;
             if (!status.Contains("设置已保存")) throw new Exception("VODKA save failed: " + status);
         }
         try
@@ -210,6 +211,8 @@ internal static partial class VodkaChecks
                 "VODKA language uses the shared game profile without writing LARP graphics");
             Check(Program.ReadGameplay(shared) == (3,0,4) && Choice("AimStrength").IsEnabled,
                 "VODKA direct mouse saves the same assisted gameplay profile");
+            Check(!Choice("AimFollow").IsEnabled && !Choice("AimShot").IsEnabled,
+                "native assistance remains available without installing the two additional helpers");
             var trigger = Choice("SprintTrigger");
             trigger.SelectedIndex = 1;
             Choice("EngineBox").SelectedIndex = 0;
@@ -286,6 +289,30 @@ internal static partial class VodkaChecks
                 ((ComboBox)helper.FindName("Input")).SelectedIndex = 2;
                 Check(!hint.Text.Contains("F2") && File.ReadAllText(trainerIni).Contains("ghost_key=F2"),
                     "pad-only preview clears F2 notice and preserves the explicit action");
+                var camera = (ComboBox)helper.FindName("AimFollow");
+                var shot = (ComboBox)helper.FindName("AimShot");
+                Check(camera.IsEnabled && shot.IsEnabled && camera.SelectedIndex == 0 && shot.SelectedIndex == 0,
+                    "VODKA shows two independent opt-in assists with the trainer installed");
+                camera.SelectedIndex = 1;
+                shot.SelectedIndex = 2;
+                var aimNote = (TextBlock)helper.FindName("AimNote");
+                Check(aimNote.Text.Contains("部位不同") && aimNote.Text.Contains("补算伤害") && aimNote.Text.Contains("独立选敌"),
+                    "different aim points explain independent targeting and fallback damage");
+                shot.SelectedIndex = 1;
+                Check(!aimNote.Text.Contains("部位不同") && aimNote.Text.Contains("独立选敌"),
+                    "matching aim points still use independent targets");
+                shot.SelectedIndex = 2;
+                var engine = (ComboBox)helper.FindName("EngineBox");
+                engine.SelectedIndex = 0;
+                engine.SelectedIndex = 1;
+                Check(camera.SelectedIndex == 1 && shot.SelectedIndex == 2, "switching engines retains pending shared aim choices");
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+                try { Save(helper); }
+                finally { SynchronizationContext.SetSynchronizationContext(context); }
+                StoryTrainer.PrepareVodka(shared, runtime, first, launch);
+                Check(launch.Environment[TrainerMenuKey.FollowVariable] == "chest" &&
+                    TrainerMenuKey.Read(shared, true).Aim.Shot == "head" && File.ReadAllText(trainerIni).Contains("ghost_key=F2"),
+                    "VODKA forwards the selected follow point without changing the shot part or shortcut");
             }
             finally { helper.Close(); File.WriteAllBytes(trainerIni, previous); }
             TrainerMenuKey.Set(shared, "End");

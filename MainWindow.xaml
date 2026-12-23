@@ -229,6 +229,18 @@
                                     <StackPanel Grid.Column="2"><TextBlock Text="辅助强度" Style="{StaticResource Label}"/><ComboBox x:Name="AimStrength" AutomationProperties.Name="辅助强度"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="GameplayNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="准星跟随 · 按住瞄准" Style="{StaticResource Label}"/>
+                                        <ComboBox x:Name="AimFollow" AutomationProperties.Name="准星跟随" ToolTip="徒步持枪时按住左扳机或鼠标右键，先瞄向敌人。松开瞄准或手动转向即可解除跟随。"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="射击修正 · 开枪时" Style="{StaticResource Label}"/>
+                                        <ComboBox x:Name="AimShot" AutomationProperties.Name="射击修正" ToolTip="子弹模式在你开枪时补发修正弹，不移动准星。头部档的修正伤害为胸部档的两倍。"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="AimNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <DockPanel Margin="0,8,0,0">
                                     <Button DockPanel.Dock="Right" x:Name="LogsButton" Content="打开运行日志" Click="Logs_Click" Margin="10,0,0,0"/>
                                     <Button DockPanel.Dock="Right" x:Name="LarpCrashButton" Content="读取异常记录" Click="Crash_Click" Margin="10,0,0,0"/>
