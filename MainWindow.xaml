@@ -417,7 +417,7 @@
                                         <Button Content="VODKA 发布页" Click="VodkaPage_Click" Margin="0,3,7,0"/>
                                         <Button Content="启动器发布页" Click="LauncherPage_Click" Margin="0,3,0,0"/>
                                     </WrapPanel>
-                                    <TextBlock Margin="0,9,0,0"><Hyperlink NavigateUri="https://github.com/skuza-oss/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink></TextBlock>
+                                    <TextBlock Margin="0,9,0,0"><Hyperlink NavigateUri="https://git.vodka.build/skuza/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink></TextBlock>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}" Margin="0,9,0,0">

@@ -13,7 +13,7 @@ internal sealed record GitHubAsset(string Tag, bool Preview, DateTimeOffset Publ
 internal sealed partial class GitHubReleases
 {
     internal const string Larp = "larpcity/larp";
-    internal const string Vodka = "skuza-oss/vodka";
+    internal const string Vodka = "skuza/vodka";
     internal const string Launcher = "Zhang-Zhiyuan/gtavi-oneclick-play";
     internal const long MaxAsset = 2L * 1024 * 1024 * 1024;
     static readonly HttpClient Shared = new(new HttpClientHandler
@@ -23,18 +23,21 @@ internal sealed partial class GitHubReleases
     readonly HttpClient client;
     internal GitHubReleases(HttpClient? client = null) => this.client = client ?? Shared;
     internal static string DownloadUrl(string repo, string tag, string name) =>
-        (repo == Larp ? LarpReleases : $"https://github.com/{repo}/releases") +
+        (repo switch { Larp => LarpReleases, Vodka => VodkaRuntime.Repository + "/releases",
+            _ => $"https://github.com/{repo}/releases" }) +
         $"/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
 
     internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false, long offset = 0)
     {
         var uri = new Uri(url);
         bool larp = uri.Host == LarpHost;
-        string source = larp ? "LarpCity" : "GitHub";
+        bool vodka = uri.Host is VodkaHost or VodkaDownloads;
+        string source = larp ? "LarpCity" : vodka ? "VODKA" : "GitHub";
         for (int i = 0; i < 8; i++)
         {
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-                !(larp ? uri.Host == LarpHost : uri.Host is "github.com" or "api.github.com" ||
+                !(larp ? uri.Host == LarpHost : vodka ? uri.Host is VodkaHost or VodkaDownloads :
+                    uri.Host is "github.com" or "api.github.com" ||
                     uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException($"发布文件跳转到了非 {source} 地址。");
             var response = await Headers(uri, accept, head, offset, ct).ConfigureAwait(false);
@@ -129,7 +132,7 @@ internal sealed partial class GitHubReleases
         return header;
     }
 
-    internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches, bool larp = false)
+    internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches, bool hasManifest = false)
     {
         GitHubAsset? best = null;
         foreach (var row in root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToArray() : [root])
@@ -139,7 +142,7 @@ internal sealed partial class GitHubReleases
                 !row.TryGetProperty("prerelease", out var pre) || pre.ValueKind != (preview ? JsonValueKind.True : JsonValueKind.False) ||
                 !row.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) continue;
             string tag = Field(row, "tag_name");
-            if (larp && !preview && IsTestTag(tag)) continue;
+            if (hasManifest && !preview && IsTestTag(tag)) continue;
             if (!DateTimeOffset.TryParse(Field(row, "published_at"), out var published)) continue;
             string[] lines = Field(row, "body").Split('\n');
             foreach (var file in assets.EnumerateArray())
@@ -158,9 +161,9 @@ internal sealed partial class GitHubReleases
                         .SelectMany(s => Regex.Matches(s, @"\b[0-9a-fA-F]{64}\b").Select(m => m.Value.ToLowerInvariant())).Distinct().ToArray();
                     if (hashes.Length == 1) hash = hashes[0];
                 }
-                // LarpCity's API omits digest. Its per-tag manifest is checked
-                // separately before a release is cached or offered for install.
-                if (!ValidHash(hash) && (!larp || digest.Length != 0)) continue;
+                // Both self-hosted APIs omit digests. Their per-tag manifests
+                // are mandatory before a release is cached or offered.
+                if (!ValidHash(hash) && (!hasManifest || digest.Length != 0)) continue;
                 string note = CacheImpact(lines);
                 best = Newer(best, new(tag, preview, published, name, id, length, hash.ToLowerInvariant(), note));
             }
@@ -171,15 +174,15 @@ internal sealed partial class GitHubReleases
     async Task<GitHubAsset?> FromApi(string repo, bool preview, Func<string,string,bool> matches, CancellationToken ct)
     {
         bool larp = repo == Larp;
-        string api = larp ? LarpApi : $"https://api.github.com/repos/{repo}/releases";
-        string accept = larp ? "application/json" : "application/vnd.github+json";
+        string api = repo switch { Larp => LarpApi, Vodka => VodkaApi, _ => $"https://api.github.com/repos/{repo}/releases" };
+        string accept = repo is Larp or Vodka ? "application/json" : "application/vnd.github+json";
         if (!preview)
         {
             try
             {
                 using var latest = await Request(api + "/latest", accept, ct).ConfigureAwait(false);
                 using var json = JsonDocument.Parse(await Text(latest, ct).ConfigureAwait(false));
-                var result = SelectApi(json.RootElement, false, matches, larp);
+                var result = SelectApi(json.RootElement, false, matches, repo is Larp or Vodka);
                 if (result != null || repo != Larp) return result;
             }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound && repo == Larp) { }
@@ -219,8 +222,8 @@ internal sealed partial class GitHubReleases
     async Task<GitHubAsset?> FromWeb(string repo, bool preview, Func<string,bool> supportsTag, Func<string,string,bool> matches, CancellationToken ct)
     {
         if (repo == Larp) return await LarpFromWeb(preview, supportsTag, matches, ct).ConfigureAwait(false);
-        // The launcher and VODKA only consume GitHub's latest stable release.
         if (preview) return null;
+        if (repo == Vodka) return await VodkaFromDownloads(ct).ConfigureAwait(false);
         using var latest = await Request($"https://github.com/{repo}/releases/latest", "text/html", ct).ConfigureAwait(false);
         var final = latest.RequestMessage!.RequestUri!;
         string prefix = $"/{repo}/releases/tag/";
@@ -232,25 +235,36 @@ internal sealed partial class GitHubReleases
     internal async Task<GitHubAsset> Find(string repo, bool preview, Func<string,bool> supportsTag,
         Func<string,string,bool> matches, CancellationToken ct)
     {
+        if (repo == Vodka && preview) throw new InvalidDataException("VODKA 仅支持正式版。");
         GitHubAsset? found = null;
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
-            try { found = await FromApi(repo, preview, matches, deadline.Token).ConfigureAwait(false); }
+            try
+            {
+                found = await FromApi(repo, preview, matches, deadline.Token).ConfigureAwait(false);
+                if (repo == Vodka && found != null)
+                    return await VerifyManifest(Vodka, found, deadline.Token).ConfigureAwait(false);
+            }
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.UnavailableForLegalReasons) { throw; }
-            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException) { }
+            catch (InvalidDataException) when (repo == Vodka && found != null) { throw; }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException)
+            { /* Keep a resolved VODKA tag if only its manifest request failed. */ }
         }
         ct.ThrowIfCancellationRequested();
         using var web = CancellationTokenSource.CreateLinkedTokenSource(ct);
         web.CancelAfter(TimeSpan.FromSeconds(40));
         try
         {
+            if (repo == Vodka && found != null)
+                return await VerifyManifest(Vodka, found with { Id = 0 }, web.Token).ConfigureAwait(false);
             found ??= await FromWeb(repo, preview, supportsTag, matches, web.Token).ConfigureAwait(false);
             if (repo == Larp && found != null)
-                found = await VerifyLarpManifest(found, web.Token).ConfigureAwait(false);
+                found = await VerifyManifest(Larp, found, web.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { throw new IOException(repo == Larp ? "连接 LarpCity 发布站超时，请稍后重试。" : "连接 GitHub 发布页超时，请稍后重试。"); }
+        { throw new IOException(repo switch { Larp => "连接 LarpCity 发布站超时，请稍后重试。",
+            Vodka => "连接 VODKA 官方下载站超时，请稍后重试。", _ => "连接 GitHub 发布页超时，请稍后重试。" }); }
         return found ?? throw new InvalidDataException(repo switch {
             Launcher => "最新正式 Release 缺少可校验的 Windows x64 启动器。",
             Vodka => "VODKA 最新正式版缺少可校验的 vodka-win64.zip。",
@@ -268,9 +282,15 @@ internal sealed partial class GitHubReleases
             Exception? last = null;
             for (int attempt = 0; attempt < 3; attempt++)
             {
-                string url = repo != Larp && attempt == 1 && asset.Id > 0
-                    ? $"https://api.github.com/repos/{repo}/releases/assets/{asset.Id}?download={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
-                    : DownloadUrl(repo, asset.Tag, asset.Name);
+                string url = repo switch
+                {
+                    // Prefer the dedicated file host. Retry the exact same
+                    // version on the release host before returning to it.
+                    Vodka when attempt != 1 => VodkaDownloadUrl(asset.Tag),
+                    Launcher when attempt == 1 && asset.Id > 0 =>
+                        $"https://api.github.com/repos/{repo}/releases/assets/{asset.Id}?download={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}",
+                    _ => DownloadUrl(repo, asset.Tag, asset.Name)
+                };
                 try
                 {
                     await Transfer(url, asset, part, progress, ct).ConfigureAwait(false);

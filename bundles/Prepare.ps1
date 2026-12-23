@@ -21,7 +21,7 @@ $pins = @(
     foreach ($item in $larp) {
         [PSCustomObject]@{ Asset=$item.Asset; Sha256=$item.Sha256; Bytes=$item.Bytes; Url="https://git.larpcity.xyz/larpcity/larp/releases/download/$($item.Tag)/$($item.Asset)" }
     }
-    [PSCustomObject]@{ Asset="vodka-$($vodka.Tag)-win64.zip"; Original=$vodka.Name; Sha256=$vodka.Sha256; Bytes=$vodka.Bytes; Url="https://github.com/skuza-oss/vodka/releases/download/$($vodka.Tag)/$($vodka.Name)" }
+    [PSCustomObject]@{ Asset="vodka-$($vodka.Tag)-win64.zip"; Original=$vodka.Name; Sha256=$vodka.Sha256; Bytes=$vodka.Bytes; Url="https://download.vodka.build/$($vodka.Tag)/$($vodka.Name)"; Mirror="https://git.vodka.build/skuza/vodka/releases/download/$($vodka.Tag)/$($vodka.Name)" }
     [PSCustomObject]@{ Asset=$trainerFile; Sha256=$trainer.Sha256; Bytes=$trainer.Bytes; Url="https://github.com/ACDevkit/Kerosene/releases/download/v$($trainer.Version)/$trainerFile" }
     $neededArchives
 )
@@ -35,6 +35,13 @@ foreach ($item in $pins) {
             if ($item.Original -and !(Test-Path -LiteralPath $from)) { $from = Join-Path $SourceDirectory $item.Original }
             if (!(Test-Path -LiteralPath $from)) { $from = Join-Path $SourceDirectory ($item.Sha256 + '-' + $item.Asset) }
             Copy-Item -LiteralPath $from -Destination $part
+        }
+        elseif ($item.Mirror) {
+            try { Invoke-WebRequest -Uri $item.Url -OutFile $part -MaximumRedirection 0 }
+            catch {
+                if ($_.Exception.Response.StatusCode -eq 451) { throw }
+                Invoke-WebRequest -Uri $item.Mirror -OutFile $part -MaximumRedirection 0
+            }
         }
         else { Invoke-WebRequest -Uri $item.Url -OutFile $part }
         if (($item.Bytes -and (Get-Item -LiteralPath $part).Length -ne $item.Bytes) -or (Get-FileHash -LiteralPath $part).Hash -ne $item.Sha256) {

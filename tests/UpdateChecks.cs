@@ -42,6 +42,79 @@ internal static class UpdateChecks
     static string LauncherRow(string tag) => JsonSerializer.Serialize(Row(tag,false,"2026-01-01T00:00:00Z",
         Asset("different.exe",55,"sha256:"+Hash),Asset(LauncherUpdate.Asset,123,"sha256:"+Hash)));
     static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
+    static async Task VodkaFeed(string home)
+    {
+        const string api="https://git.vodka.build/api/v1/repos/skuza/vodka/releases/latest";
+        const string release="https://git.vodka.build/skuza/vodka/releases/download/v9.2.1/";
+        const string mirror="https://download.vodka.build/v9.2.1/";
+        const string latest="https://download.vodka.build/latest/SHA256SUMS.txt";
+        const string zip="vodka-win64.zip", sums="SHA256SUMS.txt";
+        byte[] bytes=[1,2,3,4];
+        string sha=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        string manifest=$"{Hash}  VODKA-Setup.exe\n{sha} *{zip}\n";
+        string tag="v9.2.1", digest="", redirect=mirror+sums;
+        bool limited=false, failedManifest=false, mirrorDown=true;
+        var handler=new Stub(req=>req.RequestUri!.AbsoluteUri switch {
+            api when limited => new(HttpStatusCode.Forbidden),
+            api => Body(JsonSerializer.Serialize(Row(tag,false,"2026-12-23T03:38:38Z",
+                new {name=zip,size=bytes.Length,id=10,digest,browser_download_url="https://example.org/bad.zip"}))),
+            release+sums when failedManifest => new(HttpStatusCode.ServiceUnavailable),
+            release+sums or mirror+sums => Body(manifest),
+            latest => new(HttpStatusCode.Found) { Headers={ Location=new Uri(redirect) } },
+            "https://download.vodka.build/v9.2.1-rc1/"+sums => Body(manifest),
+            mirror+zip when mirrorDown => new(HttpStatusCode.ServiceUnavailable),
+            release+zip or mirror+zip => new(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)},
+            _ when Releases.BundledVodka is {} pin && req.RequestUri.AbsoluteUri==
+                $"https://git.vodka.build/skuza/vodka/releases/download/{pin.Tag}/{sums}" => Body(manifest),
+            _ => throw new Exception("Unexpected VODKA request: "+req.RequestUri)
+        });
+        using var http=new HttpClient(handler);
+        var feed=new GitHubReleases(http);
+        var runtime=new VodkaRuntime(Path.Combine(home,"vodka-feed"),feed);
+        var offer=await runtime.Latest(default);
+        Check(offer.Tag==tag && offer.Id==10 && offer.Sha256==sha && handler.Requests.Count==2,
+            "VODKA reads Gitea and the matching official checksum, ignoring arbitrary download URLs");
+        string dest=Path.Combine(home,"vodka-retry.zip");
+        await feed.Download(GitHubReleases.Vodka,offer,dest,Progress,default);
+        Check(LocalFiles.Hash(dest)==sha && handler.Requests[^2].AbsoluteUri==mirror+zip &&
+            handler.Requests[^1].AbsoluteUri==release+zip,"VODKA retries the same verified ZIP on the official release host");
+        mirrorDown=false;
+        async Task Reject(string message)
+        {
+            try { await runtime.Latest(default); throw new Exception("FAIL "+message); }
+            catch(InvalidDataException) { Check(true,message); }
+        }
+        string valid=manifest;
+        manifest=valid+valid;
+        await Reject("VODKA rejects duplicate ZIP hashes");
+        manifest=$"{sha}  other-{zip}";
+        await Reject("VODKA rejects manifests without the exact Windows asset");
+        manifest=valid; digest="sha256:"+Hash;
+        await Reject("VODKA rejects conflicting API and manifest hashes");
+        digest="";
+        if(Releases.BundledVodka is {} pin)
+        {
+            tag=pin.Tag;
+            await Reject("VODKA rejects changed contents under the bundled version");
+            tag="v9.2.1";
+        }
+        failedManifest=true;
+        var alternate=await runtime.Latest(default);
+        Check(alternate==offer with {Id=0} && handler.Requests[^1].AbsoluteUri==mirror+sums &&
+            !handler.Requests.Any(u=>u.AbsoluteUri==latest),"a manifest outage keeps the API tag pinned");
+        limited=true;
+        var fallback=await runtime.Latest(default);
+        Check(fallback.Tag==tag && fallback.Sha256==sha && fallback.Id==0 && fallback.Bytes==bytes.Length,
+            "VODKA recovers from API limits using a stable-tag redirect, checksum and archive size");
+        int count=handler.Requests.Count;
+        await feed.Download(GitHubReleases.Vodka,fallback,dest,Progress,default);
+        Check(handler.Requests.Count==count+1 && handler.Requests[^1].AbsoluteUri==mirror+zip,
+            "download site discovery fetches the versioned ZIP directly");
+        redirect="https://example.org/v9.2.1/"+sums;
+        await Reject("VODKA blocks cross-site redirects");
+        redirect="https://download.vodka.build/v9.2.1-rc1/"+sums;
+        await Reject("VODKA download site cannot offer a preview as stable");
+    }
     static async Task Feeds(string home)
     {
         bool bad=false;
@@ -413,6 +486,7 @@ internal static class UpdateChecks
     }
     internal static void Run(string home)
     {
+        VodkaFeed(home).GetAwaiter().GetResult();
         Feeds(home).GetAwaiter().GetResult();
         Files(home).GetAwaiter().GetResult();
         Ui(home);
@@ -427,26 +501,18 @@ internal static class UpdateChecks
         Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
             "live launcher API and rate-limited website agree: "+launcher.Tag);
         var folder=Path.Combine(home,"vodka");
-        try
-        {
-            var official=await new VodkaRuntime(folder,api.Feed).Latest(default);
-            var fallbackVodka=await new VodkaRuntime(folder,site.Feed).Latest(default);
-            Check(!official.Preview && !fallbackVodka.Preview && official.Tag==fallbackVodka.Tag &&
-                official.Name==VodkaRuntime.AssetName && fallbackVodka.Name==VodkaRuntime.AssetName &&
-                official.Bytes==fallbackVodka.Bytes && official.Sha256==fallbackVodka.Sha256,
-                $"live VODKA API and rate-limited website agree: {official.Tag} ({official.Bytes} bytes)");
-            if (Releases.BundledVodka?.Tag==official.Tag)
-                Check(Releases.IsBundledVodka(official), "VODKA release matches the embedded archive");
-        }
-        catch(HttpRequestException e) when(e.StatusCode==HttpStatusCode.UnavailableForLegalReasons)
-        {
-            Console.WriteLine("SKIP VODKA online release comparison: HTTP 451");
-            if (Releases.BundledVodka is not {} pin) throw;
-            var archive=Path.Combine(home,"vodka-pinned.zip");
-            Check(await Releases.CopyBundledVodka(pin,archive,default) &&
-                new FileInfo(archive).Length==pin.Bytes && LocalFiles.Hash(archive)==pin.Sha256,
-                $"VODKA embedded archive size and digest verified independently: {pin.Tag}");
-        }
+        var official=await new VodkaRuntime(folder,api.Feed).Latest(default);
+        var fallbackVodka=await new VodkaRuntime(folder,site.Feed).Latest(default);
+        Check(official.Id>0 && fallbackVodka.Id==0 && !official.Preview && !fallbackVodka.Preview &&
+            official.Tag==fallbackVodka.Tag && official.Name==VodkaRuntime.AssetName &&
+            fallbackVodka.Name==VodkaRuntime.AssetName && official.Bytes==fallbackVodka.Bytes &&
+            official.Sha256==fallbackVodka.Sha256,
+            $"live VODKA Gitea and official download site agree: {official.Tag} ({official.Bytes} bytes)");
+        if (Releases.BundledVodka?.Tag==official.Tag)
+            Check(Releases.IsBundledVodka(official), "VODKA release matches the embedded archive");
+        var archive=await api.Feed.Download(GitHubReleases.Vodka,official,Path.Combine(home,"vodka-live.zip"),Progress,default);
+        Check(new FileInfo(archive).Length==official.Bytes && LocalFiles.Hash(archive)==official.Sha256,
+            "live VODKA Windows download passes the release SHA-256 check");
         foreach(var gpu in new[]{GpuPlatform.Nvidia,GpuPlatform.Amd})
         foreach(var channel in new[]{"stable","preview"})
         {

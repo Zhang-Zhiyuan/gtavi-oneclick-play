@@ -38,13 +38,17 @@ internal static partial class VodkaChecks
                 RestrictedRequests++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.UnavailableForLegalReasons));
             }
-            if (uri.Host == "api.github.com" && uri.AbsolutePath == "/repos/skuza-oss/vodka/releases/latest")
+            if (uri.Host == "git.vodka.build" && uri.AbsolutePath == "/api/v1/repos/skuza/vodka/releases/latest")
             {
-                var assets = new[]{ new { name="vodka-win64.zip",size=Zip.Length,id=1,digest="sha256:"+Digest } };
+                var assets = new[]{ new { name="vodka-win64.zip",size=Zip.Length,id=1 } };
                 var text=JsonSerializer.Serialize(new{tag_name=Tag,draft=false,prerelease=false,published_at="2026-12-11T07:00:00Z",assets});
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(text)});
             }
-            if (!uri.AbsolutePath.Contains("/skuza-oss/vodka/releases/")) throw new Exception("Wrong release repository: "+uri);
+            var release = $"https://git.vodka.build/skuza/vodka/releases/download/{Tag}/";
+            if (uri.AbsoluteUri == release+"SHA256SUMS.txt")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent($"{Digest}  vodka-win64.zip\n")});
+            if (uri.AbsoluteUri != release+"vodka-win64.zip" && uri.AbsoluteUri != $"https://download.vodka.build/{Tag}/vodka-win64.zip")
+                throw new Exception("Wrong release repository: "+uri);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(Corrupt ? [0] : Zip)});
         }
     }
@@ -210,7 +214,7 @@ internal static partial class VodkaChecks
         {
             int initialRequests=source.Requests;
             var future=offer with {Tag="v9.0.0"};
-            Check(pin.Tag=="v0.9.0" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
+            Check(pin.Tag=="v0.9.1" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
                 VodkaRuntime.PreferredOffer(null)==pin && VodkaRuntime.PreferredOffer(offer)==pin,
                 "offline and stale feeds prefer the bundled stable VODKA");
             Check(VodkaRuntime.PreferredOffer(future)==future &&
@@ -242,11 +246,15 @@ internal static partial class VodkaChecks
             var v077 = pin with { Tag = "v0.7.7", Sha256 = "33adef9bf127396137a40876e6ff0eae59da65ca95745c61224234db10961971" };
             var v080 = pin with { Tag = "v0.8.0", Sha256 = "a5aff08c3e97dff451f5f7031378986ee25431abc7934e6fcfe13f7d9730c907" };
             var v081 = pin with { Tag = "v0.8.1", Sha256 = "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040" };
+            var v090 = pin with { Tag = "v0.9.0", Sha256 = "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e" };
             VodkaBuild Installed(GitHubAsset a) => v072 with { Tag=a.Tag, ArchiveHash=a.Sha256.ToUpperInvariant() };
+            Check(VodkaRuntime.ReusesShaderCache(Installed(v090),pin) && !VodkaRuntime.ReusesShaderCache(Installed(pin),v090)
+                  && !VodkaRuntime.ReusesShaderCache(Installed(v090) with {ArchiveHash=source.Digest},pin),
+                  "0.9.1 reuses verified 0.9.0 shaders only on upgrade");
             Check(VodkaRuntime.ReusesShaderCache(Installed(v081),pin) && VodkaRuntime.ReusesShaderCache(Installed(v077),pin)
                   && !VodkaRuntime.ReusesShaderCache(Installed(v076),pin) && !VodkaRuntime.ReusesShaderCache(Installed(pin),v081)
                   && !VodkaRuntime.ReusesShaderCache(Installed(v081),pin with {Sha256=source.Digest}),
-                  "verified 0.9.0 upgrade keeps compatible shaders while old formats, repacks and downgrades remain isolated");
+                  "verified 0.9.1 upgrade keeps compatible shaders while old formats, repacks and downgrades remain isolated");
             Check(VodkaRuntime.ReusesShaderCache(v072,v076) && VodkaRuntime.ReusesShaderCache(Installed(v075),v076),
                 "0.7.6 retains compatible 0.7.2 through 0.7.5 caches");
             Check(!VodkaRuntime.ReusesShaderCache(Installed(v076),v077) && !VodkaRuntime.ReusesShaderCache(Installed(v076),v081)

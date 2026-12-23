@@ -4,7 +4,7 @@
 
 下文只适用于显式传入 `-p:IncludeGyro=true` 的开发构建。默认构建的 `--gyro` 和 `--gyro-devices` 检查会验证旧设置、启动环境和命令行入口无法启用体感。
 
-两套引擎通过 `LARP_SDL_PATH` 指定包含 `SDL3.dll` 的目录。[LARP 1.3.1](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-hle/src/modules/gameinput/sdl.rs) 和 [VODKA 0.7.3](https://github.com/skuza-oss/vodka/blob/v0.7.3/crates/larp-hle/src/modules/gameinput/sdl.rs) 都轮询 SDL 手柄轴。启动器只在用户启用体感时指定私有组件路径。关闭后恢复引擎的默认选择。手柄检测在独立进程中运行，不改变偏好。
+两套引擎通过 `LARP_SDL_PATH` 指定包含 `SDL3.dll` 的目录。[LARP 1.3.1](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-hle/src/modules/gameinput/sdl.rs) 和 [VODKA 0.7.3](https://git.vodka.build/skuza/vodka/src/tag/v0.7.3/crates/larp-hle/src/modules/gameinput/sdl.rs) 都轮询 SDL 手柄轴。启动器只在用户启用体感时指定私有组件路径。关闭后恢复引擎的默认选择。手柄检测在独立进程中运行，不改变偏好。
 
 组件基于 [SDL 3.4.20](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.20)，原许可见 [NOTICE.txt](NOTICE.txt)。构建脚本给每个手柄添加独立滤波状态，为传感器记录接收时间，在轮询后处理运动数据，并仅在读取右摇杆轴时混合结果。没有合适传感器的设备保持 SDL 的原始轴值。手柄的识别取决于它实际暴露的接口，未按品牌或设备名伪造读数。
 

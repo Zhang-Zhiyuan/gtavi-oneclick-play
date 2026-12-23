@@ -13,26 +13,6 @@ internal sealed partial class GitHubReleases
 
     static bool IsTestTag(string tag) => Regex.IsMatch(tag, @"-(rc|alpha|beta)\b", RegexOptions.IgnoreCase);
 
-    async Task<GitHubAsset> VerifyLarpManifest(GitHubAsset asset, CancellationToken ct)
-    {
-        using var res = await Request(DownloadUrl(Larp, asset.Tag, "SHA256SUMS.txt"), "text/plain", ct).ConfigureAwait(false);
-        if (res.Content.Headers.ContentType?.MediaType == "text/html")
-            throw new InvalidDataException("LarpCity 返回了网页，未取得校验清单。");
-        string sums = await Text(res, ct, 256 * 1024).ConfigureAwait(false);
-        string? hash = null;
-        foreach (var line in sums.TrimStart('\uFEFF').Split('\n'))
-        {
-            var match = Regex.Match(line.Trim(), @"\A([a-fA-F0-9]{64})[ \t]+\*?([^/\\\s]+)\z");
-            if (!match.Success || match.Groups[2].Value != asset.Name) continue;
-            if (hash != null) throw new InvalidDataException("LarpCity 校验清单中存在同名的重复记录。");
-            hash = match.Groups[1].Value.ToLowerInvariant();
-        }
-        if (hash == null) throw new InvalidDataException("LarpCity 校验清单缺少所选显卡完整包的 SHA-256。");
-        if (asset.Sha256.Length != 0 && !hash.Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("LarpCity 发布信息与校验清单不一致。");
-        return asset with { Sha256 = hash };
-    }
-
     async Task<GitHubAsset?> LarpFromWeb(bool preview, Func<string,bool> supportsTag,
         Func<string,string,bool> matches, CancellationToken ct)
     {

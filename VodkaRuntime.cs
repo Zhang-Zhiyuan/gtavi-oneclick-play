@@ -14,7 +14,7 @@ internal sealed record VodkaBuild(string Tag, string Id, string ArchiveHash, boo
 
 internal sealed partial class VodkaRuntime
 {
-    internal const string Repository = "https://github.com/skuza-oss/vodka";
+    internal const string Repository = "https://" + GitHubReleases.VodkaHost + "/" + GitHubReleases.Vodka;
     internal const string AssetName = "vodka-win64.zip";
     const string Owner = "GTAVI-OneClick-Play/VODKA/1";
     const string Inventory = ".oneclick-files.json";
@@ -44,8 +44,14 @@ internal sealed partial class VodkaRuntime
     // VODKA accepts at most three generated frames per rendered frame.
     internal static readonly string[] DlssModes = ["2x", "3x", "4x"];
     internal static bool ValidTag(string? tag) => tag != null && Regex.IsMatch(tag, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
-    internal Task<GitHubAsset> Latest(CancellationToken ct) => feed.Find(GitHubReleases.Vodka, false, ValidTag,
-        (tag, name) => ValidTag(tag) && name == AssetName, ct);
+    internal async Task<GitHubAsset> Latest(CancellationToken ct)
+    {
+        var offer = await feed.Find(GitHubReleases.Vodka, false, ValidTag,
+            (tag, name) => ValidTag(tag) && name == AssetName, ct).ConfigureAwait(false);
+        if (Releases.BundledVodka?.Tag == offer.Tag && !Releases.IsBundledVodka(offer))
+            throw new InvalidDataException("VODKA 同版本在线文件与内置包的大小或校验值不一致，已停止在线更新。");
+        return offer;
+    }
 
     internal static GitHubAsset? PreferredOffer(GitHubAsset? online)
     {
@@ -95,6 +101,7 @@ internal sealed partial class VodkaRuntime
             "v0.8.0" => "a5aff08c3e97dff451f5f7031378986ee25431abc7934e6fcfe13f7d9730c907",
             "v0.8.1" => "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040",
             "v0.9.0" => "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e",
+            "v0.9.1" => "4d03d6493c246b33a69490f38fe852b56cd525ea1ff137b9d4b28b870410e068",
             _ => null
         };
         if (expected == null || !expected.Equals(sha256, StringComparison.OrdinalIgnoreCase)) return null;

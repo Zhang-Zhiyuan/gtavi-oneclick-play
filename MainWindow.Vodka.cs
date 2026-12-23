@@ -254,7 +254,7 @@ public partial class MainWindow
     async Task DeployVodka(GitHubAsset? pinned = null, string? archive = null)
     {
         if (VodkaRuntime.Unsupported(VodkaCard) is {} error) { Status(error, true); return; }
-        // Pin the version displayed when clicked, even if GitHub is still responding.
+        // Pin the version displayed when clicked, even if a check is still running.
         var known = pinned ?? VodkaRuntime.PreferredOffer(vodkaOffer);
         if (vodkaChecking is {} pending)
         {
