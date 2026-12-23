@@ -218,10 +218,15 @@
                                 </Expander>
                                 <TextBlock x:Name="LanguageNote" Style="{StaticResource Help}" Margin="0,8,0,0"/>
                                 <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <StackPanel><TextBlock Text="步行与奔跑" Style="{StaticResource Label}"/><ComboBox x:Name="MovementSpeed" AutomationProperties.Name="步行与奔跑"/></StackPanel>
-                                    <StackPanel Grid.Column="2"><TextBlock Text="辅助瞄准" Style="{StaticResource Label}"/><ComboBox x:Name="Targeting" AutomationProperties.Name="辅助瞄准"/></StackPanel>
-                                    <StackPanel Grid.Column="4"><TextBlock Text="辅助强度" Style="{StaticResource Label}"/><ComboBox x:Name="AimStrength" AutomationProperties.Name="辅助强度"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="手柄冲刺方式" Style="{StaticResource Label}"/><ComboBox x:Name="SprintTrigger" AutomationProperties.Name="手柄冲刺方式" ToolTip="LARP 和 VODKA 共用。保存后下次启动游戏生效，键盘冲刺键不变。"/></StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="SprintNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel><TextBlock Text="辅助瞄准" Style="{StaticResource Label}"/><ComboBox x:Name="Targeting" AutomationProperties.Name="辅助瞄准"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="辅助强度" Style="{StaticResource Label}"/><ComboBox x:Name="AimStrength" AutomationProperties.Name="辅助强度"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="GameplayNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <DockPanel Margin="0,8,0,0">

@@ -623,9 +623,12 @@ public partial class MainWindow : Window
         RefreshTrainer();
         UpdateSaveButtons();
     }
+    bool TrainerSupported => VodkaSelected ? vodkaTrainerSupported : StoryTrainer.Supports(currentVersion);
+
     void RefreshTrainer()
     {
-        bool trainerSupported = VodkaSelected ? vodkaTrainerSupported : StoryTrainer.Supports(currentVersion);
+        bool trainerSupported = TrainerSupported;
+        DescribeSprint();
         bool available = VodkaSelected ? vodkaReady : !recovery && !needsRepair && !Switching;
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? "请先部署支持原生插件的 VODKA v0.7.1 或更新版本。" :
@@ -633,7 +636,7 @@ public partial class MainWindow : Window
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · " + (Releases.Packaged ? "内置，可离线安装。" : "首次安装需从作者发布页下载。") :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
             trainer.UpdateAvailable ? $"可更新至 Kerosene {StoryTrainer.Version}。" +
-                (trainer.Enabled && Releases.Packaged && trainer.QuickTools != TrainerQuickTools.Status.Damaged ? "下次启动游戏时自动升级。" : "保留设置和启用状态。") :
+                (trainer.CanAutoUpgrade ? "下次启动游戏时自动升级。" : "保留设置和启用状态。") :
             !trainer.HostHealthy ? "修改器主文件待修复。" :
             trainer.QuickTools == TrainerQuickTools.Status.Damaged ? "快捷工具已损坏，可离线修复。修复前会备份现有文件。" :
             !trainer.Enabled ? "已停用，保留修改器设置。" :
@@ -941,7 +944,7 @@ public partial class MainWindow : Window
             Status($"正在启动 {engine}…");
             bool rendered = await Game.Start(RootBox.Text, GameBox.Text, Value(ConsoleMode), Value(Input), Value(MonitorMode),
                 Value(MonitorSide) == "left", watch.Token, Observe,
-                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null, prefs.Gyro, prefs.ButtonPrompts);
+                (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null, prefs.Gyro, prefs.ButtonPrompts, prefs.Gameplay);
             if (VodkaSelected == useVodka)
                 Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
                     $"{engine} 仍在运行，尚未检测到主窗口出画面。可打开运行日志查看着色器编译进度。");

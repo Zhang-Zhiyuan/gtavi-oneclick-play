@@ -456,6 +456,14 @@ internal static class RuntimeChecks
 
     internal static void TrainerSettingsChecks(string root)
     {
+        var legacy = new StoryTrainer.State(true, true, false, TrainerQuickTools.Status.Outdated) { UpdateAvailable = true };
+        Check(legacy.CanAutoUpgrade == Releases.Packaged && !(legacy with { Enabled = false }).CanAutoUpgrade,
+            "only an enabled legacy trainer with a bundled upgrade can prepare sprint on launch");
+        foreach (var unavailable in new[] { TrainerQuickTools.Status.Conflict, TrainerQuickTools.Status.Damaged })
+        {
+            var blocked = legacy with { QuickTools = unavailable };
+            Check(!blocked.Healthy && !blocked.CanAutoUpgrade, $"an available host update cannot hide {unavailable} quick tools");
+        }
         string path = Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         const string bad = "Kerosene settings";
@@ -548,7 +556,8 @@ internal static class RuntimeChecks
         Check(LocalFiles.Hash(addon) == addonHash && File.ReadAllText(receipt).Trim() == addonHash,
             "an enabled legacy install migrates offline on the normal preparation path and can retry");
         foreach (string variable in new[] { "LARP_MANAGER_TEST_TRAINER_PREVIOUS", "LARP_MANAGER_TEST_TRAINER_14",
-            "LARP_MANAGER_TEST_TRAINER_142", "LARP_MANAGER_TEST_TRAINER_143" })
+            "LARP_MANAGER_TEST_TRAINER_142", "LARP_MANAGER_TEST_TRAINER_143", "LARP_MANAGER_TEST_TRAINER_144",
+            "LARP_MANAGER_TEST_TRAINER_145" })
         {
             if (Environment.GetEnvironmentVariable(variable) is not string previous) continue;
             File.Copy(previous, addon, true); File.Delete(receipt);

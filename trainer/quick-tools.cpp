@@ -30,6 +30,7 @@ Ped currentPlayer() {
 }
 #include "quick-weapons.h"
 #include "quick-vehicles.h"
+#include "quick-sprint.h"
 
 Vehicle currentVehicle(Ped p) {
     // The game can return the previous vehicle's valid handle after the player gets out.
@@ -192,6 +193,7 @@ bool addExistingTools(const KeroseneApiV1* api, KeroMenu page) {
 }
 void tick(void*, double dt) {
     if (!host) return;
+    padSprint::update(host, dt);
     checkRepair(dt);
     quickVehicles::tick(dt);
 }
@@ -209,7 +211,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAdd
     info->abi_minor = KEROSENE_ADDON_ABI_MINOR;
     std::snprintf(info->id, sizeof(info->id), "gtavi.oneclick.quicktools");
     std::snprintf(info->name, sizeof(info->name), "一键玩快捷工具");
-    std::snprintf(info->version, sizeof(info->version), "1.4.4");
+    std::snprintf(info->version, sizeof(info->version), "1.4.6");
     return KEROSENE_OK;
 }
 
@@ -221,6 +223,9 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
         return KEROSENE_ERROR;
     }
     host = api;
+    wchar_t requested[2]{};
+    padSprint::configure(api, GetEnvironmentVariableW(L"GTAVI_ONECLICK_PAD_SPRINT", requested, 2) == 1 &&
+        requested[0] == L'1');
     canRestoreTime = false;
     repair = {};
     void* c = api->context;
@@ -234,6 +239,7 @@ extern "C" KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const Keros
 }
 
 extern "C" KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown() {
+    padSprint::configure(nullptr, false);
     repair = {};
     quickVehicles::shutdown();
     host = nullptr;

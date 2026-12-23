@@ -210,6 +210,28 @@ internal static partial class VodkaChecks
                 "VODKA language uses the shared game profile without writing LARP graphics");
             Check(Program.ReadGameplay(shared) == (3,0,4) && Choice("AimStrength").IsEnabled,
                 "VODKA direct mouse saves the same assisted gameplay profile");
+            var trigger = Choice("SprintTrigger");
+            trigger.SelectedIndex = 1;
+            Choice("EngineBox").SelectedIndex = 0;
+            Check(trigger.SelectedIndex == 1 && Choice("MovementSpeed").SelectedIndex == 0,
+                "VODKA shares the pending full-stick choice with LARP");
+            Choice("EngineBox").SelectedIndex = 1;
+            Save();
+            Check(Preferences.Load(home).Gameplay == new GameplayOptions(SprintTrigger:"tilt") && Program.ReadGameplay(shared) == (3,0,4),
+                "VODKA persists the same controller sprint option without changing the shared aim settings");
+            var reopened = new MainWindow(Preferences.Load(home), service, false, home, [Old]);
+            try
+            {
+                Check(((ComboBox)reopened.FindName("SprintTrigger")).Text.Contains("推满") &&
+                    ((TextBlock)reopened.FindName("SprintNote")).Text.Contains("快捷工具"),
+                    "VODKA restores full-stick and explains the missing tools on restart");
+            }
+            finally { reopened.Close(); }
+            trigger.SelectedIndex = 0;
+            Save();
+            Check(Preferences.Load(home).Gameplay == new GameplayOptions() && Program.ReadGameplay(shared) == (3,0,4) &&
+                ((TextBlock)win.FindName("SprintNote")).Text.Contains("按下左摇杆"),
+                "switching VODKA back to native click leaves movement and aim intact");
             Choice("Targeting").SelectedIndex = 3;
             Check(!Choice("AimStrength").IsEnabled, "keeping the game's aim setting also keeps its strength");
             Choice("Targeting").SelectedIndex = 0;

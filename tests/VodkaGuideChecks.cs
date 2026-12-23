@@ -27,7 +27,7 @@ internal static partial class VodkaChecks
             Value(guide,"剧情接管 · 左杆上下")=="W  ·  S" &&
             Value(guide,"临时恢复左杆")=="ALT + W  ·  ALT + S", "driving does not advertise W/S as left stick without the modifier");
         Check(Value(guide,"菜单确认 A / 返回 B")=="空格/Enter  ·  CTRL/退格" &&
-            Value(guide,"奔跑 LS / 回看 RS")=="SHIFT  ·  C" && Value(guide,"跳跃 A / 蹲下 B")=="空格/Enter  ·  CTRL/退格",
+            Value(guide,"冲刺 LS / 回看 RS")=="SHIFT  ·  C" && Value(guide,"跳跃 A / 蹲下 B")=="空格/Enter  ·  CTRL/退格",
             "menu and default on-foot actions show their respective preferred keys");
         Check(Value(guide,"手刹 / 喇叭")=="空格  ·  G" && Value(guide,"车内低头 B / 动作 X")=="退格  ·  B/鼠标中键" &&
             Value(guide,"船只跳跃 X")=="B/鼠标中键", "land and boat literal buttons exclude consumed modifiers");

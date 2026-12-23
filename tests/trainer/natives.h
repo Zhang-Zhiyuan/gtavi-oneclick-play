@@ -64,3 +64,37 @@ namespace CLOCK {
 }
 #include "weapons-natives.h"
 #include "vehicles-natives.h"
+
+namespace sprintWorld {
+    inline float horizontal = 0, vertical = -1;
+    inline int requests = 0;
+    inline bool gameplay = true, airborne = false, fighting = false, swimming = false, crouching = false;
+    inline bool sprinting = false, blockedInput = false;
+}
+namespace CAM { inline BOOL IS_GAMEPLAY_CAM_RENDERING() { return sprintWorld::gameplay; } }
+namespace ENTITY { inline float GET_ENTITY_SPEED(Entity) { return world::speed; } }
+namespace PED {
+    inline BOOL IS_PED_ON_FOOT(Entity) { return !world::inVehicle; }
+    inline BOOL IS_PED_SWIMMING(Entity) { return sprintWorld::swimming; }
+    inline BOOL IS_PED_DUCKING(Entity) { return sprintWorld::crouching; }
+    inline BOOL IS_PED_CLIMBING(Entity) { return sprintWorld::airborne; }
+    inline BOOL IS_PED_RAGDOLL(Entity) { return sprintWorld::airborne; }
+    inline BOOL IS_PED_JUMPING(Entity) { return sprintWorld::airborne; }
+    inline BOOL IS_PED_FALLING(Entity) { return sprintWorld::airborne; }
+    inline BOOL IS_PED_VAULTING(Entity) { return sprintWorld::airborne; }
+    inline BOOL IS_PED_IN_MELEE_COMBAT(Entity) { return sprintWorld::fighting; }
+    inline BOOL IS_PED_RELOADING(Entity) { return sprintWorld::fighting; }
+    inline BOOL IS_PED_SHOOTING(Entity) { return sprintWorld::fighting; }
+}
+namespace TASK { inline BOOL IS_PED_SPRINTING(Entity) { return sprintWorld::sprinting; } }
+namespace PAD {
+    inline BOOL IS_CONTROL_PRESSED(int, Hash) { return sprintWorld::blockedInput; }
+    inline float GET_CONTROL_NORMAL(int, Hash key) {
+        return key == 0x4d8fb4c1u ? sprintWorld::horizontal : key == 0xfda83190u ? sprintWorld::vertical : 0.f;
+    }
+    inline BOOL SET_CONTROL_VALUE_NEXT_FRAME(int index, Hash key, float value) {
+        if (index != 0 || key != 0x8ffc75d6u || value != 1.f) return FALSE;
+        ++sprintWorld::requests;
+        return TRUE;
+    }
+}

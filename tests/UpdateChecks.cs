@@ -427,14 +427,26 @@ internal static class UpdateChecks
         Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
             "live launcher API and rate-limited website agree: "+launcher.Tag);
         var folder=Path.Combine(home,"vodka");
-        var vodka=await Task.WhenAll(new VodkaRuntime(folder,api.Feed).Latest(default),
-            new VodkaRuntime(folder,site.Feed).Latest(default));
-        Check(!vodka[0].Preview && !vodka[1].Preview && vodka[0].Tag==vodka[1].Tag &&
-              vodka[0].Name==VodkaRuntime.AssetName && vodka[1].Name==VodkaRuntime.AssetName &&
-              vodka[0].Bytes==vodka[1].Bytes && vodka[0].Sha256==vodka[1].Sha256,
-            $"live VODKA API and rate-limited website agree: {vodka[0].Tag} ({vodka[0].Bytes} bytes)");
-        if (Releases.BundledVodka?.Tag==vodka[0].Tag)
-            Check(Releases.IsBundledVodka(vodka[0]), "VODKA release matches the embedded archive");
+        try
+        {
+            var official=await new VodkaRuntime(folder,api.Feed).Latest(default);
+            var fallbackVodka=await new VodkaRuntime(folder,site.Feed).Latest(default);
+            Check(!official.Preview && !fallbackVodka.Preview && official.Tag==fallbackVodka.Tag &&
+                official.Name==VodkaRuntime.AssetName && fallbackVodka.Name==VodkaRuntime.AssetName &&
+                official.Bytes==fallbackVodka.Bytes && official.Sha256==fallbackVodka.Sha256,
+                $"live VODKA API and rate-limited website agree: {official.Tag} ({official.Bytes} bytes)");
+            if (Releases.BundledVodka?.Tag==official.Tag)
+                Check(Releases.IsBundledVodka(official), "VODKA release matches the embedded archive");
+        }
+        catch(HttpRequestException e) when(e.StatusCode==HttpStatusCode.UnavailableForLegalReasons)
+        {
+            Console.WriteLine("SKIP VODKA online release comparison: HTTP 451");
+            if (Releases.BundledVodka is not {} pin) throw;
+            var archive=Path.Combine(home,"vodka-pinned.zip");
+            Check(await Releases.CopyBundledVodka(pin,archive,default) &&
+                new FileInfo(archive).Length==pin.Bytes && LocalFiles.Hash(archive)==pin.Sha256,
+                $"VODKA embedded archive size and digest verified independently: {pin.Tag}");
+        }
         foreach(var gpu in new[]{GpuPlatform.Nvidia,GpuPlatform.Amd})
         foreach(var channel in new[]{"stable","preview"})
         {

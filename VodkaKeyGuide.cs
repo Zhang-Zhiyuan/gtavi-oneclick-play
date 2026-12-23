@@ -174,7 +174,7 @@ internal sealed class VodkaKeyGuide
         var control = new Section(synced ? "步行 · 默认手柄布局" : "步行与互动",
             new("移动  ↑ ← ↓ →", string.Join("  ", new[]{"MoveUp","MoveLeft","MoveDown","MoveRight"}.Select(All)),
                 caps.StickCap("MoveUp","MoveLeft","MoveDown","MoveRight")),
-            ButtonsRow(synced ? "奔跑 LS / 回看 RS" : "按下左杆 / 右杆","LS","RS"),
+            ButtonsRow(synced ? "冲刺 LS / 回看 RS" : "按下左杆 / 右杆","LS","RS"),
             ButtonsRow(synced ? "跳跃 A / 蹲下 B" : "手柄 A / B","A","B"),
             Button(synced ? "近战 X" : "X 动作","X"), Button("Y 互动","Y"),
             ButtonsRow("LB  /  RB","LB","RB"), ButtonsRow("LT  /  RT","LT","RT"),

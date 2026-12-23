@@ -25,6 +25,39 @@ internal static partial class Program
         GameTextLanguage.Apply(root, null, auto);
         Check(Get(root, slot).Highest == 1 && Digest(Get(root,slot)) == digest, "unchanged launch is a no-op");
 
+        var sprint = auto with { SprintTrigger = "tilt" };
+        string legacyHome = Path.Combine(home, "legacy-sprint");
+        LocalFiles.Text(Preferences.FilePath(legacyHome), """{"Gameplay":{"Movement":"sprint","Targeting":"partial","Strength":"2"}}""");
+        var migrated = Preferences.Load(legacyHome);
+        Check(migrated.Gameplay == new GameplayOptions("run","partial","2","tilt"),
+            "1.18.17 full-stick migrates to Run and tilt without changing aim");
+        migrated.Gameplay = migrated.Gameplay with { SprintTrigger = "press" };
+        migrated.Store(legacyHome);
+        Check(Preferences.Load(legacyHome).Gameplay == new GameplayOptions("run","partial","2","press"),
+            "manual selection survives reload after legacy full-stick migration");
+        LocalFiles.Text(Preferences.FilePath(legacyHome), """{"Gameplay":{"Movement":"run"}}""");
+        Check(Preferences.Load(legacyHome).Gameplay == auto && auto.SprintTrigger == "press" &&
+            (auto with { SprintTrigger = "invalid" }).Normalize() == auto,
+            "ordinary Run, absent and unknown triggers use the native stick click");
+        Check(sprint.Normalize() == sprint && sprint.Managed, "controller sprint survives normalization");
+        GameTextLanguage.Apply(root, null, sprint);
+        GameTextLanguage.Apply(root, null, keep with { SprintTrigger = "tilt" });
+        Check(Get(root,slot).Highest == 1 && Digest(Get(root,slot)) == digest && ReadGameplay(root) == (3,0,4),
+            "sprint uses native Run without rewriting the existing save or aim controls");
+        var worker = new System.Diagnostics.ProcessStartInfo();
+        sprint.SetSprintRequest(worker);
+        Check(worker.Environment["GTAVI_ONECLICK_PAD_SPRINT"] == "1", "explicit sprint requests the controller helper");
+        auto.SetSprintRequest(worker);
+        Check(!worker.Environment.ContainsKey(GameplayOptions.SprintVariable), "selecting click clears previous full-stick request");
+        foreach (string movement in new[] { "run", "jog", "fast", "walk", "keep", "unknown" })
+        {
+            (sprint with { Movement = movement }).SetSprintRequest(worker);
+            Check(worker.Environment[GameplayOptions.SprintVariable] == "1", "tilt independent of speed for " + movement);
+            new GameplayOptions(movement).SetSprintRequest(worker);
+            Check(!worker.Environment.ContainsKey("GTAVI_ONECLICK_PAD_SPRINT"),
+                "no inherited auto sprint for " + movement);
+        }
+
         GameTextLanguage.Apply(root, "zh-hans", new("jog","partial","2"));
         Check(Get(root,slot).Highest == 2 && GameTextLanguage.Read(root) == "zh-hans" &&
             ReadGameplay(root) == (2,1,2), "one revision updates both language and controls");

@@ -17,7 +17,9 @@ internal static class StoryTrainer
     internal readonly record struct State(bool Installed, bool Enabled, bool HostHealthy, TrainerQuickTools.Status QuickTools)
     {
         internal bool UpdateAvailable { get; init; }
-        internal bool Healthy => HostHealthy && QuickTools is not (TrainerQuickTools.Status.Damaged or TrainerQuickTools.Status.Conflict);
+        bool ToolsRecoverable => QuickTools is not (TrainerQuickTools.Status.Damaged or TrainerQuickTools.Status.Conflict);
+        internal bool Healthy => HostHealthy && ToolsRecoverable;
+        internal bool CanAutoUpgrade => Enabled && UpdateAvailable && ToolsRecoverable && Releases.Packaged;
     }
     internal static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
     // SHA-256 of the stock engines in the two official Windows FULL archives.
@@ -282,7 +284,7 @@ internal static class StoryTrainer
         if (!Releases.Packaged || !Enabled(root) || (vodka == null && !Supports(LocalFiles.VersionAt(root)))) return;
         if (Receipt(Folder(root)) != PreviousPackage) return;
         var before = Read(root);
-        if (!before.UpdateAvailable || before.QuickTools is TrainerQuickTools.Status.Damaged or TrainerQuickTools.Status.Conflict) return;
+        if (!before.CanAutoUpgrade) return;
         CheckOtherHosts(root, CompatibleEngine(root, vodka));
         Deploy(root, before, BundledPackage(), false, CancellationToken.None);
     }

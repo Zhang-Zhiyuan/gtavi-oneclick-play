@@ -124,13 +124,15 @@ public static class Game
 
     public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
         bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null,
-        Action<int, string>? onLog = null, Preferences? vodka = null, GyroOptions? gyro = null, string? prompts = null)
+        Action<int, string>? onLog = null, Preferences? vodka = null, GyroOptions? gyro = null, string? prompts = null,
+        GameplayOptions? gameplay = null)
     {
         ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
         GyroRuntime.SetRequest(start, gyro ?? vodka?.Gyro);
+        (gameplay ?? vodka?.Gameplay ?? new GameplayOptions()).SetSprintRequest(start);
         start.Environment["LARP_MANAGER_VODKA_GUIDE"] = vodka?.VodkaKeyGuideEnabled == true ? "1" : "0";
         if (vodka != null) game = Path.GetFullPath(game);
         string engineRoot = vodka?.VodkaRoot ?? root;

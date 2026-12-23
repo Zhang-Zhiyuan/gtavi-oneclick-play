@@ -145,5 +145,17 @@ int main() {
         } else assert(actions.size() == 11 && pickers.size() == 2);
     }
     kerosene_addon_shutdown();
+    // Exercise the same environment read used by both engine workers on each launch.
+    api.get_state = [](void*) -> uint32_t { return 0; };
+    api.pad_state = [](void*, KeroPadStateV1*) -> int32_t { return KEROSENE_OK; };
+    for (const wchar_t* request : {L"1", L"", L"1", L"0", L"10"}) {
+        assert(SetEnvironmentVariableW(L"GTAVI_ONECLICK_PAD_SPRINT", *request ? request : nullptr));
+        actions.clear(); rows.clear(); pickers.clear();
+        assert(kerosene_addon_init(&api) == KEROSENE_OK);
+        assert(padSprint::enabled == (std::wstring(request) == L"1"));
+        kerosene_addon_shutdown();
+        assert(!padSprint::enabled);
+    }
+    std::puts("Controller sprint on, native click, re-enable and invalid requests passed across add-on restarts.");
     std::puts("Story tools, weapon and vehicle controls, page limits 8-13, menu events and late callbacks after shutdown passed.");
 }

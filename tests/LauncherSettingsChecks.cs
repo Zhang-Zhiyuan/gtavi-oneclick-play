@@ -80,7 +80,8 @@ internal static class LauncherSettingsChecks
         var initial = Picture.Recommended with { Fps = "60" };
         initial.Store(root);
         GameTextLanguage.Apply(root, "en");
-        var window = new MainWindow(prefs, new Releases(Path.Combine(home, "cache")), false, home,
+        var service = new Releases(Path.Combine(home, "cache"));
+        var window = new MainWindow(prefs, service, false, home,
             [new GraphicsCard("NVIDIA GeForce RTX 2080 Ti", GpuPlatform.Nvidia, 11UL << 30)]);
         ComboBox Choice(string name) => (ComboBox)window.FindName(name);
         void Save() => ((Button)window.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -137,7 +138,26 @@ internal static class LauncherSettingsChecks
             Check(Preferences.Load(home).ButtonPrompts == "playstation", "LARP persists PlayStation symbols across saves");
             Check(Program.ReadGameplay(root) == (3, 0, 4) && Choice("MovementSpeed").SelectedIndex == 0 &&
                 Choice("Targeting").SelectedIndex == 0, "LARP saves Run, Lock-On and strength four with game language");
+            var trigger = Choice("SprintTrigger");
+            Check(trigger.Items.Count == 2 && trigger.SelectedIndex == 0 && trigger.Text.Contains("按下") &&
+                Choice("MovementSpeed").Items.Count == 5, "native stick click is separate from movement speed");
+            trigger.SelectedIndex = 1;
+            Check(((TextBlock)window.FindName("SprintNote")).Text.Contains("不支持修改器"),
+                "LARP warns when the selected engine cannot provide full-stick sprint");
+            Save();
+            Check(Preferences.Load(home).Gameplay == new GameplayOptions(SprintTrigger:"tilt") && Program.ReadGameplay(root) == (3,0,4),
+                "LARP remembers controller sprint while preserving native Run and aim settings");
+            var reopened = Reopen();
+            try
+            {
+                Check(((ComboBox)reopened.FindName("SprintTrigger")).SelectedIndex == 1 &&
+                    ((ComboBox)reopened.FindName("MovementSpeed")).SelectedIndex == 0,
+                    "reopening LARP restores full-stick and Run separately");
+            }
+            finally { reopened.Close(); }
             Choice("MovementSpeed").SelectedIndex = 1;
+            Check(trigger.SelectedIndex == 1, "changing movement speed keeps the selected sprint trigger");
+            trigger.SelectedIndex = 0;
             Choice("Targeting").SelectedIndex = 1;
             Choice("AimStrength").SelectedIndex = 2;
             var expectedGyro = GyroRuntime.Available ? new GyroOptions { Mode=2, Gain=125, InvertY=true } : new();
@@ -168,7 +188,6 @@ internal static class LauncherSettingsChecks
             Check(Picture.Load(root) is { Upscaler: "dlss", FrameGeneration: "3x", Generator: CommunityDlssg.Provider,
                 Reflex: "on", Resolution: "2560x1440" }, "returning from Radeon restores pending DLSS and preserves edits in the preview");
 
-            var service = new Releases(Path.Combine(home, "cache"));
             MainWindow Reopen() => new(Preferences.Load(home), service, false, home,
                 [new GraphicsCard("NVIDIA GeForce RTX 2080 Ti", GpuPlatform.Nvidia, 11UL << 30)]);
             MainWindow locked;
@@ -200,6 +219,14 @@ internal static class LauncherSettingsChecks
             upgrade.Close();
             LocalFiles.Text(Path.Combine(root, "BUILD.txt"), "LarpCity v1.3.1 Windows NVIDIA");
             var newer = Reopen();
+            var sprintChoice = (ComboBox)newer.FindName("SprintTrigger");
+            var sprintHint = (TextBlock)newer.FindName("SprintNote");
+            sprintChoice.SelectedIndex = 1;
+            Check(sprintHint.Text.Contains("修复") && !sprintHint.Text.Contains("0.12"),
+                "a damaged trainer does not advertise active tilt sprint");
+            sprintChoice.SelectedIndex = 0;
+            Check(sprintHint.Text.Contains("按下左摇杆") && !sprintHint.Text.Contains("修复"),
+                "native stick click needs no trainer repair");
             bool HasWide(ComboBox box) => box.Items.Cast<object>().Any(o => o.ToString() == "3840 × 1200");
             Check(HasWide((ComboBox)newer.FindName("Resolution")) && !HasWide(Choice("Resolution")),
                 "only compatible runtime builds offer the new wide resolution");

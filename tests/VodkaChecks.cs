@@ -23,6 +23,8 @@ internal static partial class VodkaChecks
         public string Digest => Convert.ToHexString(SHA256.HashData(Zip)).ToLowerInvariant();
         public bool Corrupt;
         public bool Offline;
+        public bool Restricted;
+        public int RestrictedRequests;
         public int Requests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
@@ -31,6 +33,11 @@ internal static partial class VodkaChecks
             var uri = req.RequestUri!;
             if (Offline || uri.AbsolutePath.Contains("/"+GitHubReleases.Launcher+"/"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            if (Restricted)
+            {
+                RestrictedRequests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.UnavailableForLegalReasons));
+            }
             if (uri.Host == "api.github.com" && uri.AbsolutePath == "/repos/skuza-oss/vodka/releases/latest")
             {
                 var assets = new[]{ new { name="vodka-win64.zip",size=Zip.Length,id=1,digest="sha256:"+Digest } };
@@ -399,6 +406,19 @@ internal static partial class VodkaChecks
             source.Tag="v9.0.0";
             CheckUpdates();
             Check(version.Text==source.Tag && action.IsEnabled,"newer official VODKA overrides the bundle");
+            source.Restricted=true;
+            CheckUpdates();
+            Check(source.RestrictedRequests==1 && version.Text==bundled.Tag && note.Text.Contains("451") &&
+                action.IsEnabled && ((Button)window.FindName("PlayButton")).IsEnabled,
+                "VODKA reports HTTP 451 without stale offers, retrying on the website or blocking local play");
+            var automatic=(Task)typeof(MainWindow).GetMethod("CheckVodka",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(window,[true])!;
+            Check(automatic.IsCompletedSuccessfully && source.RestrictedRequests==1 && note.Text.Contains("451"),
+                "automatic engine checks respect the VODKA cooldown");
+            source.Restricted=false;
+            CheckUpdates();
+            Check(version.Text==source.Tag && !note.Text.Contains("451"),
+                "manual VODKA check can recover immediately and clears the warning");
             source.Offline=true;
             CheckUpdates();
             Check(version.Text==bundled.Tag && action.IsEnabled && note.Text.Contains("失败"),

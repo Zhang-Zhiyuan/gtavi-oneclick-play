@@ -224,18 +224,18 @@ public partial class MainWindow
     }
     async Task CheckVodka(bool automatic)
     {
-        if (automatic && vodkaOffer != null && LauncherUpdate.Recent(vodkaChecked)) return;
+        // A 451 also has a short cooldown. Manual checks always run immediately.
+        if (automatic && LauncherUpdate.Recent(vodkaChecked)) return;
         vodkaChecking?.Cancel();
         using var operation = new CancellationTokenSource();
         vodkaChecking = operation;
-        vodkaError = null;
         Refresh();
         try
         {
             // Release discovery is independent of the current install location.
             var found = await new VodkaRuntime(releases.Home, releases.Feed).Latest(operation.Token);
             if (vodkaChecking == operation && !closing && VodkaSelected)
-            { vodkaOffer = found; vodkaChecked = DateTimeOffset.UtcNow; if (!busy) Status("已检查 VODKA 官方发布。"); }
+            { vodkaOffer = found; vodkaError = null; vodkaChecked = DateTimeOffset.UtcNow; if (!busy) Status("已检查 VODKA 官方发布。"); }
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
         catch (Exception ex)
@@ -243,8 +243,10 @@ public partial class MainWindow
             if (vodkaChecking == operation && !closing && VodkaSelected)
             {
                 vodkaOffer = null;
-                vodkaChecked = default;
-                vodkaError = "检查 VODKA 失败。" + ex.Message + " ";
+                bool restricted = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.UnavailableForLegalReasons };
+                vodkaChecked = restricted ? DateTimeOffset.UtcNow : default;
+                vodkaError = restricted ? "VODKA 官方发布页访问受限（HTTP 451），未能确认最新版本。" :
+                    "检查 VODKA 失败。" + ex.Message + " ";
             }
         }
         finally { if (vodkaChecking == operation) { vodkaChecking = null; if (!closing) Refresh(); } }
