@@ -611,7 +611,7 @@ internal static class RuntimeChecks
             "an enabled legacy install migrates offline on the normal preparation path and can retry");
         foreach (string variable in new[] { "LARP_MANAGER_TEST_TRAINER_PREVIOUS", "LARP_MANAGER_TEST_TRAINER_14",
             "LARP_MANAGER_TEST_TRAINER_142", "LARP_MANAGER_TEST_TRAINER_143", "LARP_MANAGER_TEST_TRAINER_144",
-            "LARP_MANAGER_TEST_TRAINER_145", "LARP_MANAGER_TEST_TRAINER_146" })
+            "LARP_MANAGER_TEST_TRAINER_145", "LARP_MANAGER_TEST_TRAINER_146", "LARP_MANAGER_TEST_TRAINER_150" })
         {
             if (Environment.GetEnvironmentVariable(variable) is not string previous) continue;
             File.Copy(previous, addon, true); File.Delete(receipt);

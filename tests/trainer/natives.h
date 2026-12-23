@@ -90,6 +90,7 @@ namespace TASK { inline BOOL IS_PED_SPRINTING(Entity) { return sprintWorld::spri
 namespace aimWorld {
     inline bool aiming = false, gun = true, enemy = true, human = true, player = false, bone = true;
     inline bool lock = true, freeAim = false, cover = false, aimed = true;
+    inline Entity locked{3,0};
     inline int status = 2, probes = 0, inputs = 0;
     inline Vector3 joint{.2f,10.f,0,0};
     inline float inputX = 0, inputY = 0, nextX = 0, nextY = 0;
@@ -105,7 +106,10 @@ namespace CAM {
 }
 namespace PLAYER {
     inline int GET_PLAYER_INDEX() { return 0; }
-    inline BOOL GET_PLAYER_TARGET_ENTITY(int, Any out) { return aimWorld::acquire(out, aimWorld::lock); }
+    inline BOOL GET_PLAYER_TARGET_ENTITY(int, Any out) {
+        if (aimWorld::lock) *reinterpret_cast<Entity*>(out) = aimWorld::locked;
+        return aimWorld::lock;
+    }
     inline BOOL GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(int, Any out) { return aimWorld::acquire(out, aimWorld::freeAim); }
 }
 namespace WEAPON { inline BOOL IS_PED_ARMED(Entity, int flags) { return flags == 4 && aimWorld::gun; } }
@@ -115,8 +119,9 @@ namespace PED {
     inline BOOL IS_PED_HUMAN(Entity) { return aimWorld::human; }
     inline BOOL IS_PED_IN_COMBAT(Entity, Entity) { return aimWorld::enemy; }
     inline int GET_PED_BONE_INDEX(Entity, Hash) { return aimWorld::bone ? 8 : -1; }
-    inline Vector3 GET_PED_BONE_COORDS(Entity, Hash id, Vector3) {
+    inline Vector3 GET_PED_BONE_COORDS(Entity target, Hash id, Vector3) {
         auto v = aimWorld::joint;
+        if (target.b == 1) v.x *= -1;
         v.z += id == 0x34C53E77u ? .2f : -.2f;
         return v;
     }
@@ -127,7 +132,7 @@ namespace SHAPETEST {
     }
     inline int GET_SHAPE_TEST_RESULT(int, Any hit, Any, Any, Any entity, BOOL) {
         *reinterpret_cast<uint64_t*>(hit) = 1;
-        *reinterpret_cast<Entity*>(entity) = aimWorld::cover ? Entity{2,0} : Entity{3,0};
+        *reinterpret_cast<Entity*>(entity) = aimWorld::cover ? Entity{2,0} : aimWorld::locked;
         return aimWorld::status;
     }
 }
