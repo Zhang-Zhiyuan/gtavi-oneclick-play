@@ -40,7 +40,12 @@ foreach ($item in $pins) {
             try { Invoke-WebRequest -Uri $item.Url -OutFile $part -MaximumRedirection 0 }
             catch {
                 if ($_.Exception.Response.StatusCode -eq 451) { throw }
-                Invoke-WebRequest -Uri $item.Mirror -OutFile $part -MaximumRedirection 0
+                try { Invoke-WebRequest -Uri $item.Mirror -OutFile $part -MaximumRedirection 0 }
+                catch {
+                    if ($_.Exception.Response.StatusCode -eq 451 -or $item.Sha256 -ne '8661734d7297ecf32f295c882f81f193d0ed5b208aa2a840608133d46a92fb3c') { throw }
+                    # Historical snapshot only. Both byte count and SHA-256 remain mandatory below.
+                    Invoke-WebRequest -Uri 'https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/download/v0.9.2/vodka-win64.zip' -OutFile $part
+                }
             }
         }
         else { Invoke-WebRequest -Uri $item.Url -OutFile $part }

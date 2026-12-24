@@ -32,6 +32,7 @@ sealed class HardwareHud : Window
     readonly nint handle;
     static readonly Regex FrameTitle = new(@"\b(\d+(?:[.,]\d+)?)\s+fps\s+(\d+(?:[.,]\d+)?)\s+ms/frame\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    HostFrameLog? hostFrames;
     nint rateWindow;
     long nextSample;
 
@@ -89,11 +90,11 @@ sealed class HardwareHud : Window
     }
 
     public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform, bool onLeft,
-        bool hardware=true, string? bindings=null)
+        bool hardware=true, string? bindings=null, string? frameLog=null)
     {
         if (gameFinished.IsCompleted || (!hardware && bindings==null)) return;
         using var sensors = hardware ? new HardwareSensors(platform) : null;
-        var hud = new HardwareHud(bindings);
+        var hud = new HardwareHud(bindings) { hostFrames = frameLog == null ? null : new(frameLog) };
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(bindings==null ? 250 : 32) };
         timer.Tick += (_, _) =>
@@ -196,7 +197,7 @@ sealed class HardwareHud : Window
         if (bindings!=null) nextHardware=now+240;
         if (!showGuide && sensors!=null && (!IsVisible || now >= nextSample))
         {
-            string fps = ReadFrameRate(game, gamePid, ref rateWindow) ?? "基础帧率  等待数据 · F9 查看";
+            string fps = ReadFrameRate(game, gamePid, ref rateWindow) ?? hostFrames?.Read() ?? "基础帧率  等待数据 · F9 查看";
             output.Text = fps + Environment.NewLine + sensors.Read();
             nextSample = now + 1000;
         }

@@ -201,16 +201,18 @@ internal static class SharedSaves
 
     internal static void RequireVodkaStopped(string root)
     {
-        foreach (var process in Process.GetProcessesByName("vodka"))
+        foreach (string engine in new[] { "vodka", "larp", "tequila" })
+        foreach (var process in Process.GetProcessesByName(engine))
         using (process)
         {
             try
             {
-                if (LocalFiles.ProcessImagePath(process) is not {} file || Directory.GetParent(file) is not {} build ||
-                    !Guid.TryParseExact(build.Name, "N", out _) || build.Parent is not {} builds ||
+                if (LocalFiles.ProcessImagePath(process) is not {} file || Directory.GetParent(file) is not {} bin) continue;
+                var build = engine switch { "larp" => bin.Parent, "tequila" => bin.Parent?.Parent, _ => bin };
+                if (build == null || !Guid.TryParseExact(build.Name, "N", out _) || build.Parent is not {} builds ||
                     !Same(builds.Name, "builds") || builds.Parent is not {} install) continue;
                 if (Same(Target(NativeSaves.Profile(install.FullName)), NativeSaves.Profile(root)))
-                    throw new IOException("VODKA 正在使用这份共享存档，请先正常退出游戏。");
+                    throw new IOException("另一个引擎正在使用这份共享存档，请先正常退出游戏。");
             }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) when (process.HasExited) { }

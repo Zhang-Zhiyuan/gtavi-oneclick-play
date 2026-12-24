@@ -23,7 +23,7 @@ internal static partial class VodkaChecks
         public string Digest => Convert.ToHexString(SHA256.HashData(Zip)).ToLowerInvariant();
         public bool Corrupt;
         public bool Offline;
-        public bool Restricted;
+        public HttpStatusCode? Restriction;
         public int RestrictedRequests;
         public int Requests;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
@@ -33,10 +33,10 @@ internal static partial class VodkaChecks
             var uri = req.RequestUri!;
             if (Offline || uri.AbsolutePath.Contains("/"+GitHubReleases.Launcher+"/"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-            if (Restricted)
+            if (Restriction is {} restriction)
             {
                 RestrictedRequests++;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.UnavailableForLegalReasons));
+                return Task.FromResult(new HttpResponseMessage(restriction));
             }
             if (uri.Host == "git.vodka.build" && uri.AbsolutePath == "/api/v1/repos/skuza/vodka/releases/latest")
             {
@@ -214,7 +214,7 @@ internal static partial class VodkaChecks
         {
             int initialRequests=source.Requests;
             var future=offer with {Tag="v9.0.0"};
-            Check(pin.Tag=="v0.9.1" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
+            Check(pin.Tag=="v0.9.2" && pin.Name=="vodka-win64.zip" && !pin.Preview &&
                 VodkaRuntime.PreferredOffer(null)==pin && VodkaRuntime.PreferredOffer(offer)==pin,
                 "offline and stale feeds prefer the bundled stable VODKA");
             Check(VodkaRuntime.PreferredOffer(future)==future &&
@@ -248,13 +248,17 @@ internal static partial class VodkaChecks
             var v081 = pin with { Tag = "v0.8.1", Sha256 = "e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040" };
             var v090 = pin with { Tag = "v0.9.0", Sha256 = "c748557fd805ee45d5ee331cae6b08790b490f0882333018be9ce4759eaa437e" };
             VodkaBuild Installed(GitHubAsset a) => v072 with { Tag=a.Tag, ArchiveHash=a.Sha256.ToUpperInvariant() };
+            var v091 = pin with { Tag = "v0.9.1", Sha256 = "4d03d6493c246b33a69490f38fe852b56cd525ea1ff137b9d4b28b870410e068" };
+            Check(VodkaRuntime.ReusesShaderCache(Installed(v091),pin) && !VodkaRuntime.ReusesShaderCache(Installed(pin),v091)
+                  && !VodkaRuntime.ReusesShaderCache(Installed(v091),pin with { Sha256=source.Digest }),
+                  "0.9.2 reuses only verified 0.9.1 caches, never on rollback");
             Check(VodkaRuntime.ReusesShaderCache(Installed(v090),pin) && !VodkaRuntime.ReusesShaderCache(Installed(pin),v090)
                   && !VodkaRuntime.ReusesShaderCache(Installed(v090) with {ArchiveHash=source.Digest},pin),
-                  "0.9.1 reuses verified 0.9.0 shaders only on upgrade");
+                  "0.9.2 reuses verified 0.9.0 shaders only on upgrade");
             Check(VodkaRuntime.ReusesShaderCache(Installed(v081),pin) && VodkaRuntime.ReusesShaderCache(Installed(v077),pin)
                   && !VodkaRuntime.ReusesShaderCache(Installed(v076),pin) && !VodkaRuntime.ReusesShaderCache(Installed(pin),v081)
                   && !VodkaRuntime.ReusesShaderCache(Installed(v081),pin with {Sha256=source.Digest}),
-                  "verified 0.9.1 upgrade keeps compatible shaders while old formats, repacks and downgrades remain isolated");
+                  "verified 0.9.2 upgrade keeps compatible shaders while old formats, repacks and downgrades remain isolated");
             Check(VodkaRuntime.ReusesShaderCache(v072,v076) && VodkaRuntime.ReusesShaderCache(Installed(v075),v076),
                 "0.7.6 retains compatible 0.7.2 through 0.7.5 caches");
             Check(!VodkaRuntime.ReusesShaderCache(Installed(v076),v077) && !VodkaRuntime.ReusesShaderCache(Installed(v076),v081)
@@ -368,6 +372,9 @@ internal static partial class VodkaChecks
                 runtime.Command(first,game,"series-s","auto","off",Ada).Environment["LARP_FRAME_GENERATION"]=="off","off and FSR do not load community provider");
             Reject(()=>runtime.Command(second,game,"series-s","auto","community2",Old),
                 "a direct command also rejects an unavailable community provider");
+            Check(!runtime.Command(second,game,"series-s","auto","off",Ada).Environment.ContainsKey("LARP_LAZY_PIPELINES")
+                && runtime.Command(second,game,"series-s","auto","off",Ada,lazyPipelines:true).Environment["LARP_LAZY_PIPELINES"]=="1",
+                "VODKA uses native startup by default and enables selective warmup only on request");
             var relative=runtime.Command(second,Path.GetRelativePath(Environment.CurrentDirectory,game),"series-s","auto","off",Ada);
             Check(relative.Environment["LARP_GAME_DIR"]==game && relative.ArgumentList[1]==Path.Combine(game,LocalFiles.GameExe),
                 "relative game paths are resolved before switching to the versioned build directory");
@@ -414,19 +421,26 @@ internal static partial class VodkaChecks
             source.Tag="v9.0.0";
             CheckUpdates();
             Check(version.Text==source.Tag && action.IsEnabled,"newer official VODKA overrides the bundle");
-            source.Restricted=true;
-            CheckUpdates();
-            Check(source.RestrictedRequests==1 && version.Text==bundled.Tag && note.Text.Contains("451") &&
-                action.IsEnabled && ((Button)window.FindName("PlayButton")).IsEnabled,
-                "VODKA reports HTTP 451 without stale offers, retrying on the website or blocking local play");
-            var automatic=(Task)typeof(MainWindow).GetMethod("CheckVodka",
-                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(window,[true])!;
-            Check(automatic.IsCompletedSuccessfully && source.RestrictedRequests==1 && note.Text.Contains("451"),
-                "automatic engine checks respect the VODKA cooldown");
-            source.Restricted=false;
-            CheckUpdates();
-            Check(version.Text==source.Tag && !note.Text.Contains("451"),
-                "manual VODKA check can recover immediately and clears the warning");
+            foreach(var status in new[]{HttpStatusCode.UnavailableForLegalReasons,HttpStatusCode.Forbidden,
+                HttpStatusCode.Gone,HttpStatusCode.TooManyRequests})
+            {
+                source.Restriction=status;
+                source.RestrictedRequests=0;
+                CheckUpdates();
+                var expected=status==HttpStatusCode.UnavailableForLegalReasons?1:2;
+                Check(source.RestrictedRequests==expected && version.Text==bundled.Tag && note.Text.Contains($"HTTP {(int)status}") &&
+                    note.Text.Contains("未能确认最新版本") && ((TextBlock)window.FindName("ChannelCaption")).Text.Contains("内置") &&
+                    action.IsEnabled && ((Button)window.FindName("PlayButton")).IsEnabled,
+                    $"VODKA HTTP {(int)status} clears stale online offers, preserves play and respects the fallback policy");
+                var automatic=(Task)typeof(MainWindow).GetMethod("CheckVodka",
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(window,[true])!;
+                Check(automatic.IsCompletedSuccessfully && source.RestrictedRequests==expected && note.Text.Contains($"HTTP {(int)status}"),
+                    $"VODKA HTTP {(int)status} cooldown skips automatic retries");
+                source.Restriction=null;
+                CheckUpdates();
+                Check(version.Text==source.Tag && !note.Text.Contains("未能确认") && !((TextBlock)window.FindName("StatusText")).Text.Contains("暂停"),
+                    $"manual VODKA check after HTTP {(int)status} can recover immediately and clears the warning");
+            }
             source.Offline=true;
             CheckUpdates();
             Check(version.Text==bundled.Tag && action.IsEnabled && note.Text.Contains("失败"),
@@ -510,6 +524,7 @@ internal static partial class VodkaChecks
         Check(!((Button)amdWindow.FindName("PlayButton")).IsEnabled && !((Button)amdWindow.FindName("InstallButton")).IsEnabled &&
             ((TextBlock)amdWindow.FindName("ReleaseNote")).Text.Contains("RTX"),"unsupported hardware explains available engine and blocks launch");
         amdWindow.Close();
+        EngineChoices(home,game,service);
         var parityRoot = Path.Combine(home, "parity");
         try { Parity(parityRoot, game, app); }
         finally

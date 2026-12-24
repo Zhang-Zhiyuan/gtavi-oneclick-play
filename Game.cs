@@ -133,15 +133,18 @@ public static class Game
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
         GyroRuntime.SetRequest(start, gyro ?? vodka?.Gyro);
         (gameplay ?? vodka?.Gameplay ?? new GameplayOptions()).SetSprintRequest(start);
-        start.Environment["LARP_MANAGER_VODKA_GUIDE"] = vodka?.VodkaKeyGuideEnabled == true ? "1" : "0";
+        var kind = vodka?.Engine is "lmb" or "tequila" ? vodka.Engine : "vodka";
+        var profile = vodka?.Profile(kind);
+        start.Environment["LARP_MANAGER_LAZY_PIPELINES"] = kind != "tequila" && profile?.VodkaLazyPipelines == true ? "1" : "0";
+        start.Environment["LARP_MANAGER_VODKA_GUIDE"] = kind == "vodka" && profile?.VodkaKeyGuideEnabled == true ? "1" : "0";
         if (vodka != null) game = Path.GetFullPath(game);
-        string engineRoot = vodka?.VodkaRoot ?? root;
-        string name = vodka == null ? "LARP" : "VODKA";
-        foreach (var arg in new[] { vodka == null ? "--run-game" : "--run-vodka", root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
+        string engineRoot = profile?.VodkaRoot ?? root;
+        string name = vodka == null ? "LARP" : VodkaRuntime.NameFor(kind);
+        foreach (var arg in new[] { vodka == null ? "--run-game" : "--run-" + kind, root, game, console, input, id, PerformanceMode.Normalize(monitorMode),
             hudOnLeft ? "left" : "right", "--report-start" }) start.ArgumentList.Add(arg);
-        if (vodka != null)
-            foreach (var arg in new[] { engineRoot, vodka.VodkaResolution, vodka.VodkaFrames, vodka.VodkaFps, vodka.VodkaStreamBudget,
-                         vodka.VodkaFollowLarpKeys ? "larp" : "independent" })
+        if (profile != null)
+            foreach (var arg in new[] { engineRoot, profile.VodkaResolution, profile.VodkaFrames, profile.VodkaFps, profile.VodkaStreamBudget,
+                         profile.VodkaFollowLarpKeys ? "larp" : "independent" })
                 start.ArgumentList.Add(arg);
         start.ArgumentList.Add("--prompts=" + PromptChoice(prompts ?? vodka?.ButtonPrompts));
         var started = DateTimeOffset.UtcNow;
@@ -160,10 +163,15 @@ public static class Game
         using (engine)
         {
             onStarted?.Invoke();
+            string? frameLog = null;
             if (reply.LogName is { } logName && Path.GetFileName(logName) == logName &&
                 logName.EndsWith("-" + id[..8] + ".log", StringComparison.Ordinal))
-                onLog?.Invoke(engine.Id, Path.Combine(engineRoot, "logs", logName));
-            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null, crashRoot: engineRoot, started: started);
+            {
+                string path = Path.Combine(engineRoot, "logs", logName);
+                onLog?.Invoke(engine.Id, path);
+                if (kind is "lmb" or "tequila") frameLog = path;
+            }
+            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && kind == "vodka", crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog);
         }
     }
 
@@ -177,7 +185,7 @@ public static class Game
             if (prompts != PromptChoice(prompts)) return 2;
             args = args[..^1];
         }
-        bool isVodka = args.Length > 0 && args[0] == "--run-vodka";
+        bool isVodka = args.Length > 0 && args[0] is "--run-vodka" or "--run-lmb" or "--run-tequila";
         if ((isVodka ? args.Length is not (14 or 15) : args.Length is < 6 or > 9) ||
             (isVodka && args.Length == 15 && args[14] is not ("larp" or "independent")) || !Guid.TryParseExact(args[5], "N", out _) ||
             args.Length >= 9 && args[8] != "--report-start") return 2;
@@ -195,14 +203,14 @@ public static class Game
         try
         {
             string root = LocalFiles.BasePath(args[1]);
-            var vodka = isVodka ? new VodkaRuntime(args[9], new Releases().Feed) : null;
+            var vodka = isVodka ? new VodkaRuntime(args[9], new Releases().Feed, args[0][6..]) : null;
             string game = LocalFiles.BasePath(args[2]);
             string engineRoot = vodka?.Root ?? root;
             if (vodka == null) new Installer(root).Recover();
             else
             {
                 vodka.ValidateLocation(root, game);
-                if (!vodka.Managed || !LocalFiles.GameExists(game)) throw new IOException("请检查 VODKA 和游戏本体目录。");
+                if (!vodka.Managed || !LocalFiles.GameExists(game)) throw new IOException($"请检查 {vodka.Name} 和游戏本体目录。");
             }
             string? engineVersion;
             GpuPlatform? platform;
@@ -221,27 +229,29 @@ public static class Game
                     vodka.RequireStopped();
                     var card = VodkaRuntime.Card(cards);
                     if (VodkaRuntime.Unsupported(card) is {} issue) throw new IOException(issue);
-                    var build = vodka.Installed() ?? throw new IOException("请先部署 VODKA。");
-                    if (!vodka.Ready(build)) throw new IOException("VODKA 运行文件不完整，请先校验并修复。");
+                    var build = vodka.Installed() ?? throw new IOException($"请先部署 {vodka.Name}。");
+                    if (!vodka.Ready(build)) throw new IOException($"{vodka.Name} 运行文件不完整，请先校验并修复。");
                     SharedSaves.ConnectLocked(root, vodka, default);
-                    start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13], prompts);
-                    bool follow = args.Length == 15 ? args[14] == "larp" : Preferences.Load().VodkaFollowLarpKeys;
+                    start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13], prompts,
+                        lazyPipelines: Environment.GetEnvironmentVariable("LARP_MANAGER_LAZY_PIPELINES") == "1");
+                    bool follow = args.Length == 15 ? args[14] == "larp" : Preferences.Load().Profile(vodka.Engine).VodkaFollowLarpKeys;
                     if (args[4] != "pad")
-                        start.Environment["LARP_MNK_BINDINGS"] = VodkaBindings.ApplyLocked(root, vodka, args[4], follow);
+                        start.Environment[vodka.BindingsVariable] = VodkaBindings.ApplyLocked(root, vodka, args[4], follow);
                     start.RedirectStandardOutput = start.RedirectStandardError = true;
                     LocalFiles.NoLinks(vodka.CacheFor(build));
                     Directory.CreateDirectory(vodka.CacheFor(build));
                     if (VodkaRuntime.SupportsTrainer(build)) StoryTrainer.UpgradeEnabledLocked(root, vodka);
-                    StoryTrainer.PrepareVodka(root, vodka, build, start,
+                    if (vodka.Portable) trainerMount = vodka.PreparePortable(root, build, start);
+                    else StoryTrainer.PrepareVodka(root, vodka, build, start,
                         args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");
                     string? trainerKey = null;
-                    if (start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
+                    if (!vodka.Portable && start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
                     {
                         try { trainerKey = TrainerMenuKey.Read(root, true).Key; }
                         catch (InvalidDataException) { trainerKey = TrainerMenuKey.Default; } // Leave unsupported settings encodings intact.
                     }
-                    menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
-                    engineVersion = "VODKA " + build.Tag;
+                    if (!vodka.Portable) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
+                    engineVersion = vodka.Name + " " + build.Tag;
                     platform = card!.Platform;
                 }
                 else
@@ -275,11 +285,11 @@ public static class Game
                 var launch = engine.StartInfo.Environment;
                 writer.WriteLine($"按键提示 · {launch["LARP_PROMPTS"]} · {(isVodka ? "LARP_MNK=" + launch["LARP_MNK"] : "LARP_CONTROLS=" + launch["LARP_CONTROLS"])}");
                 if (isVodka && args[4] != "pad")
-                    writer.WriteLine("VODKA 键位文件 · " + engine.StartInfo.Environment["LARP_MNK_BINDINGS"]);
+                    writer.WriteLine(vodka!.Name + " 键位文件 · " + engine.StartInfo.Environment[vodka.BindingsVariable]);
                 if (trainerMount != null || vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
-                    writer.WriteLine($"已通过 {(isVodka ? "VODKA" : "LARP")} 原生插件目录启用故事模式修改器。");
+                    writer.WriteLine($"已通过 {(vodka?.Name ?? "LARP")} 原生插件目录启用故事模式修改器。");
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
-                bool vodkaCommunity = vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
+                bool vodkaCommunity = vodka is { Portable:false } && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
                 if (vodkaCommunity)
                 {
                     var env = engine.StartInfo.Environment;
@@ -313,12 +323,12 @@ public static class Game
                 var exited = engine.WaitForExitAsync();
                 var finished = Task.WhenAll(output, errors, exited);
                 bool hardware = PerformanceMode.ShowsHardware(monitorMode);
-                string? bindings = isVodka && args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1"
+                string? bindings = vodka is { Portable:false } && args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1"
                     ? engine.StartInfo.Environment["LARP_MNK_BINDINGS"] : null;
                 if (bindings!=null) WriteLine("VODKA 键位对照 · F2 打开或收起，重新打开时读取本次启动的键位文件。");
                 if (hardware || bindings!=null)
                 {
-                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft, hardware, bindings); }
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft, hardware, bindings, vodka is { Portable: true } ? log : null); }
                     catch (Exception ex) { WriteLine("无法启动游戏面板。"+ex.Message); }
                 }
                 finished.GetAwaiter().GetResult();

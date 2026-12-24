@@ -104,7 +104,7 @@
                 <TextBlock Text="GTAVI 一键玩" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="22,0,0,0">
                     <TextBlock Text="运行引擎" Foreground="White" Margin="0,0,8,0"/>
-                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity 支持 NVIDIA 和 AMD，VODKA 面向 GeForce RTX。两套引擎共享游戏进度，各自保留画面设置和缓存。"/>
+                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity、VODKA、LMB 和 TEQUILA 共享剧情进度，各自保留画面设置和缓存。"/>
                 </StackPanel>
                 <TextBlock x:Name="GpuLabel" Grid.Column="2" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" FontSize="13" Foreground="#B9D9C7" Margin="12,0,0,0"/>
             </Grid>
@@ -207,7 +207,7 @@
                                 <TextBlock x:Name="PromptNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <WrapPanel>
                                     <CheckBox x:Name="FollowLarpKeys" Content="跟随 LARP 键位（更新和启动时自动同步）"
-                                              Margin="0,10,16,0" Visibility="Collapsed" ToolTip="关闭后使用 VODKA 独立键位。仅手柄模式不加载键鼠配置。"/>
+                                              Margin="0,10,16,0" Visibility="Collapsed" ToolTip="关闭后使用当前引擎独立键位。仅手柄模式不加载键鼠配置。"/>
                                     <CheckBox x:Name="VodkaGuide" Content="游戏内键位对照（F2）" Margin="0,10,0,0" Visibility="Collapsed"
                                               ToolTip="游戏在前台时按 F2 查看或收起。改键后重新打开即可刷新。F2 已绑定游戏动作时暂停对照快捷键。"/>
                                 </WrapPanel>
@@ -220,7 +220,7 @@
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <StackPanel><TextBlock Text="步行与奔跑" Style="{StaticResource Label}"/><ComboBox x:Name="MovementSpeed" AutomationProperties.Name="步行与奔跑"/></StackPanel>
-                                    <StackPanel Grid.Column="2"><TextBlock Text="手柄冲刺方式" Style="{StaticResource Label}"/><ComboBox x:Name="SprintTrigger" AutomationProperties.Name="手柄冲刺方式" ToolTip="LARP 和 VODKA 共用。保存后下次启动游戏生效，键盘冲刺键不变。"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="手柄冲刺方式" Style="{StaticResource Label}"/><ComboBox x:Name="SprintTrigger" AutomationProperties.Name="手柄冲刺方式" ToolTip="所有引擎共用。保存后下次启动游戏生效，键盘冲刺键不变。"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="SprintNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <Grid Margin="0,12,0,0">
@@ -349,7 +349,7 @@
                                         <DataGridTextColumn Header="大小" Binding="{Binding SizeText}" Width="62"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
-                                <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="LarpCity 和 VODKA 共用这些槽位。首次合并时，两份同名存档都通过校验才按保存时间选取较新的一份。另一份可在自动备份中找回。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,8,0,0" Text="所有引擎共用这些槽位。首次合并时，两份同名存档都通过校验才按保存时间选取较新的一份。另一份可在自动备份中找回。"/>
                                 <TextBlock x:Name="SavesNote" Style="{StaticResource Help}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
                                 <WrapPanel Margin="0,7,0,0">
                                     <Button x:Name="ExportSlotButton" Content="导出所选存档…" Click="ExportSlot_Click" Margin="0,4,8,0"/>
@@ -398,8 +398,8 @@
                             <StackPanel x:Name="PathFields">
                                 <TextBlock Text="安装位置" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                 <StackPanel x:Name="VodkaPath" Visibility="Collapsed">
-                                    <TextBlock Text="VODKA 组件目录" Style="{StaticResource Label}"/>
-                                    <DockPanel><Button DockPanel.Dock="Right" Content="选择目录" Margin="8,0,0,0" Click="VodkaRoot_Click"/><TextBox x:Name="VodkaRootBox" IsReadOnly="True" AutomationProperties.Name="VODKA 安装目录"/></DockPanel>
+                                    <TextBlock x:Name="RuntimeDirectory" Text="组件目录" Style="{StaticResource Label}"/>
+                                    <DockPanel><Button DockPanel.Dock="Right" Content="选择目录" Margin="8,0,0,0" Click="VodkaRoot_Click"/><TextBox x:Name="VodkaRootBox" IsReadOnly="True" AutomationProperties.Name="当前引擎安装目录"/></DockPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="LarpPath">
                                 <TextBlock Text="LARP 组件目录" Style="{StaticResource Label}"/>
@@ -421,15 +421,15 @@
                         <StackPanel x:Name="VodkaPanel" Visibility="Collapsed">
                             <Border Style="{StaticResource Card}" Margin="0,9,0,0">
                                 <StackPanel>
-                                    <TextBlock Text="VODKA · 官方稳定版" FontSize="17" FontWeight="SemiBold"/>
-                                    <TextBlock Style="{StaticResource Help}" Margin="0,6,0,8" Text="支持 GeForce RTX，Radeon RDNA 2 及更新显卡为实验性支持。初次部署或缺少运行库时需要联网。游戏进度和修改器与 LarpCity 共用，画面、操作和缓存各自保留。"/>
+                                    <TextBlock x:Name="RuntimeHeading" Text="引擎正式版" FontSize="17" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="RuntimeSummary" Style="{StaticResource Help}" Margin="0,6,0,8" TextWrapping="Wrap"/>
                                     <WrapPanel>
                                         <Button x:Name="VodkaOfflineButton" Click="VodkaOffline_Click" Margin="0,3,7,0"/>
                                         <Button x:Name="VodkaZipButton" Click="VodkaZip_Click" Content="使用本地完整包…" Margin="0,3,7,0"/>
-                                        <Button Content="VODKA 发布页" Click="VodkaPage_Click" Margin="0,3,7,0"/>
+                                        <Button x:Name="RuntimePage" Content="引擎发布页" Click="VodkaPage_Click" Margin="0,3,7,0"/>
                                         <Button Content="启动器发布页" Click="LauncherPage_Click" Margin="0,3,0,0"/>
                                     </WrapPanel>
-                                    <TextBlock Margin="0,9,0,0"><Hyperlink NavigateUri="https://git.vodka.build/skuza/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink></TextBlock>
+                                    <TextBlock Margin="0,9,0,0"><Hyperlink x:Name="RuntimeProject" NavigateUri="https://git.vodka.build/skuza/vodka" RequestNavigate="Share_RequestNavigate">VODKA 项目说明</Hyperlink></TextBlock>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}" Margin="0,9,0,0">
@@ -440,7 +440,11 @@
                             </Border>
                             <Border Style="{StaticResource Card}" Margin="0,9,0,4">
                                 <StackPanel>
-                                    <TextBlock Text="旧版缓存" FontSize="16" FontWeight="SemiBold"/>
+                                    <TextBlock Text="着色器与缓存" FontSize="16" FontWeight="SemiBold"/>
+                                    <StackPanel x:Name="VodkaLazyPanel" Visibility="Collapsed">
+                                        <CheckBox x:Name="VodkaLazy" Content="VODKA 按需编译图形管线" Click="VodkaLazy_Click" Margin="0,8,0,3"/>
+                                        <TextBlock Style="{StaticResource Help}" Text="缩短启动时的编译等待。首次进入新场景可能短暂卡顿。默认关闭，下次启动生效。"/>
+                                    </StackPanel>
                                     <CheckBox x:Name="VodkaAutoClean" Content="更新或还原后自动清理已确认过期的缓存" Click="VodkaAutoClean_Click" Margin="0,8,0,3"/>
                                     <TextBlock Style="{StaticResource Help}" Text="保留当前版和回退版的缓存。只清理启动器记录、内容未变的旧缓存文件。"/>
                                     <Button x:Name="VodkaReviewButton" Content="检查可清理空间…" Click="VodkaReview_Click" HorizontalAlignment="Left" Margin="0,8,0,0"/>

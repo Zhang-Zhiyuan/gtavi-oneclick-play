@@ -174,8 +174,40 @@ public static class LocalFiles
     }
 }
 
-public sealed class Preferences
+public class EnginePreferences
 {
+    public string VodkaRoot {get;set;}="";
+    public string VodkaConsole {get;set;}="series-s";
+    public string VodkaResolution {get;set;}="auto";
+    public string VodkaFrames {get;set;}="off";
+    public string? VodkaInput {get;set;}
+    public bool VodkaFollowLarpKeys {get;set;} = true;
+    public bool VodkaKeyGuideEnabled {get;set;} = true;
+    public string? VodkaPerformanceHud {get;set;}
+    public bool? VodkaHudOnLeft {get;set;}
+    public string VodkaFps {get;set;}="default";
+    public bool VodkaLazyPipelines {get;set;}
+    public string VodkaStreamBudget {get;set;}="default";
+    internal EnginePreferences Copy() => (EnginePreferences)MemberwiseClone();
+}
+
+// The original JSON fields at the top level continue to describe VODKA,
+// even when loading, switching or saving another engine.
+public sealed class Preferences : EnginePreferences
+{
+    public EnginePreferences Lmb { get; set; } = new();
+    public EnginePreferences Tequila { get; set; } = new();
+    internal EnginePreferences Profile(string engine) => engine switch
+    {
+        "lmb" => Lmb ??= new(), "tequila" => Tequila ??= new(), _ => this
+    };
+    internal Preferences WithProfiles()
+    {
+        var next = (Preferences)MemberwiseClone();
+        next.Lmb = Profile("lmb").Copy();
+        next.Tequila = Profile("tequila").Copy();
+        return next;
+    }
     GyroOptions gyro = new();
     public GyroOptions Gyro
     {
@@ -187,17 +219,6 @@ public sealed class Preferences
         }
     }
     public string Engine {get;set;}="larp";
-    public string VodkaRoot {get;set;}="";
-    public string VodkaConsole {get;set;}="series-s";
-    public string VodkaResolution {get;set;}="auto";
-    public string VodkaFrames {get;set;}="off";
-    public string? VodkaInput {get;set;}
-    public bool VodkaFollowLarpKeys {get;set;} = true;
-    public bool VodkaKeyGuideEnabled {get;set;} = true;
-    public string? VodkaPerformanceHud {get;set;}
-    public bool? VodkaHudOnLeft {get;set;}
-    public string VodkaFps {get;set;}="default";
-    public string VodkaStreamBudget {get;set;}="default";
     public bool VodkaAutoClean {get;set;}=true;
     public string InstallRoot {get;set;}="";
     public string GameDir {get;set;}="";

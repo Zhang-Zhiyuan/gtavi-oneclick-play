@@ -21,7 +21,9 @@ internal static class VodkaBindings
     }
 
     internal static string PathFor(VodkaRuntime runtime, bool follow) =>
-        Path.Combine(runtime.Data, follow ? "oneclick-larp-bindings.ini" : "bindings.ini");
+        Path.Combine(runtime.Data, runtime.Portable
+            ? follow ? "oneclick-larp-controls.ini" : "controls.ini"
+            : follow ? "oneclick-larp-bindings.ini" : "bindings.ini");
 
     internal static string? Read(string path, bool strictUtf8 = false)
     {
@@ -298,14 +300,18 @@ internal static class VodkaBindings
     {
         if (input == "pad") return "仅手柄模式不使用键鼠映射。";
         string? text;
-        if (runtime == null) text = Convert(Source(larp), null, input, forVodka:false);
+        if (runtime == null || runtime.Portable)
+        {
+            string? source = runtime == null || follow ? Source(larp) : Read(PathFor(runtime, false));
+            text = Convert(source, null, input, forVodka:false);
+        }
         else
         {
             var plan = Plan(larp, runtime, input, follow);
             text = plan.Text ?? Read(plan.Path);
         }
         if (string.IsNullOrWhiteSpace(text)) return "尚无独立键位文件。首次启动后可在 F10 → Key bindings（旧版为 Controls）查看。";
-        if (runtime!=null) return new VodkaKeyGuide(text).Summary();
+        if (runtime is { Portable:false }) return new VodkaKeyGuide(text).Summary();
         var keys = Parse(text);
         string KeyText(string id, bool first = false)
         {
@@ -347,7 +353,7 @@ internal static class VodkaBindings
     {
         string path = PathFor(runtime, follow);
         if (input == "pad") return (path, null);
-        if (!follow) return (path, VodkaProfile.InputFlags(path, input));
+        if (!follow) return (path, runtime.Portable ? null : VodkaProfile.InputFlags(path, input));
         string? prior = Read(path);
         if (prior != null && !prior.StartsWith(Header + "\n", StringComparison.Ordinal) &&
             !prior.StartsWith(Header + "\r\n", StringComparison.Ordinal) &&
@@ -356,7 +362,9 @@ internal static class VodkaBindings
         // LARP strips inherited overrides and searches these locations in order.
         // A present but empty file explicitly selects Classic and stops the search.
         string? source = Source(larp);
-        string next = Convert(source, prior ?? Read(PathFor(runtime, false)), input);
+        string next = runtime.Portable
+            ? Header + "\n" + (source ?? "profile = classic\n")
+            : Convert(source, prior ?? Read(PathFor(runtime, false)), input);
         return (path, next == prior ? null : next);
     }
 
@@ -370,8 +378,9 @@ internal static class VodkaBindings
 
     internal static void Refresh(Preferences prefs, VodkaRuntime runtime, string? input = null)
     {
-        input ??= prefs.VodkaInput ?? prefs.Input;
-        if (!prefs.VodkaFollowLarpKeys || input == "pad") return;
+        var profile = prefs.Profile(runtime.Engine);
+        input ??= profile.VodkaInput ?? prefs.Input;
+        if (!profile.VodkaFollowLarpKeys || input == "pad") return;
         runtime.ValidateLocation(prefs.InstallRoot, prefs.GameDir);
         using var larpLock = LocalFiles.Lock(prefs.InstallRoot);
         using var vodkaLock = runtime.Lock();

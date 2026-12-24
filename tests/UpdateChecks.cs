@@ -42,6 +42,46 @@ internal static class UpdateChecks
     static string LauncherRow(string tag) => JsonSerializer.Serialize(Row(tag,false,"2026-01-01T00:00:00Z",
         Asset("different.exe",55,"sha256:"+Hash),Asset(LauncherUpdate.Asset,123,"sha256:"+Hash)));
     static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
+    static async Task PortableFeeds(string home)
+    {
+        foreach (string key in new[] { "lmb", "tequila" })
+        {
+            string repo=VodkaRuntime.Source(key), tag="v9.8.7", file=VodkaRuntime.Package(key,tag);
+            string prefix=$"/{repo}/releases/";
+            bool limited=false;
+            var stub=new Stub(r=>{
+                var u=r.RequestUri!;
+                if (u.Host=="api.github.com" && u.AbsolutePath=="/repos"+prefix+"latest")
+                {
+                    if (limited) return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    return Body(JsonSerializer.Serialize(Row(tag,false,"2026-12-23T19:00:00Z",
+                        Asset("update-patch.zip",50,"sha256:"+Hash), Asset(file,123,"sha256:"+Hash))));
+                }
+                if (u.Host!="github.com") throw new Exception("unexpected engine source");
+                if (u.AbsolutePath==prefix+"latest")
+                    return new HttpResponseMessage(HttpStatusCode.Found){Headers={Location=new Uri("https://github.com"+prefix+"tag/"+tag)}};
+                if (u.AbsolutePath==prefix+"tag/"+tag) return Body("");
+                if (u.AbsolutePath==prefix+"expanded_assets/"+tag)
+                    return Body($"<li><a href=\"{prefix}download/{tag}/{file}\">ZIP</a><span>sha256:{Hash}</span></li>");
+                if (r.Method==HttpMethod.Head && u.AbsolutePath==prefix+"download/"+tag+"/"+file)
+                {
+                    var response=Body("");
+                    response.Content.Headers.ContentLength=123;
+                    return response;
+                }
+                throw new Exception(u.AbsolutePath);
+            });
+            using var http=new HttpClient(stub);
+            var runtime=new VodkaRuntime(Path.Combine(home,key),new GitHubReleases(http),key);
+            var api=await runtime.Latest(default);
+            Check(api.Id==22 && api.Name==file && api.Tag==tag,key+" update skips patch attachments and selects the full build");
+            limited=true;
+            var web=await runtime.Latest(default);
+            Check(web.Id==0 && web.Tag==api.Tag && web.Bytes==api.Bytes && web.Sha256==api.Sha256 && web.Name==file,
+                key+" website fallback matches API data when rate limited");
+        }
+    }
+
     static async Task VodkaFeed(string home)
     {
         const string api="https://git.vodka.build/api/v1/repos/skuza/vodka/releases/latest";
@@ -436,11 +476,22 @@ internal static class UpdateChecks
     {
         string tag="v9.0.0";
         bool blocked=true;
+        bool githubDown=false;
         var testRelease=Releases.BuiltIn(GpuPlatform.Nvidia);
-        using var http=new HttpClient(new Stub(r=>r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Body($"{testRelease.Sha256}  {testRelease.Asset}") :
-            r.RequestUri!.AbsolutePath.Contains(GitHubReleases.Larp,StringComparison.OrdinalIgnoreCase)
-            ? blocked ? new(HttpStatusCode.UnavailableForLegalReasons) : Body(JsonSerializer.Serialize(Row(testRelease.Tag,false,"2026-01-01T00:00:00Z",Asset(testRelease.Asset,testRelease.Bytes,"sha256:"+testRelease.Sha256))))
-            : Body(LauncherRow(tag))));
+        var pin=Releases.BundledVodka;
+        using var http=new HttpClient(new Stub(r=>
+        {
+            var uri=r.RequestUri!;
+            HttpResponseMessage Release(string version,string name,long bytes,string hash) =>
+                uri.AbsolutePath.EndsWith("SHA256SUMS.txt") ? Body($"{hash}  {name}") :
+                Body(JsonSerializer.Serialize(Row(version,false,"2026-01-01T00:00:00Z",Asset(name,bytes,"sha256:"+hash))));
+            if (uri.Host is GitHubReleases.VodkaHost or GitHubReleases.VodkaDownloads)
+                return blocked || pin==null ? new(HttpStatusCode.Forbidden) : Release(pin.Tag,pin.Name,pin.Bytes,pin.Sha256);
+            if (uri.Host==GitHubReleases.LarpHost)
+                return blocked ? new(HttpStatusCode.UnavailableForLegalReasons) :
+                    Release(testRelease.Tag,testRelease.Asset,testRelease.Bytes,testRelease.Sha256);
+            return githubDown ? new(HttpStatusCode.ServiceUnavailable) : Body(LauncherRow(tag));
+        }));
         var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         var root=Directory.CreateDirectory(Path.Combine(home,"ui")).FullName;
@@ -472,20 +523,49 @@ internal static class UpdateChecks
         check=(Button)win.FindName("CheckButton");
         var install=(Button)win.FindName("InstallButton");
         var note=(TextBlock)win.FindName("NetworkNote");
+        message=(TextBlock)win.FindName("LauncherStatus");
+        apply=(Button)win.FindName("UpdateLauncherButton");
+        var releaseNote=(TextBlock)win.FindName("ReleaseNote");
+        Check(message.Text.Contains("上次核对") && !message.Text.Contains("最新正式版"),
+            "a cached launcher version is dated rather than announced as a live result");
         ClickAndWait();
         Check(note.Text.Contains("451") && (!Releases.Packaged || install.IsEnabled && note.Text.Contains("内置")),
             "a matching cached release is recognized as the embedded stable build after HTTP 451");
+        Check(message.Text.Contains("最新正式版") && releaseNote.Text.Contains("未能确认 LARP"),
+            "a successful manual launcher check is separate from an unavailable LARP feed");
         LocalFiles.Save(Path.Combine(cache,"stable.json"),testRelease with { Tag="v8.0.0", Asset=RuntimeName("v8.0.0"), Sha256=Hash });
         ClickAndWait();
         Check(!install.IsEnabled && ((Button)win.FindName("ZipButton")).IsEnabled && note.Text.Contains("451"),
             "metadata without its package disables direct deployment but keeps local import available");
         blocked=false;
         ClickAndWait();
-        Check(install.IsEnabled && !note.Text.Contains("451"),"a recovered official feed clears the offline state");
+        Check(install.IsEnabled && !note.Text.Contains("451") && !releaseNote.Text.Contains("未能确认"),
+            "a recovered official feed clears the offline state");
+        if(pin!=null)
+        {
+            ((ComboBox)win.FindName("EngineBox")).SelectedIndex=1;
+            tag="v9.0.1"; blocked=true;
+            ClickAndWait();
+            Check(apply.Visibility==Visibility.Visible && message.Text.Contains(tag) &&
+                releaseNote.Text.Contains("403") && releaseNote.Text.Contains("未能确认"),
+                "a missing GPU or blocked VODKA site cannot hide the engine error or block a launcher update");
+            blocked=false; githubDown=true;
+            ClickAndWait();
+            Check(apply.Visibility==Visibility.Collapsed && message.Text.Contains("失败") &&
+                ((TextBlock)win.FindName("ChannelCaption")).Text=="官方稳定版" &&
+                releaseNote.Text.Contains("与内置包一致") && !releaseNote.Text.Contains("403"),
+                "an independent VODKA success is shown when GitHub fails and stale update actions are hidden");
+            githubDown=false;
+            var retry=(Task)typeof(MainWindow).GetMethod("CheckLauncher",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(win,[true])!;
+            Check(retry.IsCompletedSuccessfully && apply.Visibility==Visibility.Visible && message.Text.Contains(tag),
+                "a previous launcher failure cannot suppress a fresh check via a recent cached success");
+        }
         win.Close();app.Shutdown();
     }
     internal static void Run(string home)
     {
+        PortableFeeds(home).GetAwaiter().GetResult();
         VodkaFeed(home).GetAwaiter().GetResult();
         Feeds(home).GetAwaiter().GetResult();
         Files(home).GetAwaiter().GetResult();
@@ -500,19 +580,49 @@ internal static class UpdateChecks
         var fallback=await new LauncherUpdate(site).Check(default);
         Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
             "live launcher API and rate-limited website agree: "+launcher.Tag);
+        foreach (string engine in new[] { "lmb", "tequila" })
+        {
+            var folder=Path.Combine(home,engine);
+            var latest=await new VodkaRuntime(folder,api.Feed,engine).Latest(default);
+            var fromWeb=await new VodkaRuntime(folder,site.Feed,engine).Latest(default);
+            Check(fromWeb.Id==0 && fromWeb.Tag==latest.Tag && latest.Name==fromWeb.Name &&
+                latest.Bytes==fromWeb.Bytes && latest.Sha256==fromWeb.Sha256,
+                $"live {engine} release and website agree: {latest.Tag} ({latest.Bytes} bytes)");
+        }
+        await LiveVodka(home,api,site);
+        await LiveLarp(home,api,site);
+    }
+    static async Task LiveVodka(string home, Releases api, Releases site)
+    {
         var folder=Path.Combine(home,"vodka");
-        var official=await new VodkaRuntime(folder,api.Feed).Latest(default);
+        GitHubAsset official;
+        try { official=await new VodkaRuntime(folder,api.Feed).Latest(default); }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Gone
+            or HttpStatusCode.UnavailableForLegalReasons or HttpStatusCode.TooManyRequests)
+        {
+            // An unavailable VODKA feed must not prevent the unrelated LARP checks.
+            Console.WriteLine($"SKIP VODKA remote metadata and download: HTTP {(int)ex.StatusCode.Value}");
+            if (Releases.BundledVodka is not {} pin) throw;
+            var path=Path.Combine(home,"vodka-embedded.zip");
+            Check(await Releases.CopyBundledVodka(pin,path,default) && new FileInfo(path).Length==pin.Bytes &&
+                LocalFiles.Hash(path)==pin.Sha256, "offline VODKA archive matches embedded size and digest: "+pin.Tag);
+            return;
+        }
         var fallbackVodka=await new VodkaRuntime(folder,site.Feed).Latest(default);
-        Check(official.Id>0 && fallbackVodka.Id==0 && !official.Preview && !fallbackVodka.Preview &&
+        if (official.Id==0) Console.WriteLine("SKIP VODKA API comparison: only the official download site responded");
+        Check(fallbackVodka.Id==0 && !official.Preview && !fallbackVodka.Preview &&
             official.Tag==fallbackVodka.Tag && official.Name==VodkaRuntime.AssetName &&
             fallbackVodka.Name==VodkaRuntime.AssetName && official.Bytes==fallbackVodka.Bytes &&
             official.Sha256==fallbackVodka.Sha256,
-            $"live VODKA Gitea and official download site agree: {official.Tag} ({official.Bytes} bytes)");
+            $"live VODKA {(official.Id>0?"Gitea and download site agree":"download site recheck")}: {official.Tag} ({official.Bytes} bytes)");
         if (Releases.BundledVodka?.Tag==official.Tag)
             Check(Releases.IsBundledVodka(official), "VODKA release matches the embedded archive");
         var archive=await api.Feed.Download(GitHubReleases.Vodka,official,Path.Combine(home,"vodka-live.zip"),Progress,default);
         Check(new FileInfo(archive).Length==official.Bytes && LocalFiles.Hash(archive)==official.Sha256,
             "live VODKA Windows download passes the release SHA-256 check");
+    }
+    static async Task LiveLarp(string home, Releases api, Releases site)
+    {
         foreach(var gpu in new[]{GpuPlatform.Nvidia,GpuPlatform.Amd})
         foreach(var channel in new[]{"stable","preview"})
         {

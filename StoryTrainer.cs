@@ -89,8 +89,8 @@ internal static class StoryTrainer
         {
             var build = vodka.Installed();
             if (build == null || !vodka.Ready(build) || !VodkaRuntime.SupportsTrainer(build))
-                throw new IOException("请先部署支持原生插件的 VODKA v0.7.1 或更新版本。");
-            return Path.Combine(vodka.BuildPath(build), "vodka.exe");
+                throw new IOException($"请先部署支持原生插件的 {vodka.Name} 正式版。");
+            return vodka.Executable(build);
         }
         var engine = Path.Combine(root, "bin", "larp.exe");
         LocalFiles.NoLinks(engine);
@@ -105,14 +105,16 @@ internal static class StoryTrainer
         bool vodka = Path.GetFileName(engine).Equals("vodka.exe", StringComparison.OrdinalIgnoreCase);
         if (File.Exists(Path.Combine(bin, "xinput1_4.dll")))
             throw new IOException("运行目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
+        string host = Path.GetFileName(engine).Equals("tequila.exe", StringComparison.OrdinalIgnoreCase) ? "tequila" : "larp";
+        string runner = Path.GetDirectoryName(bin)!;
         var folders = vodka ? new[] { Path.Combine(bin, "mods") } : new[] {
-            Path.Combine(root, "mods"), Path.Combine(bin, "mods"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "larp", "mods") };
+            Path.Combine(runner, "mods"), Path.Combine(bin, "mods"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), host, "mods") };
         foreach (var dir in folders)
             foreach (var name in new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName })
                 if (File.Exists(Path.Combine(dir, name)))
                     throw new IOException("检测到另一份 " + Path.Combine(dir, name) + "。同名组件只能加载一份，可停用启动器里的修改器。");
-        if (!vodka) _ = FreeModPath(root);
+        if (!vodka) _ = FreeModPath(runner);
     }
 
     // Stock LARP scans these two paths. Never repurpose even an empty user directory.
@@ -156,6 +158,18 @@ internal static class StoryTrainer
             throw new IOException("VODKA 启动路径与安装记录不一致。");
         CheckLaunch(root, start);
         start.Environment["LARP_MODS_DIR"] = PrepareMods(root, start, reserveGuide);
+    }
+
+    internal static IDisposable? PreparePortable(string root, System.Diagnostics.ProcessStartInfo start)
+    {
+        if (!Enabled(root)) return null;
+        CheckLaunch(root, start);
+        string runner = Path.GetDirectoryName(Path.GetDirectoryName(start.FileName))!;
+        string mods = PrepareMods(root, start);
+        // Portable runners can scan .asi before ViceHook.dll. Resolve it
+        // only in this child process and only from the checked private folder.
+        if (!mods.Contains(';')) start.Environment["PATH"] = mods + ";" + start.Environment["PATH"];
+        return DirectoryJunction.Temporary(FreeModPath(runner), mods);
     }
 
     static string PrepareMods(string root, System.Diagnostics.ProcessStartInfo start, bool reserveGuide = false)

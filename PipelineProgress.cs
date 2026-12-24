@@ -39,7 +39,7 @@ internal sealed class PipelineProgress
         fragment = lines[^1].Length <= 8192 ? lines[^1] : "";
         for (int i = 0; i < lines.Length - 1; i++)
         {
-            var line = lines[i];
+            var line = lines[i].Replace("tequila_gpu::", "larp_gpu::", StringComparison.Ordinal);
             if (line.Contains('\x1b')) line = Regex.Replace(line, @"\x1b\[[0-9;]*m", "");
             // An initial run queues another batch after the player continues
             // from the menu. Both markers may arrive in a single log read.
@@ -101,5 +101,63 @@ internal sealed class PipelineProgress
         string note = lastCount != 0 ? "。编译期间按键可能暂时无响应。" :
             menuReady ? "，等待引擎确认场景管线已就绪。" : "，等待引擎确认可以接收输入。";
         Text = duration + message + note;
+    }
+}
+
+// During shader compilation both portable engines can leave "Americas" in
+// the window title for minutes. Read only new data from this worker's log.
+// The host rate is the base rate, never the number of generated frames.
+internal sealed class HostFrameLog(string path)
+{
+    static readonly Regex Sample = new(
+        @"\b(?:larp|tequila)_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame .*?, ([0-9]+) draws/frame;",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    long position, nextRead, expires;
+    string fragment = "";
+    string? rate;
+
+    internal string? Read() => Read(Environment.TickCount64);
+    internal string? Read(long now)
+    {
+        if (now < nextRead) return now < expires ? rate : null;
+        nextRead = now + 1000;
+        try
+        {
+            LocalFiles.NoLinks(path);
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            long size = file.Length;
+            if (size < position || size - position > 65536)
+            {
+                position = Math.Max(0, size - 65536);
+                fragment = "";
+                rate = null;
+            }
+            if (size > position)
+            {
+                file.Position = position;
+                var bytes = new byte[size - position];
+                file.ReadExactly(bytes);
+                position = size;
+                var lines = (fragment + Encoding.UTF8.GetString(bytes)).Split('\n');
+                fragment = lines[^1].Length <= 4096 ? lines[^1] : "";
+                for (int i = lines.Length - 2; i >= 0; --i)
+                {
+                    string line = lines[i];
+                    if (!line.Contains(" draws/frame;")) continue;
+                    if (line.Contains('\x1b')) line = Regex.Replace(line, @"\x1b\[[0-9;]*m", "");
+                    var match = Sample.Match(line);
+                    if (!match.Success) continue;
+                    rate = int.TryParse(match.Groups[3].Value, out var draws) && draws > 0
+                        ? $"基础帧率  {match.Groups[1].Value} FPS   {match.Groups[2].Value} ms" : null;
+                    expires = now + 12000;
+                    break;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            rate = null;
+        }
+        return now < expires ? rate : null;
     }
 }

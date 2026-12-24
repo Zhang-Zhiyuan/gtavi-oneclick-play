@@ -27,7 +27,7 @@ internal static class VodkaProfile
         return Picture.ReadSettings(root);
     }
 
-    internal static Picture Load(string root, Preferences preferences, GraphicsCard? card)
+    internal static Picture Load(string root, EnginePreferences preferences, GraphicsCard? card, string engine = "vodka")
     {
         var values = Values(root);
         string Get(string key) => values.GetValueOrDefault(key, "default");
@@ -35,10 +35,11 @@ internal static class VodkaProfile
         string generator = mode.StartsWith("community", StringComparison.Ordinal) ? CommunityDlssg.Provider :
             mode.StartsWith("native", StringComparison.Ordinal) ? "dlss" : "fsr";
         string resolution = preferences.VodkaResolution;
-        if (!VodkaRuntime.Resolutions.Contains(resolution) && resolution != "ultrawide") resolution = "auto";
-        string rate = FrameRates.IsHigh(preferences.VodkaFps) ? preferences.VodkaFps : Get("frame_rate") switch
+        if (!VodkaRuntime.SupportsResolution(engine, resolution)) resolution = "auto";
+        string rate = LaunchRate(engine, preferences.VodkaFps) ? preferences.VodkaFps : Get("frame_rate") switch
         {
             "20" or "30" or "40" or "60" => Get("frame_rate"),
+            string saved when FrameRates.IsHigh(saved) => saved,
             _ => DefaultFps
         };
         string budget = preferences.VodkaStreamBudget;
@@ -54,14 +55,19 @@ internal static class VodkaProfile
             Get("upscaler_sharpening"), reflex, Get("motion_blur"), rate, budget != null && Picture.ValidStreamBudget(budget) ? budget : "default");
     }
 
-    internal static void Validate(Picture picture)
+    // The portable INI menus have no 20 FPS choice. Their environment
+    // accepts this cap just like a custom high rate.
+    internal static bool LaunchRate(string engine, string rate) =>
+        FrameRates.IsHigh(rate) || (engine is "lmb" or "tequila" && rate == "20");
+
+    internal static void Validate(Picture picture, string engine = "vodka")
     {
         var rate = picture.Fps is DefaultFps or "20" ? "30" : picture.Fps;
         (picture with { Fps = rate }).Validate();
-        if (picture.Resolution is not ("auto" or "ultrawide") && !VodkaRuntime.Resolutions.Contains(picture.Resolution))
-            throw new InvalidDataException("请选择 VODKA 支持的输出分辨率。");
+        if (!VodkaRuntime.SupportsResolution(engine, picture.Resolution))
+            throw new InvalidDataException($"请选择 {VodkaRuntime.NameFor(engine)} 支持的输出分辨率。");
         if (picture.FrameGeneration != "off" && FrameOption(picture) == "off")
-            throw new InvalidDataException("请选择 VODKA 支持的插帧模式。");
+            throw new InvalidDataException($"请选择 {VodkaRuntime.NameFor(engine)} 支持的插帧模式。");
     }
 
     // VODKA will generate a full bindings.ini if absent. Only correct flags
@@ -79,9 +85,9 @@ internal static class VodkaProfile
     internal static void Store(VodkaRuntime runtime, Preferences next, string? preferencesFolder, Picture original, Picture edited,
         IReadOnlyDictionary<string,string> details, Action? saveLanguage)
     {
-        Validate(edited);
+        Validate(edited, runtime.Engine);
         runtime.ValidateLocation(next.InstallRoot, next.GameDir);
-        if (!runtime.Managed) throw new IOException("请先部署 VODKA。");
+        if (!runtime.Managed) throw new IOException($"请先部署 {runtime.Name}。");
         using var guard = LocalFiles.Lock(next.InstallRoot);
         using var operation = runtime.Lock();
         runtime.RequireStopped();
@@ -99,7 +105,7 @@ internal static class VodkaProfile
         Change("upscaler_sharpening", original.Sharpening, edited.Sharpening);
         Change("reflex", original.Reflex, edited.Reflex);
         Change("motion_blur", original.Blur, edited.Blur);
-        if (edited.Fps != original.Fps && !FrameRates.IsHigh(edited.Fps))
+        if (edited.Fps != original.Fps && !LaunchRate(runtime.Engine, edited.Fps))
             picture["frame_rate"] = edited.Fps == DefaultFps ? "default" : edited.Fps;
         foreach (var (key, value) in details)
         {
@@ -108,7 +114,8 @@ internal static class VodkaProfile
             (setting.Section == "picture" ? picture : advanced)[key] = value;
         }
         var ini = IniFile.RenderGameSettings(path, false, ("picture", picture), ("untested", advanced));
-        var keyboard = VodkaBindings.Plan(next.InstallRoot, runtime, next.VodkaInput ?? next.Input, next.VodkaFollowLarpKeys);
+        var profile = next.Profile(runtime.Engine);
+        var keyboard = VodkaBindings.Plan(next.InstallRoot, runtime, profile.VodkaInput ?? next.Input, profile.VodkaFollowLarpKeys);
         Picture.Commit([(path, ini), keyboard, (Preferences.FilePath(preferencesFolder), JsonSerializer.Serialize(next, LocalFiles.Json))], saveLanguage);
     }
 }

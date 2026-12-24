@@ -489,6 +489,7 @@ internal static partial class Program
         try
         {
             if(args is ["--updates"]){UpdateChecks.Run(home);return;}
+            if(args is ["--packages", var packages]){VodkaChecks.Packages(home,packages);return;}
             if(args is ["--vodka"]){VodkaChecks.Run(home);return;}
             if(args is ["--shared-saves"]){SharedSaveChecks.Run(home);return;}
             if(args is ["--updates-live"]){UpdateChecks.Live(home).GetAwaiter().GetResult();return;}

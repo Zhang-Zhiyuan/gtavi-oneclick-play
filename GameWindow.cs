@@ -30,9 +30,10 @@ internal static class GameWindow
 
     // Called on the launcher's dispatcher, which delivers out-of-context window events.
     internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null,
-        bool vodka = true, string? crashRoot = null, DateTimeOffset started = default)
+        bool vodka = true, string? crashRoot = null, DateTimeOffset started = default, string? engine = null, string? frameLog = null)
     {
         uint pid = (uint)process.Id;
+        var frames = frameLog == null ? null : new HostFrameLog(frameLog);
         bool presented = false;
         void Inspect(nint hwnd)
         {
@@ -48,7 +49,7 @@ internal static class GameWindow
             if (windowClass != "sgaWindowClass") return;
             var title = new StringBuilder(256);
             GetWindowText(hwnd, title, title.Capacity);
-            presented |= HasRenderedFrame(title.ToString());
+            presented |= HasRenderedFrame(title.ToString()) || frames?.Read() != null;
         }
         WindowEvent onShow = (_,_,hwnd,obj,child,_,_) => { if (obj == 0 && child == 0) Inspect(hwnd); };
         nint hook = SetWinEventHook(EventObjectShow, EventObjectShow, 0, onShow, pid, 0, 0);
@@ -68,7 +69,7 @@ internal static class GameWindow
                     var crash = await Task.Run(() => EngineCrash.ForSession(crashRoot, process.Id, started), ct);
                     ct.ThrowIfCancellationRequested();
                     if (crash != null)
-                        throw new IOException($"{(vodka ? "VODKA" : "LARP")} 启动异常。{crash.Description(vodka)} 请确认游戏退出后再试。");
+                        throw new IOException($"{(engine ?? (vodka ? "VODKA" : "LARP"))} 启动异常。{crash.Description(vodka)} 请确认游戏退出后再试。");
                     nextCheck = timer.Elapsed.Add(TimeSpan.FromSeconds(2));
                 }
                 if (timer.Elapsed >= (timeout ?? TimeSpan.FromSeconds(60))) return false;
@@ -79,7 +80,7 @@ internal static class GameWindow
             string code = "";
             try { code = $"（退出码 {EngineCrash.ExitCode(process.ExitCode)}）"; }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            throw EngineCrash.Exit($"{(vodka ? "VODKA" : "LARP")} 在显示画面前已退出{code}，请查看运行日志。",
+            throw EngineCrash.Exit($"{(engine ?? (vodka ? "VODKA" : "LARP"))} 在显示画面前已退出{code}，请查看运行日志。",
                 crashRoot, process.Id, started, vodka);
         }
         finally { if (hook != 0) UnhookWinEvent(hook); GC.KeepAlive(onShow); }

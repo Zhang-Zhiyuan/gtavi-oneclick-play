@@ -23,6 +23,19 @@ internal static class StartupChecks
               GameWindow.HasRenderedFrame("Americas | larp 27 fps 36.5 ms/frame 6933 draws/frame"),
             "real engine titles require a nonzero draw count on the game window");
         string root = Path.Combine(home, "Larp");
+        var hostPath = Path.Combine(home, "portable.log");
+        var host = new HostFrameLog(hostPath);
+        string sample = "INFO tequila_gpu::host: 30.0 fps, 33.3 ms/frame (0.2 ms preparing), 11 draws/frame; dropped per frame: 0";
+        File.WriteAllText(hostPath, sample);
+        Check(host.Read(0) == null, "portable startup waits for a complete host sample");
+        File.AppendAllText(hostPath, "\n");
+        Check(host.Read(1000) == "基础帧率  30.0 FPS   33.3 ms", "TEQUILA base rate comes from this session when the title is missing");
+        File.AppendAllText(hostPath, sample.Replace("11 draws", "0 draws") + "\n");
+        Check(host.Read(2000) == null, "no startup confirmation for zero draws");
+        File.AppendAllText(hostPath, sample.Replace("tequila_gpu", "larp_gpu") + "\n");
+        Check(host.Read(3000) != null && host.Read(16000) == null, "LMB rate expires when rendering stops");
+        File.WriteAllText(hostPath, "other: 30.0 fps, 33.3 ms/frame (0 ms), 11 draws/frame;\n");
+        Check(host.Read(18000) == null, "truncated or foreign data cannot confirm startup");
         var progress = new PipelineProgress();
         string statusLog = Path.Combine(home, "session.log");
         LocalFiles.Text(statusLog, "larp_gpu::pipeline::make: pipelines: previous creations queued=83867 other=0\n");
@@ -69,6 +82,11 @@ internal static class StartupChecks
         File.AppendAllText(statusLog,phases);
         progress.Poll(statusLog,TimeSpan.FromMinutes(5));
         Check(progress.Ready && progress.Text.Contains("场景图形管线已就绪"), "world phase completion ends tracking");
+        string tequilaLog = Path.Combine(home, "tequila.log");
+        LocalFiles.Text(tequilaLog, File.ReadAllText(statusLog).Replace("larp_gpu::","tequila_gpu::"));
+        var tequila = new PipelineProgress();
+        tequila.Poll(tequilaLog);
+        Check(tequila.Ready, "TEQUILA pipeline markers complete scene tracking");
         var warm = new PipelineProgress();
         warm.Poll(statusLog);
         Check(warm.Ready, "a warm start can report menu and scene completion in a single read");
@@ -100,6 +118,13 @@ internal static class StartupChecks
         string session=$"{now.AddMinutes(-2):O}  VODKA v0.7.6  series-x  pad  PID 8864\r\n";
         string final=$"{now.AddMinutes(-1):O}  exit -1073740791\r\n";
         LocalFiles.Text(EngineCrash.Log(probe),"");
+        LocalFiles.Text(probeLog,session+"private detail "+new string('x',9000)+"\r\n"+final);
+        foreach (string name in new[]{"LMB","TEQUILA"})
+        {
+            LocalFiles.Text(probeLog,session.Replace("VODKA",name)+final);
+            Check(EngineCrash.LatestReport(probe,name).Contains("0xC0000409") &&
+                !EngineCrash.LatestReport(probe,true).Contains("0xC0000409"), name+" exit belongs to its own log");
+        }
         LocalFiles.Text(probeLog,session+"private detail "+new string('x',9000)+"\r\n"+final);
         var report=EngineCrash.LatestReport(probe,true);
         Check(report.Contains("0xC0000409") && report.Contains(Path.GetFileName(probeLog)) && !report.Contains("private") &&

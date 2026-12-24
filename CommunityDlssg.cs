@@ -110,7 +110,8 @@ internal static class CommunityDlssg
             LocalFiles.AtomicWrite(file, output => payload.CopyTo(output));
             if (LocalFiles.Hash(file) != digest) throw new IOException("社区 DLSS 插帧组件校验失败。\n" + file);
         }
-        string mode = Picture.ReadSettings(root)["frame_generation"];
+        string? mode = start.Environment.TryGetValue("LARP_FRAME_GENERATION", out var requested)
+            ? requested : Picture.ReadSettings(root).GetValueOrDefault("frame_generation");
         int generated = Array.IndexOf(Modes, mode) + 1;
         if (generated == 0) throw new IOException("社区 DLSS 插帧倍率无效。");
         string ini = Path.Combine(folder, "dlssg_sm86.ini");

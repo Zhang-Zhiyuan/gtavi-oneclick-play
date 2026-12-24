@@ -8,11 +8,11 @@ internal sealed partial class VodkaRuntime
     internal string CacheFor(VodkaBuild build)
     {
         if (build.CacheId == null) return Cache;
-        if (!Guid.TryParseExact(build.CacheId, "N", out _)) throw new InvalidDataException("VODKA 缓存目录记录无效。");
+        if (!Guid.TryParseExact(build.CacheId, "N", out _)) throw new InvalidDataException($"{Name} 缓存目录记录无效。");
         return LocalFiles.Inside(CacheHome, build.CacheId);
     }
     static string Marker(string folder) => Path.Combine(folder, ".oneclick-cache");
-    static string CacheOwner(string folder) => Owner + "/cache/" + Path.GetFileName(folder);
+    string CacheOwner(string folder) => Owner + "/cache/" + Path.GetFileName(folder);
     void MarkCache(VodkaBuild build)
     {
         string folder = CacheFor(build), marker = Marker(folder);
@@ -39,12 +39,12 @@ internal sealed partial class VodkaRuntime
 
     internal void Restore(IProgress<WorkProgress> progress, CancellationToken ct, bool autoClean)
     {
-        if (!Managed) throw new IOException("请先部署 VODKA。");
+        if (!Managed) throw new IOException($"请先部署 {Name}。");
         using var guard = Lock();
         RequireStopped();
-        var current = Installed() ?? throw new IOException("找不到当前 VODKA 安装记录。");
-        var prior = Previous(current) ?? throw new IOException("没有可还原的 VODKA 版本。");
-        progress.Report(new($"正在核对 VODKA {prior.Tag} 运行文件…"));
+        var current = Installed() ?? throw new IOException($"找不到当前 {Name} 安装记录。");
+        var prior = Previous(current) ?? throw new IOException($"没有可还原的 {Name} 版本。");
+        progress.Report(new($"正在核对 {Name} {prior.Tag} 运行文件…"));
         if (!VerifyInstalled(prior, ct)) throw new IOException("上一版运行文件已变化或不完整，已保留当前版本。");
         foreach (string setting in UserSettings)
         {
@@ -60,7 +60,7 @@ internal sealed partial class VodkaRuntime
 
     internal CacheReport ReviewCaches(CancellationToken ct, CacheReport? approved = null)
     {
-        if (!Managed) throw new IOException("请先部署 VODKA。");
+        if (!Managed) throw new IOException($"请先部署 {Name}。");
         using var guard = Lock();
         RequireStopped();
         return VisitCaches(ct, approved);
@@ -68,7 +68,7 @@ internal sealed partial class VodkaRuntime
 
     CacheReport VisitCaches(CancellationToken ct, CacheReport? approved)
     {
-        var current = Installed() ?? throw new IOException("找不到当前 VODKA 安装记录。");
+        var current = Installed() ?? throw new IOException($"找不到当前 {Name} 安装记录。");
         var report = new CacheReport(approved == null);
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CacheFor(current) };
         if (current.Rollback != null) keep.Add(CacheFor(current.Rollback));
@@ -105,6 +105,6 @@ internal sealed partial class VodkaRuntime
             progress.Report(new(cleaned.CleanedText));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or InvalidDataException)
-        { progress.Report(new("已保留未清理的 VODKA 缓存。")); }
+        { progress.Report(new($"已保留未清理的 {Name} 缓存。")); }
     }
 }

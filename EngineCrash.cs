@@ -40,7 +40,7 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
         file.ReadExactly(buffer);
         string tail = Encoding.UTF8.GetString(buffer);
         int start = tail.LastIndexOf("\nunix time ", StringComparison.Ordinal) + 1;
-        var header = Regex.Match(tail[start..], @"\Aunix time ([0-9]{1,12}), process ([0-9]{1,10})\r?\nlarp: (unhandled exception|host GPU failure:)([^\r\n]*)");
+        var header = Regex.Match(tail[start..], @"\Aunix time ([0-9]{1,12}), process ([0-9]{1,10})\r?\n(?:larp|tequila): (unhandled exception|host GPU failure:)([^\r\n]*)");
         if (!header.Success || !long.TryParse(header.Groups[1].Value, out long unix) || unix > 253402300799 ||
             !int.TryParse(header.Groups[2].Value, out int pid) || pid <= 0) return null;
         bool gpu = header.Groups[3].Value.StartsWith("host", StringComparison.Ordinal);
@@ -58,9 +58,11 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
 
     // Only the manual diagnostics button searches prior sessions. An exit
     // code alone is not a crash signature and must never trigger a repair hint.
-    internal static string LatestReport(string root, bool vodka)
+    internal static string LatestReport(string root, bool vodka) => LatestReport(root, vodka ? "VODKA" : "LarpCity");
+
+    internal static string LatestReport(string root, string engine)
     {
-        string engine=vodka ? "VODKA" : "LarpCity";
+        bool vodka = engine == "VODKA";
         if (Latest(root) is {} crash) return $"{engine} 最近记录于 {crash.Description(vodka)}";
         string folder=Path.Combine(LocalFiles.BasePath(root),"logs");
         LocalFiles.NoLinks(folder);
@@ -73,7 +75,7 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
             {
                 try
                 {
-                    if (ReadExit(path,vodka) is {} exit)
+                    if (ReadExit(path,engine) is {} exit)
                         return $"{engine} 在 {exit.Time.ToLocalTime():yyyy-MM-dd HH:mm:ss} 退出，退出码 {ExitCode(exit.Code)}。" +
                             $"引擎未记录具体原因。请查看运行日志 {Path.GetFileName(path)}。";
                 }
@@ -83,7 +85,7 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
         return $"未找到可识别的 {engine} 异常记录。";
     }
 
-    static (DateTimeOffset Time,int Code)? ReadExit(string path,bool vodka)
+    static (DateTimeOffset Time,int Code)? ReadExit(string path,string engine)
     {
         LocalFiles.NoLinks(path);
         using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
@@ -91,8 +93,8 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
         var head=new byte[(int)Math.Min(4096,length)];
         file.ReadExactly(head);
         var session=Regex.Match(Encoding.UTF8.GetString(head),
-            @"(?m)^(\S{20,35})  (VODKA )?v[0-9A-Za-z.\-]{1,80}  series-[sx]  (?:auto|pad|mnk)  PID [0-9]{1,10}\r?\n");
-        if (!session.Success || session.Groups[2].Success!=vodka ||
+            @"(?m)^(\S{20,35})  ((?:VODKA|LMB|TEQUILA) )?v[0-9A-Za-z.\-]{1,80}  series-[sx]  (?:auto|pad|mnk)  PID [0-9]{1,10}\r?\n");
+        if (!session.Success || session.Groups[2].Value != (engine == "LarpCity" ? "" : engine + " ") ||
             !DateTimeOffset.TryParseExact(session.Groups[1].Value,"O",CultureInfo.InvariantCulture,DateTimeStyles.None,out var start))return null;
         var tail=new byte[(int)Math.Min(128,length)];
         file.Position=length-tail.Length;

@@ -1,6 +1,6 @@
 # GTAVI 一键玩
 
-在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity 或 VODKA。首次打开默认使用 LarpCity，之后记住上次选择。
+在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity、VODKA、LMB 或 TEQUILA。首次打开默认使用 LarpCity，之后记住上次选择。
 
 **[下载 Windows x64 启动器](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/latest/download/GTAVI-OneClick-Play-win-x64.exe)** · [版本记录](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases)
 
@@ -9,19 +9,34 @@
 | | LarpCity | VODKA |
 | --- | --- | --- |
 | 显卡 | NVIDIA、AMD Radeon 各有对应版本 | GeForce RTX，部分 Radeon RDNA 2 及更新型号提供实验性 FSR 支持。处理器需支持 x86-64-v3 |
-| 首次部署 | 内置 v1.3.1 正式版，可离线安装 NVIDIA 或 AMD 版 | 内置 v0.9.1 正式版引擎。首次部署或缺少厂商运行库时需联网补齐 |
+| 首次部署 | 内置 v1.3.1 正式版，可离线安装 NVIDIA 或 AMD 版 | 内置 v0.9.2 正式版引擎。首次部署或缺少厂商运行库时需联网补齐 |
 | 画面与操作 | 启动器提供显卡预设、光追、游戏语言、键鼠配置和硬件监控 | 同样提供显卡预设、光追和游戏语言，支持键鼠、自动识别、仅手柄、16:10 和超宽屏 |
 | RTX 40 / 50 系插帧 | NVIDIA 官方，40 系 2×，50 系可请求至 6× | NVIDIA 官方 Streamline，40 系 2×，50 系可请求至 4×。实际倍率由显卡和驱动决定 |
 | RTX 20 / 30 系插帧 | 可选内置的 DLSSG for SM86 或 FSR | 可选上游 MFG-Unlocker 的社区 DLSS 2× 至 4×，或 FSR 2× |
 | 存档与工具 | 共享存档管理、硬件监控，v1.3.1 支持故事模式修改器 | 共享存档管理、硬件监控、运行日志，v0.7.1 起可用故事模式修改器 |
 
-两套引擎共用游戏本体、剧情进度、游戏语言和修改器。在一边保存并退出游戏，到顶部选择另一套引擎即可继续。VODKA 默认跟随 LARP 键位，也可切回独立键位。两边各自保留画面设置和缓存，首次使用另一套引擎时会单独编译着色器。[LarpCity 发布页](https://git.larpcity.xyz/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/README.md)
+### 可选引擎
+
+顶部选择引擎后，在「安装与恢复」中点击「一键部署」。下面两套引擎从各自的 GitHub 正式发布页按需下载，也可导入本地完整 ZIP。检查更新失败时仍可用表中的版本。安装时核对文件名对应的包类型、大小和 SHA-256，跳过预发布、增量补丁和安装器。
+
+| 引擎 | 首次部署的完整包 | 画面和操作 |
+| --- | --- | --- |
+| [LMB（Larp More Better）](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.8.1) | `LarpMoreBetter-0.8.1.zip`，约 217 MiB | 可在 F10 中调整更多图形选项。RTX 20 / 30 系可选社区插帧或 FSR。 |
+| [TEQUILA](https://github.com/neon-agi/tequila/releases/tag/v3.2.1) | `TEQUILA-v3.2.1-portable-windows-x64.zip`，约 185 MiB | 使用便携版。RTX 20 / 30 系使用 FSR 2× 插帧，可搭配 DLSS 超分。 |
+
+两者在 RTX 40 / 50 系上都只使用 NVIDIA 官方帧生成。NVIDIA 用户请注意这两个上游项目的 2048 MiB 着色器堆建议。启动器不会修改驱动配置。首次运行可能需要较长时间编译着色器。
+
+分辨率列表随引擎切换。LMB 支持 5120×2160、3840×1600、2560×1080 等尺寸，TEQUILA 支持 3840×1200，两者均可选择 5120×1440。旧配置中的尺寸不适用时，启动器会显示「沿用游戏设置」。VODKA 的原生超宽屏开关只在 VODKA 中出现。
+
+LMB 和 TEQUILA 在部署及启动时按选项同步 LarpCity 的 `controls.ini`，不改原文件。关闭「跟随 LARP 键位」后可在游戏内独立改键。个别动作取决于引擎本身，F2 键位对照仅供 VODKA 使用。
+
+各引擎共用游戏本体、剧情进度、游戏语言和修改器。在一边保存并退出游戏，到顶部选择另一套引擎即可继续。VODKA 默认跟随 LARP 键位，也可切回独立键位。每个引擎各自保留画面设置和缓存，首次使用另一套引擎时会单独编译着色器。[LarpCity 发布页](https://git.larpcity.xyz/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/README.md)
 
 **使用 VODKA**　顶部选择「VODKA」，指定游戏本体目录和单独的 VODKA 目录，点「一键部署」。在「画面设置」调节预设、光追、插帧和帧率，再到「启动与监控 · 修改器」选择输入、语言和性能面板，点「保存并启动游戏」。[VODKA 官方稳定版](https://git.vodka.build/skuza/vodka/releases/latest)
 
-**VODKA 社区插帧**　RTX 20 / 30 系选择社区 DLSS-G 2× 后，启动器自动传入倍率、超分和 Reflex，并跳过 [MFG Unlocker 首次菜单](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/launcher/src-tauri/src/process/runtimes.rs)。插件默认跟随游戏，无需另选倍率。退格键用于返回。插帧菜单默认用 **Insert**。启用修改器后，Insert 用于重载插件，插帧菜单改用 **Scroll Lock**。若修改器已占用 Scroll Lock，则改用 **Pause**。其他不冲突的自定义键会保留。[账号选择和加载画面可能暂时关闭插帧](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/crates/larp-gpu/src/dlssfg.rs)，进入剧情后可按 **F9** 查看统计。切到后台也可能暂停插帧。
+**VODKA 社区插帧**　RTX 20 / 30 系选择社区 DLSS-G 2× 后，启动器自动传入倍率、超分和 Reflex，并跳过 [MFG Unlocker 首次菜单](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/launcher/src-tauri/src/process/runtimes.rs)。插件默认跟随游戏，无需另选倍率。退格键用于返回。插帧菜单默认用 **Insert**。启用修改器后，Insert 用于重载插件，插帧菜单改用 **Scroll Lock**。若修改器已占用 Scroll Lock，则改用 **Pause**。其他不冲突的自定义键会保留。[账号选择和加载画面可能暂时关闭插帧](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-gpu/src/dlssfg.rs)，进入剧情后可按 **F9** 查看统计。切到后台也可能暂停插帧。
 
-从启动器 1.17.2 起，插帧列表按当前引擎和显卡显示可用倍率。[VODKA 0.9.1 最高支持 4×](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/crates/larp-gpu/src/dlssfg.rs)。启用插帧时，启动器会保留兼容的超分和 Reflex 设置，并隐藏冲突选项。关闭插帧后可以再次选择这些选项。旧版插件配置里有重复的菜单项时，启动器只修正 Windows 实际读取的第一项。
+从启动器 1.17.2 起，插帧列表按当前引擎和显卡显示可用倍率。[VODKA 0.9.2 最高支持 4×](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-gpu/src/dlssfg.rs)。启用插帧时，启动器会保留兼容的超分和 Reflex 设置，并隐藏冲突选项。关闭插帧后可以再次选择这些选项。旧版插件配置里有重复的菜单项时，启动器只修正 Windows 实际读取的第一项。
 
 ## 使用 LarpCity
 
@@ -30,7 +45,7 @@
 3. 首次使用点击「一键部署」。要离线安装，在「安装与恢复」点「部署内置 v1.3.1」。两种显卡版本都能直接用故事模式修改器。启动器自动识别 AMD 和 NVIDIA，也可手动指定。切换版本会保留进度和个人设置。每个官方包都按文件长度和 SHA-256 校验。[v1.3.1 稳定版](https://git.larpcity.xyz/larpcity/larp/releases/tag/v1.3.1)
 4. 在「画面设置」选择显卡预设或手动调整。「启动与监控 · 修改器」中可以设置键鼠、手柄、游戏语言和监控面板。点击「保存并启动游戏」后生效。首次启动游戏时，LARP 可能需要编译着色器。
 
-两套引擎启动后，启动器会等待主窗口报告第一帧绘制。如果游戏提前退出，启动器会提示异常。等待约一分钟仍未检测到画面时，会显示进程仍在运行。点击「停止等待」或关闭启动器都不会结束已启动的游戏。两套引擎各自的编译和退出记录可在「启动与监控 · 修改器」中点「打开运行日志」查看。
+各引擎启动后，启动器会等待主窗口报告第一帧绘制。如果游戏提前退出，启动器会提示异常。等待约一分钟仍未检测到画面时，会显示进程仍在运行。点击「停止等待」或关闭启动器都不会结束已启动的游戏。各引擎各自的编译和退出记录可在「启动与监控 · 修改器」中点「打开运行日志」查看。
 
 **有画面但按键没反应**　LARP 首次启动会先准备菜单，选择继续游戏后还可能追加一批场景管线。启动器分别提示菜单可接收输入和场景管线已就绪。两次都需要引擎确认，队列暂时归零时会继续等待。编译期间可以查看剩余数量、变化和启动耗时。若 45 秒没有新进度，启动器会提示查看日志。停在菜单等待操作时不会报超时。
 
@@ -42,16 +57,21 @@
 
 ## 检查和安装更新
 
-主窗口的「检查更新」会同时检查启动器和当前引擎。启动器从 GitHub Releases 获取更新，LARP 使用 [LarpCity 官方发布站](https://git.larpcity.xyz/larpcity/larp/releases)。手动检查会立即联网。自动检查可复用 15 分钟内成功检查的结果。遇到 HTTP 451 时会停止重试该来源，VODKA 在当前会话内暂停自动检查 15 分钟，仍可手动检查。
+主窗口的「检查更新」会同时检查启动器和当前引擎，两项结果分别显示。启动器从 GitHub Releases 获取更新，LARP 使用 [LarpCity 官方发布站](https://git.larpcity.xyz/larpcity/larp/releases)。启动器显示「上次核对」时，版本号来自该时间的本地记录。自动检查可复用 15 分钟内成功检查的结果，点击「检查更新」会立即联网。
 
-从 1.18.20 起，VODKA 从[官方发布站](https://git.vodka.build/skuza/vodka/releases)检查正式版本。发布接口不可用时，启动器会从[官方下载站](https://download.vodka.build/latest/SHA256SUMS.txt)的跳转地址识别版本。Windows ZIP 优先从下载站获取，失败后在发布站重试同一版本。安装前会根据该版本的 `SHA256SUMS.txt` 和文件大小校验 ZIP。两个站点都不可用时可使用内置版，界面会提示未能确认上游最新版本。
+VODKA 的[官方发布站](https://git.vodka.build/skuza/vodka/releases)和[官方下载站](https://download.vodka.build/latest/SHA256SUMS.txt)可能无法访问。「未能确认最新版本」表示本次没有取得可核验的官方版本。此时显示内置版本，已安装的版本仍可使用。首次部署或缺少厂商运行库时仍需联网。VODKA 检查最终返回 HTTP 403、410、429 或 451 时，当前会话暂停自动检查该引擎 15 分钟，仍可手动重试。遇到 HTTP 451 时直接停止请求。启动器和 LARP 的检查不受影响。
+
+VODKA 发布接口恢复后，启动器会按正式版标签核对校验清单。接口不可用时可通过官方下载站的跳转地址识别正式版，下载和重试都固定到同一版本。安装前会根据该版本的 `SHA256SUMS.txt` 和文件大小校验 ZIP。
 
 LARP 默认检查稳定版。需要测试版本时，在「安装与恢复」切到候选版通道。启动器按所选显卡匹配 Windows FULL 完整包，从同一版本的 SHA256SUMS.txt 读取对应文件的校验值。下载完成后会再次核对大小和 SHA-256。检查失败后，启动器会标明内置包或已通过校验的本地完整包。如果只有版本记录，直接安装按钮会停用。仍可在「安装与恢复」选择匹配的本地 ZIP。不会自动从候选版切回旧版。
 
 - **启动器**　有新正式版时，点击「更新并重启启动器」。请先保存需要保留的设置。程序校验 Windows x64 EXE 的大小、SHA-256 和产品版本，原位替换并重新打开，保留原文件名。新版启动失败退出时会还原上一版。
 - **LARP**　在「安装与恢复」选择显卡和稳定版通道，点击「一键更新」。从 v1.3.0 升至 v1.3.1 后，首次启动会重新编译着色器。已安装的修改器、呼出键和存档都会保留。候选版只通过在线通道提供，使用候选版时会暂停加载修改器。已安装候选版的用户可点「切回稳定版」并确认。还原点来自本机的历史安装。
-- **VODKA**　联网检查后可安装更新的正式版。检查失败或仍在等待时，可直接使用[内置 v0.9.1](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.1)。可在「安装与恢复」选择与当前发布记录匹配的 ZIP，启动器会核对大小和 SHA-256。本机版本较新或同版本安装包校验值不同时，启动器保留现有版本。点击「校验并修复」会按安装清单核对文件，尽量复用已校验的运行库，缺失的组件由上游脚本联网补齐。
-- **VODKA 缓存与回退**　从 v0.7.2 到 [v0.7.6](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.6) 可复用兼容缓存。[v0.7.7](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.7) 调整了缓存格式，跨过该版本时要重新编译一次。从 v0.7.7 升至 [v0.8.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.0) 或 [v0.8.1](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.1) 可复用兼容部分，v0.8.0 升至 v0.8.1 也可复用。从 v0.8.1 升至 [v0.9.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.0) 时可沿用已验证的缓存。根据 [v0.9.1 发布说明](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.1)，从 v0.9.0 升级也可以保留缓存，首次启动只需补编发生变化的部分。启动器会核对新旧版本号及官方 ZIP 的 SHA-256，无法确认兼容时使用独立缓存。更新保留上一版，回退前会重新校验文件。自动清理会跳过当前版和回退版，只处理已登记的旧缓存中可识别的文件，也可以先预览再清理。
+- **VODKA**　联网检查后可安装更新的正式版。检查失败或仍在等待时，可直接使用[内置 v0.9.2](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.2)。可在「安装与恢复」选择与当前发布记录匹配的 ZIP，启动器会核对大小和 SHA-256。本机版本较新或同版本安装包校验值不同时，启动器保留现有版本。点击「校验并修复」会按安装清单核对文件，尽量复用已校验的运行库，缺失的组件由上游脚本联网补齐。
+- **VODKA 0.9.2 来源**　原站不可用时，构建脚本可以从[已归档的发布记录](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/tag/v0.9.2)取得固定的 Windows 包。该包为 28,463,785 字节，SHA-256 为 `8661734d7297ecf32f295c882f81f193d0ed5b208aa2a840608133d46a92fb3c`。归档站不参与启动器在线更新检查。
+- **VODKA 按需编译**　若启动等待时间很长，可在「安装与恢复 → 着色器与缓存」勾选「VODKA 按需编译图形管线」。引擎优先加载计算管线和之前用过的图形管线，首次到达新场景时可能卡顿。默认关闭，其他引擎不受影响。
+- **LMB 按需编译**　在同一位置可单独勾选「LMB 按需编译图形管线」。该选项使用 LMB 的 `LARP_PREWARM_TIER=off`，缩短启动等待，但遇到新场景时可能卡顿。取消勾选后，下次启动恢复上游默认预编译。TEQUILA 不提供这个开关。
+- **VODKA 缓存与回退**　从 v0.7.2 到 [v0.7.6](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.6) 可复用兼容缓存。[v0.7.7](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.7) 调整了缓存格式，跨过该版本时要重新编译一次。从 v0.7.7 升至 [v0.8.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.0) 或 [v0.8.1](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.1) 可复用兼容部分，v0.8.0 升至 v0.8.1 也可复用。从 v0.8.1 升至 [v0.9.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.0) 时可沿用已验证的缓存。根据 [v0.9.1 发布说明](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.1)，从 v0.9.0 升级也可以保留缓存，首次启动只需补编发生变化的部分。v0.9.1 升至 [v0.9.2](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.2) 时也会保留同一缓存目录。启动器会核对新旧版本号及官方 ZIP 的 SHA-256，无法确认兼容时使用独立缓存。更新保留上一版，回退前会重新校验文件。自动清理会跳过当前版和回退版，只处理已登记的旧缓存中可识别的文件，也可以先预览再清理。
 
 下载启动器或引擎发布包时，连接中断后会在本次操作内自动重试。服务器支持续传时会从中断位置继续。写入目标文件前会核对完整长度与 SHA-256。
 
@@ -125,12 +145,12 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并启动游戏」时，启动器会同步选中的值。已经一致时不会创建新的设置版本。
 
 - **步行与奔跑** 控制普通移动速度，默认「普通跑步 · Run」，对应游戏内的 `Settings → Gameplay → Movement → Movement Speed`。战斗移动速度保持原值。
-- **手柄冲刺方式** 在「启动与监控 · 修改器」中单独选择，两套引擎共用，保存后下次启动游戏生效。切换时保留普通移动速度、辅助瞄准和键盘绑定。1.18.17 已选「手柄推满冲刺」的用户会保留推满模式。
+- **手柄冲刺方式** 在「启动与监控 · 修改器」中单独选择，各引擎共用，保存后下次启动游戏生效。切换时保留普通移动速度、辅助瞄准和键盘绑定。1.18.17 已选「手柄推满冲刺」的用户会保留推满模式。
   - **按下左摇杆（LS / L3）** 是默认选项。移动时按下左摇杆冲刺，无需修改器。在「普通跑步」下只推满摇杆就是普通跑步。
   - **推满左摇杆（自动冲刺）** 需要启用故事模式修改器和一键玩快捷工具。徒步时推到约八成并保持约 0.12 秒即可触发一次冲刺，回中再推可以再次触发。手动按下仍然有效。驾驶、瞄准、游泳、蹲伏和打开修改器菜单时不会自动触发。游戏继续管理耐力和场景限制。引擎不兼容、修改器停用或快捷工具读不到手柄时，仍需手动按下摇杆。
 - **辅助瞄准** 默认选「自动锁定 · Lock-On」，辅助强度为 4。也可选部分辅助或自由瞄准。手柄和键鼠使用同一份游戏设置，直接鼠标视角的实际辅助效果取决于引擎。
 - 想长期使用游戏菜单里的自定义值，请将相应选项改为「保留游戏内设置」。这会停止同步该项，保留游戏当前值。辅助瞄准选择「保留游戏内设置」或「自由瞄准」时，启动器也会保留原有辅助强度。
-- **故事模式增强瞄准** 在「启动与监控 · 修改器」里启用故事模式修改器后设置。两项均可单独选择「关闭」「核心躯干（胸部）」或「头部」，新安装默认关闭。两套引擎共用，保存并重新进入游戏后生效。两项都需要自己开火。
+- **故事模式增强瞄准** 在「启动与监控 · 修改器」里启用故事模式修改器后设置。两项均可单独选择「关闭」「核心躯干（胸部）」或「头部」，新安装默认关闭。各引擎共用，保存并重新进入游戏后生效。两项都需要自己开火。
   - **准星跟随** 需要启用一键玩快捷工具。徒步持枪时，按住 LT 或鼠标右键，先将准星移到正在与你交战的敌人附近。游戏识别目标后，视角会向所选部位移动。切换游戏锁定目标时，跟随会重新检查新目标。松开瞄准、目标被遮挡或超出跟随范围时停止。大幅手动转向可接管视角，松开瞄准再按可重新跟随。
   - 遇到较长卡顿时，快捷工具会放弃上次跟随的目标，等游戏重新识别后再继续。准星接近所选部位时会减少细小的反向调整。跟随无法消除游戏本身的渲染卡顿。
 - **射击修正** 使用 Kerosene 的「辅助瞄准」，不移动视角。选择部位会设置子弹模式、仅敌对目标和视线检测。你开枪时，修改器会向瞄准圈内选中的敌人额外发射一颗修正弹。落点按身高估算，敌人蹲下或坐着时可能偏高。修正弹未造成伤害时，修改器可能直接扣除目标生命值。头部档的修正伤害为胸部档的两倍。可按 Home（默认）进入「武器 → 辅助瞄准」调整范围等选项。若已关闭「记住选项」，请在游戏内设置。
@@ -139,9 +159,9 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 ### 键位与监控
 
-**游戏按键提示**　在「启动与监控 · 修改器」选择「游戏按键提示」，保存后下次启动生效。两套引擎共用提示样式，各自保留操作方式。
+**游戏按键提示**　在「启动与监控 · 修改器」选择「游戏按键提示」，保存后下次启动生效。各引擎共用提示样式，各自保留操作方式。
 
-- **游戏中切换**　「操作方式」选择「自动识别键鼠和手柄」或「键鼠 · 直接鼠标视角」，提示选择「自动跟随输入」。按手柄键或推摇杆切到手柄，松开按键、摇杆和扳机后，再按键盘或移动鼠标切回来。两种操作方式都支持在游戏中切换。VODKA 使用[官方的手柄隐藏指针选项](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/README.md)，移动鼠标、打开设置或按 F6 释放鼠标即可恢复指针。
+- **游戏中切换**　「操作方式」选择「自动识别键鼠和手柄」或「键鼠 · 直接鼠标视角」，提示选择「自动跟随输入」。按手柄键或推摇杆切到手柄，松开按键、摇杆和扳机后，再按键盘或移动鼠标切回来。两种操作方式都支持在游戏中切换。VODKA 使用[官方的手柄隐藏指针选项](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/README.md)，移动鼠标、打开设置或按 F6 释放鼠标即可恢复指针。
 - 如果曾在 F10 中关闭键鼠，选好上述任一操作方式，点击「保存设置」或「保存并启动游戏」即可重新启用。LARP 只修正当前生效的键位文件中关闭键鼠的开关，保留自定义按键。VODKA 选择跟随 LARP 时，独立键位文件保持不变。
 - 如果误触鼠标后提示频繁切换，选择「Xbox」或「PlayStation」可固定对应图标，仍能使用键鼠。「键盘和鼠标」固定显示键帽。
 - 「仅手柄」默认显示 Xbox 图标，也可以选 PlayStation。VODKA 暂停键位同步。要恢复游戏内切换，请退出游戏，在启动器改回上述任一操作方式，再保存并启动。
@@ -150,9 +170,9 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 从启动器进入 VODKA 后，按 **F2** 显示键位对照，再按一次收起。面板不会暂停游戏，切出游戏会自动收起。每次打开都会重读本次游戏使用的键位文件，包括在 F10 里保存的独立键位。无需开启硬件监控。可在启动器取消勾选「游戏内键位对照（F2）」。仅手柄模式或游戏键位已占用 F2 时，面板不会弹出。
 
-**先看场景，再看右栏。** F2 中间一栏按 VODKA 启动时的绑定列出常见键鼠图标，右栏显示当前按键。`/` 表示任选其一，`+` 表示同时按下。游戏内用 F10 改键后，部分[图标会沿用启动时的按键](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/crates/larp-game/src/prompts.rs)。重新打开 F2 即可核对新键位。跟随模式下若要长期保留改动，请在 LARP 中改键。
+**先看场景，再看右栏。** F2 中间一栏按 VODKA 启动时的绑定列出常见键鼠图标，右栏显示当前按键。`/` 表示任选其一，`+` 表示同时按下。游戏内用 F10 改键后，部分[图标会沿用启动时的按键](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-game/src/prompts.rs)。重新打开 F2 即可核对新键位。跟随模式下若要长期保留改动，请在 LARP 中改键。
 
-原版[右摇杆方向显示为鼠标箭头](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/crates/larp-hle/src/modules/gameinput/mnk.rs)，默认点火看到 `D + M←` 可按 `D + J`。同一个 `WS` 图标代表左摇杆上下，[驾驶和飞行的实际操作不同](https://git.vodka.build/skuza/vodka/src/tag/v0.9.1/crates/larp-hle/src/modules/gameinput/mnk.rs)。下表为跟随启动器默认键位的情况。
+原版[右摇杆方向显示为鼠标箭头](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-hle/src/modules/gameinput/mnk.rs)，默认点火看到 `D + M←` 可按 `D + J`。同一个 `WS` 图标代表左摇杆上下，[驾驶和飞行的实际操作不同](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-hle/src/modules/gameinput/mnk.rs)。下表为跟随启动器默认键位的情况。
 
 | 场景 | 默认键位 |
 | --- | --- |
@@ -167,7 +187,7 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 - **两边用同一套键**　在 LARP 的 **F10 → Controls** 里改键并保存。启动器会在部署、更新、修复、回退 VODKA、保存设置和每次启动 VODKA 时按 LARP 的顺序查找 `controls.ini`，先查安装根目录，再查 `data/7952987A` 和 `bin`。三处都没有文件时使用启动器的默认键位。在外部更新 VODKA 后，下次从本启动器启动也会重新核对。直接运行 `vodka.exe` 不会触发同步。
 - **默认步行操作**　WASD 移动，Shift 冲刺，空格跳跃，Ctrl 蹲下，F 或 E 互动，T 打开手机。
-- **引擎差异**　VODKA 0.9.1 无法完整复现按住 G 慢走、鼠标拖动双摇杆和 Q 随载具切换功能。只支持单键的操作采用第一个有效按键。两边的鼠标灵敏度单独保留。
+- **引擎差异**　VODKA 0.9.2 无法完整复现按住 G 慢走、鼠标拖动双摇杆和 Q 随载具切换功能。只支持单键的操作采用第一个有效按键。两边的鼠标灵敏度单独保留。
 - **单独改 VODKA**　取消勾选并保存，再进入 VODKA 的 **F10 → Key bindings**（旧版为 **Controls**）改键。跟随模式单独使用 `Vodka/data/oneclick-larp-bindings.ini`，保留原有的 `Vodka/data/bindings.ini`。跟随时在 VODKA 内修改或重置的共用按键，下次启动会按 LARP 的配置重新设置。
 
 首次使用 VODKA 会沿用已保存的操作和监控偏好。之后可分别保存。切回启动器后，未手动改动的画面选项会同步读取 F10 的保存结果。
@@ -178,9 +198,9 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 ### 故事模式修改器
 
-LarpCity v1.3.1（NVIDIA 和 AMD）与 VODKA v0.9.1 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
+LarpCity v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、LMB 与 TEQUILA 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
 
-两套引擎均使用原生插件加载功能。VODKA 直接读取共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/apps/larp/src/mods.rs#L437-L453)
+各引擎均使用原生插件加载功能。VODKA 直接读取共享插件目录。LMB 和 TEQUILA 在运行期间临时连接共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/apps/larp/src/mods.rs#L437-L453)
 
 在「启动与监控 · 修改器 → 故事模式修改器」点「安装并启用」。启动器内置 [Kerosene 0.14.5-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.14.5-alpha) 和 ViceHook 0.29.2，安装前核对 SHA-256。已启用且文件完整的 0.10.1-alpha 会在下次启动游戏时离线升级，也可点「更新修改器」。已停用的修改器更新后仍保持停用。
 
@@ -221,18 +241,18 @@ LarpCity v1.3.1（NVIDIA 和 AMD）与 VODKA v0.9.1 共用修改器、启用状�
 
 选任一引擎，打开「存档管理」即可查看相同的剧情槽位、玩家资料和游戏语言配置。共享存档位于所选 LarpCity 目录的 `data/7952987A/saves` 下。只安装 VODKA 时也会使用这个位置，以后安装 LarpCity 就能直接继续。游戏运行时可以刷新列表。导入、导出或用另一引擎开始游玩前，请先正常退出当前游戏。
 
-首次连接会合并已有槽位。同名且内容不同的槽位都通过校验时，采用保存时间较晚的一份，时间相同则沿用 LarpCity 的版本。如果 LarpCity 的同名存档内容校验失败，优先使用通过校验的 VODKA 存档。打开「自动备份」可以找到另一份的 ZIP。校验失败的原件会单独打包，避免影响其他槽位的恢复。原来的 VODKA 存档目录还会保存在 VODKA 的 `backups/shared-saves` 下。连接完成后，两套引擎直接读写同一份原生存档。VODKA 需要位于支持 Windows 目录联接的本机磁盘，例如 NTFS。
+首次连接会合并已有槽位。同名且内容不同的槽位都通过校验时，采用保存时间较晚的一份，时间相同则沿用 LarpCity 的版本。如果 LarpCity 的同名存档内容校验失败，优先使用通过校验的 VODKA 存档。打开「自动备份」可以找到另一份的 ZIP。校验失败的原件会单独打包，避免影响其他槽位的恢复。原来的 VODKA 存档目录还会保存在 VODKA 的 `backups/shared-saves` 下。连接完成后，各引擎直接读写同一份原生存档。VODKA 需要位于支持 Windows 目录联接的本机磁盘，例如 NTFS。
 
 迁移磁盘后如果共享目录联接丢失，启动器会从上次登记的位置找回原存档。发现原存档目录不可用时会暂停连接。请先接回原磁盘或恢复该目录，再重试。
 
 ### 启动前备份与恢复
 
-默认开启「启动游戏前自动备份」。使用任一引擎点击「保存并启动游戏」时，会在游戏启动前检查共享存档，内容变更后生成一份带校验的 ZIP。两套引擎共用最近 5 份，保存在 LARP 目录的 `backups/saves/play`。备份失败会询问是否跳过本次备份，默认取消启动。
+默认开启「启动游戏前自动备份」。使用任一引擎点击「保存并启动游戏」时，会在游戏启动前检查共享存档，内容变更后生成一份带校验的 ZIP。各引擎共用最近 5 份，保存在 LARP 目录的 `backups/saves/play`。备份失败会询问是否跳过本次备份，默认取消启动。
 
 - **刚退出游戏就要备份**　点「立即备份」。即使关闭自动备份也能使用。没有存档或与最近一份内容一致时会跳过。关闭开关不会删除历史备份。
 - **删除进度备份**　退出游戏，在「存档管理 → 进度备份」选择时间，点「删除备份…」。可以逐份勾选、全选，或点「只选旧备份」保留最新一份。核对数量和大小后点「永久删除」。删除不会经过回收站。当前游戏进度、手动导出的 ZIP、导入和合并前的备份会保留。若仍开启自动备份，清空后下次启动会重新备份。
 - **找回之前的进度**　在「存档管理」按时间选择备份，点「预览与恢复」。默认只勾选剧情槽位。可再勾选玩家资料或游戏语言，确认后才写入。恢复前另存同名槽位，预览后若本机存档有变化会停止恢复。
-- **修复不完整的槽位**　当某个槽位缺少数据文件或清单损坏，且界面提示可以修复时，选择含同名槽位的完整备份。每次只修复一个槽位，原文件保留在原处，恢复的进度作为新版本写入。两套引擎都能读取恢复后的进度。
+- **修复不完整的槽位**　当某个槽位缺少数据文件或清单损坏，且界面提示可以修复时，选择含同名槽位的完整备份。每次只修复一个槽位，原文件保留在原处，恢复的进度作为新版本写入。各引擎都能读取恢复后的进度。
 - **长期保留进度**　用「导出全部」另存到其他位置。手动导出、首次合并和导入前的备份不计入上述 5 份。轮换只清理登记过且内容仍与校验值一致的普通文件。索引不可读时，可从「打开自动备份」的 `play` 文件夹手动选择 ZIP 导入。
 
 ### 导入、导出与迁移
@@ -262,7 +282,7 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 ## 许可证
 
-启动器源码采用 MIT 许可证。内置的 LarpCity 和 VODKA 引擎采用 GPL-3.0-or-later，保留原包和许可。以下链接对应三份构建的上游源码。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [LARP 1.3.1 NVIDIA](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/larp-v1.3.1-nvidia-source.tar.gz) · [LARP 1.3.1 AMD](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/larp-v1.3.1-amd-source.tar.gz) · [VODKA 0.9.1](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/vodka-v0.9.1-source.tar.gz)
+启动器源码采用 MIT 许可证。内置的 LarpCity 和 VODKA 引擎采用 GPL-3.0-or-later，保留原包和许可。以下链接对应三份构建的上游源码。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [LARP 1.3.1 NVIDIA](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/larp-v1.3.1-nvidia-source.tar.gz) · [LARP 1.3.1 AMD](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/larp-v1.3.1-amd-source.tar.gz) · [VODKA 0.9.2 源码归档](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/download/v0.9.2/vodka-v0.9.2-source.tar.gz)
 
 Kerosene 与 ViceHook 随包提供原作者的许可和第三方声明，安装后可在 `.larp-manager/kerosene/licenses` 查看。[修改器源码](https://github.com/ACDevkit/Kerosene/tree/b7c889337af42b31fd467815cd65faa8f42b17cd) · [快捷工具许可](trainer/NOTICE.txt)
 
