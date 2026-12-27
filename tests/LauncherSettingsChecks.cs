@@ -212,9 +212,9 @@ internal static class LauncherSettingsChecks
                 { Tag="v1.3.0", Asset="larp-v1.3.0-windows-FULL.zip", Checked = DateTimeOffset.UtcNow });
             var upgrade = Reopen();
             Check(!((TextBlock)upgrade.FindName("ReleaseNote")).Text.Contains("暂停加载") &&
-                ((TextBlock)upgrade.FindName("TrainerNote")).Text.Contains("v1.3.1") &&
+                ((TextBlock)upgrade.FindName("TrainerNote")).Text.Contains("v1.4.0") &&
                 ((Button)upgrade.FindName("InstallButton")).IsEnabled &&
-                ((TextBlock)upgrade.FindName("OnlineVersion")).Text == "v1.3.1",
+                ((TextBlock)upgrade.FindName("OnlineVersion")).Text == "v1.4.0",
                 "an older cached release cannot mask the new built-in stable with trainer support");
             upgrade.Close();
             LocalFiles.Text(Path.Combine(root, "BUILD.txt"), "LarpCity v1.3.1 Windows NVIDIA");

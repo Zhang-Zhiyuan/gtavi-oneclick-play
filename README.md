@@ -1,6 +1,6 @@
 # GTAVI 一键玩
 
-在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity、VODKA、LMB 或 TEQUILA。首次打开默认使用 LarpCity，之后记住上次选择。
+在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity、VODKA、LMB、TEQUILA 或 EMU-XBOX。首次打开默认使用 LarpCity，之后记住上次选择。
 
 **[下载 Windows x64 启动器](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/latest/download/GTAVI-OneClick-Play-win-x64.exe)** · [版本记录](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases)
 
@@ -9,26 +9,31 @@
 | | LarpCity | VODKA |
 | --- | --- | --- |
 | 显卡 | NVIDIA、AMD Radeon 各有对应版本 | GeForce RTX，部分 Radeon RDNA 2 及更新型号提供实验性 FSR 支持。处理器需支持 x86-64-v3 |
-| 首次部署 | 内置 v1.3.1 正式版，可离线安装 NVIDIA 或 AMD 版 | 内置 v0.9.2 正式版引擎。首次部署或缺少厂商运行库时需联网补齐 |
+| 首次部署 | 内置 v1.4.0 正式版，可离线安装 NVIDIA 或 AMD 版 | 内置 v0.9.2 正式版引擎。首次部署或缺少厂商运行库时需联网补齐 |
 | 画面与操作 | 启动器提供显卡预设、光追、游戏语言、键鼠配置和硬件监控 | 同样提供显卡预设、光追和游戏语言，支持键鼠、自动识别、仅手柄、16:10 和超宽屏 |
 | RTX 40 / 50 系插帧 | NVIDIA 官方，40 系 2×，50 系可请求至 6× | NVIDIA 官方 Streamline，40 系 2×，50 系可请求至 4×。实际倍率由显卡和驱动决定 |
 | RTX 20 / 30 系插帧 | 可选内置的 DLSSG for SM86 或 FSR | 可选上游 MFG-Unlocker 的社区 DLSS 2× 至 4×，或 FSR 2× |
-| 存档与工具 | 共享存档管理、硬件监控，v1.3.1 支持故事模式修改器 | 共享存档管理、硬件监控、运行日志，v0.7.1 起可用故事模式修改器 |
+| 存档与工具 | 共享存档管理、硬件监控，v1.4.0 和 v1.3.1 支持故事模式修改器 | 共享存档管理、硬件监控、运行日志，v0.7.1 起可用故事模式修改器 |
 
 ### 可选引擎
 
-顶部选择引擎后，在「安装与恢复」中点击「一键部署」。下面两套引擎从各自的 GitHub 正式发布页按需下载，也可导入本地完整 ZIP。检查更新失败时仍可用表中的版本。安装时核对文件名对应的包类型、大小和 SHA-256，跳过预发布、增量补丁和安装器。
+顶部选择引擎，再到「安装与恢复」查看可用版本。三个可选包均与启动器分开存放。可将表中原名 ZIP 放在启动器旁的 `optional` 文件夹，点击「校验并部署」，也可用「使用本地完整包」选择文件。启动器核对包类型、大小和 SHA-256，跳过预发布、增量补丁和安装器。
 
 | 引擎 | 首次部署的完整包 | 画面和操作 |
 | --- | --- | --- |
 | [LMB（Larp More Better）](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.8.1) | `LarpMoreBetter-0.8.1.zip`，约 217 MiB | 可在 F10 中调整更多图形选项。RTX 20 / 30 系可选社区插帧或 FSR。 |
-| [TEQUILA](https://github.com/neon-agi/tequila/releases/tag/v3.2.1) | `TEQUILA-v3.2.1-portable-windows-x64.zip`，约 185 MiB | 使用便携版。RTX 20 / 30 系使用 FSR 2× 插帧，可搭配 DLSS 超分。 |
+| TEQUILA | `TEQUILA-v3.2.1-portable-windows-x64.zip`，约 185 MiB | 原下载地址已失效。已有安装可继续使用，重装可导入对应的本地包。 |
+| EMU-XBOX | `EMU-XBOX-v0.0.4-portable-windows-x64.zip`，约 186 MiB | 使用独立目录。RTX 20 / 30 系可用 FSR 2× 插帧配合 DLSS 超分。 |
 
-两者在 RTX 40 / 50 系上都只使用 NVIDIA 官方帧生成。NVIDIA 用户请注意这两个上游项目的 2048 MiB 着色器堆建议。启动器不会修改驱动配置。首次运行可能需要较长时间编译着色器。
+**LMB 版本选择**　启动器支持 0.8.1 便携版。[0.9 系列](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.0) 需要使用上游原生安装向导转换游戏并准备纹理，首次约需 65 GB 可用空间。启动器会显示版本变化，保留现有便携版，不会自动转换文件。
 
-分辨率列表随引擎切换。LMB 支持 5120×2160、3840×1600、2560×1080 等尺寸，TEQUILA 支持 3840×1200，两者均可选择 5120×1440。旧配置中的尺寸不适用时，启动器会显示「沿用游戏设置」。VODKA 的原生超宽屏开关只在 VODKA 中出现。
+**从 TEQUILA 切换**　上游改名后重置了版本号，并更改了可执行文件和配置变量。请在顶部单独选择 EMU-XBOX，原来的 TEQUILA 程序、画面设置和缓存均保留。2026 年 12 月 27 日核对时，[EMU-XBOX 发布页](https://github.com/neon-agi/emu-xbox/releases) 在下载并校验 0.0.4 后返回 HTTP 404。在线检查失败时可使用已取得的对应 ZIP，启动器不会自动切换到其他下载站。
 
-LMB 和 TEQUILA 在部署及启动时按选项同步 LarpCity 的 `controls.ini`，不改原文件。关闭「跟随 LARP 键位」后可在游戏内独立改键。个别动作取决于引擎本身，F2 键位对照仅供 VODKA 使用。
+上述引擎在 RTX 40 / 50 系上都只使用 NVIDIA 官方帧生成。LMB 0.8.1 和 TEQUILA 3.2.1 建议 NVIDIA 着色器堆为 2048 MiB。启动器不会修改驱动配置。首次运行可能需要较长时间编译着色器。
+
+分辨率列表随引擎切换。LMB 支持 5120×2160、3840×1600、2560×1080 等尺寸，TEQUILA 和 EMU-XBOX 支持 3840×1200，三者均可选择 5120×1440。旧配置中的尺寸不适用时，启动器会显示「沿用游戏设置」。VODKA 的原生超宽屏开关只在 VODKA 中出现。
+
+LMB、TEQUILA 和 EMU-XBOX 在部署及启动时按选项同步 LarpCity 的 `controls.ini`，不改原文件。关闭「跟随 LARP 键位」后可在游戏内独立改键。TEQUILA 和 EMU-XBOX 会优先使用各自数据目录的键位文件。若该文件不存在，启动器会沿用旧版运行目录中的键位，避免更新或修复时丢失 F10 改动。个别动作取决于引擎本身，F2 键位对照仅供 VODKA 使用。
 
 各引擎共用游戏本体、剧情进度、游戏语言和修改器。在一边保存并退出游戏，到顶部选择另一套引擎即可继续。VODKA 默认跟随 LARP 键位，也可切回独立键位。每个引擎各自保留画面设置和缓存，首次使用另一套引擎时会单独编译着色器。[LarpCity 发布页](https://git.larpcity.xyz/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/README.md)
 
@@ -42,7 +47,7 @@ LMB 和 TEQUILA 在部署及启动时按选项同步 LarpCity 的 `controls.ini`
 
 1. 下载并运行启动器。Windows x64 单文件版自带 .NET 运行时、LarpCity 双平台正式版及 VODKA 正式版。游戏本体需单独准备。
 2. 在「安装与恢复」选择游戏本体目录，里面应有 `game_scarlett_master.exe`。首次部署时，再为 LARP 组件选一个空目录。已有 LARP 的玩家可直接选择现有组件目录。
-3. 首次使用点击「一键部署」。要离线安装，在「安装与恢复」点「部署内置 v1.3.1」。两种显卡版本都能直接用故事模式修改器。启动器自动识别 AMD 和 NVIDIA，也可手动指定。切换版本会保留进度和个人设置。每个官方包都按文件长度和 SHA-256 校验。[v1.3.1 稳定版](https://git.larpcity.xyz/larpcity/larp/releases/tag/v1.3.1)
+3. 首次使用点击「一键部署」。要离线安装，在「安装与恢复」点「部署内置 v1.4.0」。两种显卡版本都能直接用故事模式修改器。启动器自动识别 AMD 和 NVIDIA，也可手动指定。切换版本会保留进度和个人设置。每个官方包都按文件长度和 SHA-256 校验。[v1.4.0 稳定版](https://git.larpcity.xyz/larpcity/larp/releases/tag/v1.4.0)
 4. 在「画面设置」选择显卡预设或手动调整。「启动与监控 · 修改器」中可以设置键鼠、手柄、游戏语言和监控面板。点击「保存并启动游戏」后生效。首次启动游戏时，LARP 可能需要编译着色器。
 
 各引擎启动后，启动器会等待主窗口报告第一帧绘制。如果游戏提前退出，启动器会提示异常。等待约一分钟仍未检测到画面时，会显示进程仍在运行。点击「停止等待」或关闭启动器都不会结束已启动的游戏。各引擎各自的编译和退出记录可在「启动与监控 · 修改器」中点「打开运行日志」查看。
@@ -57,27 +62,27 @@ LMB 和 TEQUILA 在部署及启动时按选项同步 LarpCity 的 `controls.ini`
 
 ## 检查和安装更新
 
-主窗口的「检查更新」会同时检查启动器和当前引擎，两项结果分别显示。启动器从 GitHub Releases 获取更新，LARP 使用 [LarpCity 官方发布站](https://git.larpcity.xyz/larpcity/larp/releases)。启动器显示「上次核对」时，版本号来自该时间的本地记录。自动检查可复用 15 分钟内成功检查的结果，点击「检查更新」会立即联网。
+主窗口的「检查更新」会同时检查启动器和当前引擎，两项结果分别显示。已下架的 TEQUILA 仅检查启动器更新。启动器从 GitHub Releases 获取更新，LARP 使用 [LarpCity 官方发布站](https://git.larpcity.xyz/larpcity/larp/releases)。启动器显示「上次核对」时，版本号来自该时间的本地记录。自动检查可复用 15 分钟内成功检查的结果，点击「检查更新」会立即联网。
 
-VODKA 的[官方发布站](https://git.vodka.build/skuza/vodka/releases)和[官方下载站](https://download.vodka.build/latest/SHA256SUMS.txt)可能无法访问。「未能确认最新版本」表示本次没有取得可核验的官方版本。此时显示内置版本，已安装的版本仍可使用。首次部署或缺少厂商运行库时仍需联网。VODKA 检查最终返回 HTTP 403、410、429 或 451 时，当前会话暂停自动检查该引擎 15 分钟，仍可手动重试。遇到 HTTP 451 时直接停止请求。启动器和 LARP 的检查不受影响。
+VODKA 的[官方发布站](https://git.vodka.build/skuza/vodka/releases)和[官方下载站](https://download.vodka.build/latest/SHA256SUMS.txt)可能无法访问。「未能确认最新版本」表示本次没有取得可核验的官方版本。此时显示内置版本，已安装的版本仍可使用。首次部署或缺少厂商运行库时仍需联网。VODKA 检查最终返回 HTTP 403、404、410、429 或 451 时，当前会话暂停自动检查该引擎 15 分钟，仍可手动重试。遇到 HTTP 451 时直接停止请求。启动器和 LARP 的检查不受影响。
 
 VODKA 发布接口恢复后，启动器会按正式版标签核对校验清单。接口不可用时可通过官方下载站的跳转地址识别正式版，下载和重试都固定到同一版本。安装前会根据该版本的 `SHA256SUMS.txt` 和文件大小校验 ZIP。
 
 LARP 默认检查稳定版。需要测试版本时，在「安装与恢复」切到候选版通道。启动器按所选显卡匹配 Windows FULL 完整包，从同一版本的 SHA256SUMS.txt 读取对应文件的校验值。下载完成后会再次核对大小和 SHA-256。检查失败后，启动器会标明内置包或已通过校验的本地完整包。如果只有版本记录，直接安装按钮会停用。仍可在「安装与恢复」选择匹配的本地 ZIP。不会自动从候选版切回旧版。
 
 - **启动器**　有新正式版时，点击「更新并重启启动器」。请先保存需要保留的设置。程序校验 Windows x64 EXE 的大小、SHA-256 和产品版本，原位替换并重新打开，保留原文件名。新版启动失败退出时会还原上一版。
-- **LARP**　在「安装与恢复」选择显卡和稳定版通道，点击「一键更新」。从 v1.3.0 升至 v1.3.1 后，首次启动会重新编译着色器。已安装的修改器、呼出键和存档都会保留。候选版只通过在线通道提供，使用候选版时会暂停加载修改器。已安装候选版的用户可点「切回稳定版」并确认。还原点来自本机的历史安装。
+- **LARP**　在「安装与恢复」选择显卡和稳定版通道，点击「一键更新」。从 v1.3.1 或 v1.4 候选版升至 v1.4.0 后，首次启动会重新编译着色器。启动器将旧缓存保留在还原点中。对手动解压的 v1.3.1，只移除路径和校验值均与已弃用的官方着色器一致的文件，回退时可还原。已安装的修改器、呼出键和存档都会保留。候选版只通过在线通道提供，使用候选版时会暂停加载修改器。已安装候选版的用户可点「切回稳定版」并确认。还原点来自本机的历史安装。
 - **VODKA**　联网检查后可安装更新的正式版。检查失败或仍在等待时，可直接使用[内置 v0.9.2](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.2)。可在「安装与恢复」选择与当前发布记录匹配的 ZIP，启动器会核对大小和 SHA-256。本机版本较新或同版本安装包校验值不同时，启动器保留现有版本。点击「校验并修复」会按安装清单核对文件，尽量复用已校验的运行库，缺失的组件由上游脚本联网补齐。
 - **VODKA 0.9.2 来源**　原站不可用时，构建脚本可以从[已归档的发布记录](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/tag/v0.9.2)取得固定的 Windows 包。该包为 28,463,785 字节，SHA-256 为 `8661734d7297ecf32f295c882f81f193d0ed5b208aa2a840608133d46a92fb3c`。归档站不参与启动器在线更新检查。
 - **VODKA 按需编译**　若启动等待时间很长，可在「安装与恢复 → 着色器与缓存」勾选「VODKA 按需编译图形管线」。引擎优先加载计算管线和之前用过的图形管线，首次到达新场景时可能卡顿。默认关闭，其他引擎不受影响。
-- **LMB 按需编译**　在同一位置可单独勾选「LMB 按需编译图形管线」。该选项使用 LMB 的 `LARP_PREWARM_TIER=off`，缩短启动等待，但遇到新场景时可能卡顿。取消勾选后，下次启动恢复上游默认预编译。TEQUILA 不提供这个开关。
+- **LMB 按需编译**　在同一位置可单独勾选「LMB 按需编译图形管线」。该选项使用 LMB 的 `LARP_PREWARM_TIER=off`，缩短启动等待，但遇到新场景时可能卡顿。取消勾选后，下次启动恢复上游默认预编译。TEQUILA 和 EMU-XBOX 不提供这个开关。
 - **VODKA 缓存与回退**　从 v0.7.2 到 [v0.7.6](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.6) 可复用兼容缓存。[v0.7.7](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.7) 调整了缓存格式，跨过该版本时要重新编译一次。从 v0.7.7 升至 [v0.8.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.0) 或 [v0.8.1](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.1) 可复用兼容部分，v0.8.0 升至 v0.8.1 也可复用。从 v0.8.1 升至 [v0.9.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.0) 时可沿用已验证的缓存。根据 [v0.9.1 发布说明](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.1)，从 v0.9.0 升级也可以保留缓存，首次启动只需补编发生变化的部分。v0.9.1 升至 [v0.9.2](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.2) 时也会保留同一缓存目录。启动器会核对新旧版本号及官方 ZIP 的 SHA-256，无法确认兼容时使用独立缓存。更新保留上一版，回退前会重新校验文件。自动清理会跳过当前版和回退版，只处理已登记的旧缓存中可识别的文件，也可以先预览再清理。
 
 下载启动器或引擎发布包时，连接中断后会在本次操作内自动重试。服务器支持续传时会从中断位置继续。写入目标文件前会核对完整长度与 SHA-256。
 
 ## 画面、操作与语言
 
-「画面设置」集中管理显卡预设、分辨率、超分、插帧、基础帧率和主机画面配置。展开「光追与画面细节」可调太阳和局部光追阴影、光追加速结构、动态与远处阴影、全局光照、反射、体积、纹理及流送预算。光追、光照、反射和体积为 LARP 实验项。[上游画面设置](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-game/src/settings.rs)
+「画面设置」集中管理显卡预设、分辨率、超分、插帧、基础帧率和主机画面配置。展开「光追与画面细节」可调太阳和局部光追阴影、光追加速结构、动态与远处阴影、全局光照、反射、体积、纹理及流送预算。光追、光照、反射和体积为 LARP 实验项。[上游画面设置](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-game/src/settings.rs)
 
 | 显卡预设 | 输出 / 超分 | 主机配置 | 光追阴影 / 纹理 | 典型显卡 |
 | --- | --- | --- | --- | --- |
@@ -86,9 +91,9 @@ LARP 默认检查稳定版。需要测试版本时，在「安装与恢复」切
 | 清晰 | 1440p / 质量 | Series S | 中，动态光追阴影开启，完整纹理 | RTX 2080 Ti、RTX 4070、RX 6700 XT |
 | 高画质 | 4K / 质量 | Series X | 高，动态和远处光追阴影开启，完整纹理 | RTX 4080、RX 7900 XTX、RX 9070 XT |
 
-启动器按目标显卡的型号和 DXGI 报告的专用显存推荐档位。显存较少或使用移动显卡时，推荐值会更保守。RTX 使用 DLSS 超分，Radeon 使用 FSR。前三档默认关闭插帧。4K 档在符合条件的显卡上使用 2× 插帧。RTX 40/50 系开启插帧时固定使用 NVIDIA 官方 NGX，其他受支持显卡的 4K 预设使用 FSR。实际帧率随场景和硬件变化。[上游显存配置参考](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/docs/setup-and-quickstart.md)
+启动器按目标显卡的型号和 DXGI 报告的专用显存推荐档位。显存较少或使用移动显卡时，推荐值会更保守。RTX 使用 DLSS 超分，Radeon 使用 FSR。前三档默认关闭插帧。4K 档在符合条件的显卡上使用 2× 插帧。RTX 40/50 系开启插帧时固定使用 NVIDIA 官方 NGX，其他受支持显卡的 4K 预设使用 FSR。实际帧率随场景和硬件变化。[上游显存配置参考](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/docs/setup-and-quickstart.md)
 
-RTX 40 系可选官方 DLSS 2×，RTX 50 系可请求官方 2× 至 6×。LARP 会按本机驱动报告的能力限制实际倍率。从 RTX 20/30 系换卡后，启动器会将已启用的社区插帧切到官方后端，并按新卡调整倍率。原先关闭插帧的配置继续关闭。[NVIDIA DLSS 硬件支持](https://www.nvidia.com/en-us/geforce/technologies/dlss/) · [LARP 原生倍率限制](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-gpu/src/dlssfg.rs)
+RTX 40 系可选官方 DLSS 2×，RTX 50 系可请求官方 2× 至 6×。LARP 会按本机驱动报告的能力限制实际倍率。从 RTX 20/30 系换卡后，启动器会将已启用的社区插帧切到官方后端，并按新卡调整倍率。原先关闭插帧的配置继续关闭。[NVIDIA DLSS 硬件支持](https://www.nvidia.com/en-us/geforce/technologies/dlss/) · [LARP 原生倍率限制](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-gpu/src/dlssfg.rs)
 
 已有安装打开时读取当前设置。选档或点击「套用本机推荐」会填入可编辑的画面选项，保留已有基础帧率上限，点击「保存设置」或「保存并启动游戏」后写入。手调画质后会显示「自定义」。全新安装会预选本机推荐，轻量档首次以 30 FPS 起步，其余档为 60 FPS。
 
@@ -96,9 +101,9 @@ RTX 40 系可选官方 DLSS 2×，RTX 50 系可请求官方 2× 至 6×。LARP �
 
 ### RTX 20 / 30 系社区 DLSS 帧生成（启动器 1.10.0 起）
 
-在「画面设置 → 插帧」选择「社区 DLSS-G 2×」，再点「保存并启动游戏」。需要 Windows 硬件加速 GPU 计划、NVIDIA R580 或更新驱动、支持 Streamline 的 NVIDIA 版 LARP，以及已启用的 DLSS 或 FSR 超分。完整启动器内置 DLSSG for SM86 0.4.3-bugfix2 和 NVIDIA Streamline 2.14.16，首次启用可离线部署。选择「关闭」或「FSR 2×」后，社区组件在下次启动时停用。[社区组件](https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2) · [NVIDIA Streamline](https://github.com/NVIDIAGameWorks/Streamline/releases/tag/v2.14.16) · [LARP 接入说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/docs/setup-and-quickstart.md#6-mfg-unlocker-and-streamline-dlss-frame-generation)
+在「画面设置 → 插帧」选择「社区 DLSS-G 2×」，再点「保存并启动游戏」。需要 Windows 硬件加速 GPU 计划、NVIDIA R580 或更新驱动、支持 Streamline 的 NVIDIA 版 LARP，以及已启用的 DLSS 或 FSR 超分。完整启动器内置 DLSSG for SM86 0.4.3-bugfix2 和 NVIDIA Streamline 2.14.16，首次启用可离线部署。选择「关闭」或「FSR 2×」后，社区组件在下次启动时停用。[社区组件](https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2) · [NVIDIA Streamline](https://github.com/NVIDIAGameWorks/Streamline/releases/tag/v2.14.16) · [LARP 接入说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/docs/setup-and-quickstart.md#6-mfg-unlocker-and-streamline-dlss-frame-generation)
 
-2× 在相邻基础帧之间请求生成一帧，3× 到 6× 分别请求生成两到五帧，在菜单中标为实验选项。生成额外帧也会占用 GPU，实际显示帧率还受场景和显示器刷新率影响。使用键鼠可以先试 2×。LARP 在使用 Streamline 插帧时会启用 Reflex。运行日志会记录接受或拒绝的倍率、回退、显存警告和初始化失败。[LARP 帧生成实现](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-gpu/src/slfg.rs) · [LARP Reflex 实现](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-gpu/src/reflex.rs)
+2× 在相邻基础帧之间请求生成一帧，3× 到 6× 分别请求生成两到五帧，在菜单中标为实验选项。生成额外帧也会占用 GPU，实际显示帧率还受场景和显示器刷新率影响。使用键鼠可以先试 2×。LARP 在使用 Streamline 插帧时会启用 Reflex。运行日志会记录接受或拒绝的倍率、回退、显存警告和初始化失败。[LARP 帧生成实现](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-gpu/src/slfg.rs) · [LARP Reflex 实现](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-gpu/src/reflex.rs)
 
 RTX 2080 Ti 在约 60 Hz 主屏上的一次逐档实测中，游戏输出 1080p，使用 DLSS 质量和同一室内剧情存档。PresentMon 记录的 4 秒稳定段平均送屏帧率为关闭 22 FPS、FSR 2× 35 FPS、社区 DLSS-G 2× 45 FPS、3× 56 FPS、4× 到 6× 约 59 FPS。社区各档日志分别记录到每个基础帧生成 1 至 5 帧。切入游戏时的短暂停顿计入发布记录的整段平均值。[逐档数据与测试条件](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/tag/v1.10.2)
 
@@ -109,7 +114,7 @@ RTX 2080 Ti 在约 60 Hz 主屏上的一次逐档实测中，游戏输出 1080p�
 | 故事模式修改器 | 在游戏内打开中文菜单，使用角色整备、车辆救援、传送、时间天气和通缉等功能。启动器可更改菜单呼出键。 |
 | 游戏语言 | 简体中文、繁體中文和 English。更改会在下次启动时应用到游戏菜单和剧情字幕。已有游戏语言配置会在切换前备份到 LARP 目录下的 `backups`。旧版语言存档会保留同一槽位中的其他设置。 |
 
-**启动车辆的双摇杆提示**　在提示两个摇杆向内的点火步骤，鼠标保持静止，同时按住 **D + J**。D 对应左摇杆向右，改过「向右移动」时用自己的绑定键。右摇杆向上、向左、向下、向右分别用 **I、J、K、L**。按下右摇杆是另一项操作，默认用 C。部分场景仍使用手柄图标。[LARP 键鼠输入实现](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-hle/src/modules/gameinput/mouse.rs)
+**启动车辆的双摇杆提示**　在提示两个摇杆向内的点火步骤，鼠标保持静止，同时按住 **D + J**。D 对应左摇杆向右，改过「向右移动」时用自己的绑定键。右摇杆向上、向左、向下、向右分别用 **I、J、K、L**。按下右摇杆是另一项操作，默认用 C。部分场景仍使用手柄图标。[LARP 键鼠输入实现](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-hle/src/modules/gameinput/mouse.rs)
 
 ### LARP 默认键鼠对照
 
@@ -129,9 +134,9 @@ Radeon 版优先使用 FSR，可选 FSR 2× 插帧。已有配置中的 DLSS 会
 
 启动器默认在成功更新、校验修复或还原 LARP 后清理旧版缓存。「安装与恢复 → 旧版缓存」可关闭自动清理，或先查看可以清理的文件数量和大小，再决定是否立即清理。当前版本和最近一份可回退的缓存会完整保留。清理范围仅限有还原记录的旧目录中格式可识别的着色器、图形管线和 DirectStorage 缓存。更早的版本仍可还原，首次启动时可能需要重新编译。游戏运行或安装待恢复时暂停清理，存档、还原文件、修改器、自定义文件和系统显卡缓存均保留。
 
-**基础帧率上限**控制插帧前的渲染目标。可选 30、40、60 FPS 或常见高刷档，如 90、120、144、165、240 和 360 FPS，也可直接输入 61–1000 的整数。点击「保存并启动游戏」后生效。实际帧率取决于场景与硬件。LARP v1.3.1 的 NVIDIA 和 AMD 版都原生支持高帧率。启动器将高帧率目标保存在安装目录的 `.larp-manager/frame-rate.ini` 中，原版 `.cmd` 仍可用 60 FPS 启动。[LARP 帧时钟](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-gpu/src/frame.rs)
+**基础帧率上限**控制插帧前的渲染目标。可选 30、40、60 FPS 或常见高刷档，如 90、120、144、165、240 和 360 FPS，也可直接输入 61–1000 的整数。点击「保存并启动游戏」后生效。实际帧率取决于场景与硬件。LARP v1.4.0 的 NVIDIA 和 AMD 版都原生支持高帧率。启动器将高帧率目标保存在安装目录的 `.larp-manager/frame-rate.ini` 中，原版 `.cmd` 仍可用 60 FPS 启动。[LARP 帧时钟](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-gpu/src/frame.rs)
 
-**主机画面配置**决定游戏使用哪台 Xbox 的图形和内存预设。手选输出分辨率优先，两种配置都可以单独设置帧率。手动流送预算作为上限使用，游戏会取它与主机预算中较低的值。[上游画面说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/docs/faq.md) · [上游配置指南](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/docs/setup-and-quickstart.md)
+**主机画面配置**决定游戏使用哪台 Xbox 的图形和内存预设。手选输出分辨率优先，两种配置都可以单独设置帧率。手动流送预算作为上限使用，游戏会取它与主机预算中较低的值。[上游画面说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/docs/faq.md) · [上游配置指南](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/docs/setup-and-quickstart.md)
 
 | 主机画面配置 | 默认输出 | 默认纹理和几何流送预算 | 如何选择 |
 | --- | --- | ---: | --- |
@@ -194,17 +199,17 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 紧凑硬件面板默认贴在游戏画面右侧中段，为顶部导航、通缉星和现金留出空间。在「启动与监控 · 修改器」的「硬件面板位置」可以切换到左侧中段，下次启动游戏时生效。游戏帧率和帧时间取自当前引擎的游戏窗口。NVIDIA 显卡通过 NVML 读取，Radeon 通过 AMD 驱动自带的 ADLX 读取。监控按驱动实际提供的传感器显示功耗、温度、利用率和显存，Radeon 的整卡与芯片功耗分别标注。若 MSI Afterburner 正在提供 CPU 功耗，面板也会显示该读数。可点「读取当前硬件数据」预览。[AMD ADLX](https://gpuopen.com/adlx/)
 
-小窗口下硬件面板会自动缩小，较长的显卡名称会换行显示。紧凑面板显示游戏渲染的基础帧率。选择「详细帧率（含插帧）+ 硬件」或在游戏中按 F9，可查看游戏的插帧统计。Streamline 模式下，面板依据基础帧率和运行库报告的倍率计算数值。要测显示器实际收到的帧数，可用 PresentMon 的显示时间记录。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/crates/larp-gpu/src/overlay/perf.rs) · [PresentMon 指标定义](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
+小窗口下硬件面板会自动缩小，较长的显卡名称会换行显示。紧凑面板显示游戏渲染的基础帧率。选择「详细帧率（含插帧）+ 硬件」或在游戏中按 F9，可查看游戏的插帧统计。Streamline 模式下，面板依据基础帧率和运行库报告的倍率计算数值。要测显示器实际收到的帧数，可用 PresentMon 的显示时间记录。也可以在启动器选择「仅精简帧率」或「关闭自动显示」。[上游帧率统计](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-gpu/src/overlay/perf.rs) · [PresentMon 指标定义](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
 
 ### 故事模式修改器
 
-LarpCity v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、LMB 与 TEQUILA 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
+LarpCity v1.4.0 和 v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、LMB、TEQUILA 与 EMU-XBOX 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
 
-各引擎均使用原生插件加载功能。VODKA 直接读取共享插件目录。LMB 和 TEQUILA 在运行期间临时连接共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.3.1/apps/larp/src/mods.rs#L437-L453)
+各引擎均使用原生插件加载功能。VODKA 直接读取共享插件目录。LMB、TEQUILA 和 EMU-XBOX 在运行期间临时连接共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/apps/larp/src/mods.rs#L441-L455)
 
-在「启动与监控 · 修改器 → 故事模式修改器」点「安装并启用」。启动器内置 [Kerosene 0.14.5-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.14.5-alpha) 和 ViceHook 0.29.2，安装前核对 SHA-256。已启用且文件完整的 0.10.1-alpha 会在下次启动游戏时离线升级，也可点「更新修改器」。已停用的修改器更新后仍保持停用。
+在「启动与监控 · 修改器 → 故事模式修改器」点「安装并启用」。启动器内置 [Kerosene 0.15.0-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.15.0-alpha) 和 ViceHook 0.33.0，安装前核对 SHA-256。已启用且文件完整的 0.10.1-alpha 和 0.14.5-alpha 会在下次启动游戏时离线升级，也可点「更新修改器」。已停用的修改器更新后仍保持停用。
 
-进入故事模式后按 **Home** 打开或收起菜单。方向键选择，**Enter** 确认，**Backspace** 返回。Xbox 手柄默认同时按 **RB + 十字键左**，两个键的按下时间相差不能超过 **150 毫秒**。用十字键选择，**A** 确认，**B** 返回。修改过组合键或时间限制时，以启动器显示的值为准。若曾关闭修改器手柄输入，可在退出游戏后点「恢复修改器手柄输入」，原组合键会保留。呼出键以启动器显示为准，退出游戏后可点「应用呼出键」更改。F5 和 F8 与游戏视角操作冲突，修改器自动分配时优先使用空闲的 F4。VODKA 开启键位对照时，修改器会让自动分配的快捷键避开 F2。手动绑定的 F2 会保留，启动器会提示冲突。
+进入故事模式后按 **Home** 打开或收起菜单。方向键选择，**Enter** 确认，**Backspace** 返回。Xbox 手柄默认同时按 **RB + 十字键左**，两个键的按下时间相差不能超过 **150 毫秒**。用十字键选择，**A** 确认，**B** 返回。若已在修改器中改为单键，按提示的一个键即可，双键时间限制只对组合键生效。若曾关闭修改器手柄输入，可在退出游戏后点「恢复修改器手柄输入」，原组合键会保留。呼出键以启动器显示为准，退出游戏后可点「应用呼出键」更改。使用自动分配时，LARP、LMB、VODKA 和 TEQUILA 优先选择空闲的 F4。EMU-XBOX 可能分配到 F7，若与游戏快捷键冲突可换回 Home。VODKA 开启键位对照时，修改器会让自动分配的快捷键避开 F2。手动绑定的 F2 会保留，启动器会提示冲突。
 
 游戏里打开 **扩展 → 一键玩快捷工具**。已启用旧版修改器的用户用新版启动器启动一次游戏即可离线补齐此页。
 
@@ -221,7 +226,7 @@ LarpCity v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、LMB 与 TEQUILA 共用修�
 
 **领取武器**　打开修改器主菜单的 **收藏夹 → 武器**。首次安装或从 0.10.1-alpha 升级时，若收藏夹为空，启动器会添加 Girardi ES18、Klose K17、Girardi AZ1200、Vom Feuer VF5、Kozlov KZ-59 和 Fairview FF-50。已有收藏会保留，修复时也不会重新添加手动移除的条目。启动器会显示常用武器的收藏数量。退出游戏后可点「补齐常用武器收藏」，只追加缺少的条目，不改动原有顺序和名称。收藏后仍需在游戏内领取。所有武器均可从 **武器 → 发放武器** 中选择。
 
-**同类枪位已满时，领取新枪可能替换原枪。** 想保留原枪，请先手动腾出枪位。新版 Kerosene [发布包不提供开发命令](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/src/lab.cpp#L6-L10)，因此由修改器原生菜单发放武器。完整车型目录仍在主菜单的「生成载具」。
+**同类枪位已满时，领取新枪可能替换原枪。** 想保留原枪，请先手动腾出枪位。新版 Kerosene [发布包不提供开发命令](https://github.com/ACDevkit/Kerosene/blob/v0.15.0-alpha/src/lab.cpp#L6-L10)，因此由修改器原生菜单发放武器。完整车型目录仍在主菜单的「生成载具」。
 
 主菜单还提供 **玩家 → 无敌模式 / 现金与银行 / 通缉等级**、**武器 → 弹药 → 无限弹药 / 无需换弹**，以及生成载具、传送与书签、天气、保镖与衣柜。[Kerosene 菜单说明](https://kerosene.gg/docs/)
 
@@ -235,7 +240,7 @@ LarpCity v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、LMB 与 TEQUILA 共用修�
 
 安装后保留已校验的原版安装包，缺失时可从启动器内置包离线修复。快捷工具也能单独离线升级或修复。更新时同步未修改的旧版中文词条和默认列表。修复会补回缺少的资源，并保留自定义热键、收藏、载具清单、主题和翻译。替换损坏的已安装快捷工具前，原文件会备份到 `.larp-manager/kerosene/backups`。
 
-快捷工具为本项目的开源 Kerosene 扩展。开发者可用 Windows x64 MinGW-w64 对上游 v0.14.5-alpha 源码运行 `./trainer/Build.ps1 -KeroseneSource <源码目录> -Test`，构建扩展并执行动作测试。[源码](trainer/quick-tools.cpp) · [第三方许可](trainer/NOTICE.txt)
+快捷工具为本项目的开源 Kerosene 扩展。开发者可用 Windows x64 MinGW-w64 对上游 v0.15.0-alpha 源码运行 `./trainer/Build.ps1 -KeroseneSource <源码目录> -Test`，构建扩展并执行动作测试。[源码](trainer/quick-tools.cpp) · [第三方许可](trainer/NOTICE.txt)
 
 ## 存档管理
 
@@ -266,7 +271,7 @@ LarpCity v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、LMB 与 TEQUILA 共用修�
 
 ## 从源码构建
 
-在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 7 运行下列命令。准备脚本校验两份 LARP 正式版 ZIP、VODKA 便携包、Kerosene 修改器包及 DLSSG for SM86 与 Streamline 两个组件包。用 `-SourceDirectory` 指定含这六个文件的本地目录可离线构建。VODKA 包可使用上游文件名 `vodka-win64.zip`。修改器包使用 `Kerosene-0.14.5-alpha-larp.zip`。两份 LARP ZIP 的相同数据只存一次，部署时还原原始 ZIP 并重新校验。[LARP](bundles/stable.json) · [VODKA](bundles/vodka.json) · [修改器](bundles/kerosene.json) · [插帧组件](bundles/community-dlssg.props)
+在 Windows 上安装 .NET 8 SDK 后，用 PowerShell 7 运行下列命令。准备脚本校验两份 LARP 正式版 ZIP、VODKA 便携包、Kerosene 修改器包及 DLSSG for SM86 与 Streamline 两个组件包。用 `-SourceDirectory` 指定含这六个文件的本地目录可离线构建。VODKA 包可使用上游文件名 `vodka-win64.zip`。修改器包使用 `Kerosene-0.15.0-alpha-larp.zip`。两份 LARP ZIP 的相同数据只存一次，部署时还原原始 ZIP 并重新校验。[LARP](bundles/stable.json) · [VODKA](bundles/vodka.json) · [修改器](bundles/kerosene.json) · [插帧组件](bundles/community-dlssg.props)
 
 ```powershell
 .\bundles\Prepare.ps1
@@ -282,8 +287,8 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 ## 许可证
 
-启动器源码采用 MIT 许可证。内置的 LarpCity 和 VODKA 引擎采用 GPL-3.0-or-later，保留原包和许可。以下链接对应三份构建的上游源码。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [LARP 1.3.1 NVIDIA](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/larp-v1.3.1-nvidia-source.tar.gz) · [LARP 1.3.1 AMD](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/download/v1.18.20/larp-v1.3.1-amd-source.tar.gz) · [VODKA 0.9.2 源码归档](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/download/v0.9.2/vodka-v0.9.2-source.tar.gz)
+启动器源码采用 MIT 许可证。内置的 LarpCity 和 VODKA 引擎采用 GPL-3.0-or-later，保留原包和许可。以下链接对应三份构建的上游源码。[启动器 MIT 许可证](LICENSE) · [.NET 第三方声明](THIRD-PARTY-NOTICES.txt) · [LARP 1.4.0 源码归档（NVIDIA 和 AMD）](https://git.larpcity.xyz/larpcity/larp/archive/v1.4.0.tar.gz) · [VODKA 0.9.2 源码归档](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/download/v0.9.2/vodka-v0.9.2-source.tar.gz)
 
-Kerosene 与 ViceHook 随包提供原作者的许可和第三方声明，安装后可在 `.larp-manager/kerosene/licenses` 查看。[修改器源码](https://github.com/ACDevkit/Kerosene/tree/b7c889337af42b31fd467815cd65faa8f42b17cd) · [快捷工具许可](trainer/NOTICE.txt)
+Kerosene 与 ViceHook 随包提供原作者的许可和第三方声明，安装后可在 `.larp-manager/kerosene/licenses` 查看。[修改器源码](https://github.com/ACDevkit/Kerosene/tree/b811081d50ae3c2062f5ef79d50c26043cdca6e1) · [快捷工具许可](trainer/NOTICE.txt)
 
 社区 DLSS-G 组件包含 sdli1995 的适配程序、来自 NVIDIA 计算内核的二进制资源，以及 NVIDIA 的运行库和 Streamline 插件。各部分沿用上游许可。启用后，组件原始声明随文件部署在 LARP 安装目录的 `.larp-manager/dlssg` 下。[社区组件第三方声明](https://github.com/sdli1995/dlssg_for_sm86/blob/0.4.3-bugfix2/THIRD_PARTY_NOTICES.txt) · [Streamline 许可](https://github.com/NVIDIAGameWorks/Streamline/blob/v2.14.16/license.txt)

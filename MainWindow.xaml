@@ -104,7 +104,7 @@
                 <TextBlock Text="GTAVI 一键玩" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="22,0,0,0">
                     <TextBlock Text="运行引擎" Foreground="White" Margin="0,0,8,0"/>
-                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity、VODKA、LMB 和 TEQUILA 共享剧情进度，各自保留画面设置和缓存。"/>
+                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity、VODKA、LMB、TEQUILA 和 EMU-XBOX 共享剧情进度，各自保留画面设置和缓存。"/>
                 </StackPanel>
                 <TextBlock x:Name="GpuLabel" Grid.Column="2" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" FontSize="13" Foreground="#B9D9C7" Margin="12,0,0,0"/>
             </Grid>

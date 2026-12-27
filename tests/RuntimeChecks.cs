@@ -72,7 +72,7 @@ internal static class RuntimeChecks
         Check(presets.SelectedItem?.ToString()=="均衡 · 1080p" && Field<TextBlock>("PresetNote").Text.Contains("均衡") &&
             Field<ComboBox>("Fps").Text=="60","new 8 GiB Radeon stages its recommended preset");
         Check(offline.IsEnabled && Field<TextBlock>("ChannelCaption").Text=="内置稳定版" &&
-            Field<TextBlock>("OnlineVersion").Text=="v1.3.1-amd" &&
+            Field<TextBlock>("OnlineVersion").Text=="v1.4.0-amd" &&
             scale.SelectedItem?.ToString()=="AMD FSR" && !Has(scale,"DLSS") && Has(framegen,"FSR") && !Has(framegen,"DLSS") &&
             !Field<ComboBox>("Reflex").IsEnabled,"offline first-run UI and Radeon graphics");
         choice.SelectedItem=choice.Items.Cast<object>().Single(o=>o.ToString()=="NVIDIA");
@@ -86,7 +86,7 @@ internal static class RuntimeChecks
         offline.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitUntil(()=>offline.IsEnabled);
         var status=Field<TextBlock>("StatusText").Text;
-        Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.3.1-amd" && Picture.Load(root).Upscaler=="fsr" &&
+        Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.4.0-amd" && Picture.Load(root).Upscaler=="fsr" &&
             Field<Button>("PlayButton").IsEnabled,"stable button deploys the offline AMD build and saves FSR defaults ("+status+")");
         Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
             "the AMD install exposes the optional story trainer through the launch tab");
@@ -367,7 +367,7 @@ internal static class RuntimeChecks
             Check(Picture.Load(root).Upscaler == "fsr" && !IniFile.SupportsQuotedSettings(root),
                 version + " uses the original plain syntax and ignores a quoted override");
         }
-        foreach (var version in new[] { "v1.3.1-rc.4", "v1.3.1", "v1.3.1-amd" })
+        foreach (var version in new[] { "v1.3.1-rc.4", "v1.3.1", "v1.3.1-amd", "v1.4.0", "v1.4.0-amd" })
         {
             LocalFiles.Text(build, $"LarpCity {version}");
             Check(Picture.Load(root) is { Upscaler:"dlss", FrameGeneration:"3x", Generator:"dlss",
@@ -588,9 +588,9 @@ internal static class RuntimeChecks
         string addonHash = File.ReadAllText(receipt).Trim();
         var cache = Path.Combine(dir, StoryTrainer.CacheName);
         var archive = File.ReadAllBytes(path ?? cache);
-        Check(LocalFiles.Hash(cache) == "499cdbd3e5a0d3d32eba5689a3531c4bdc996dbf641d42320f0de3c4d23463ea" &&
+        Check(LocalFiles.Hash(cache) == "480609eb6048bfa68319c38ed4b0310e8ff0346d68ae27d82520bc67fb3f90bc" &&
             File.ReadLines(settings).Count(line => line.StartsWith("favthing.")) == 6,
-            "the official 0.14.5-alpha release and six native favorites install offline");
+            "the official 0.15.0-alpha release and six native favorites install offline");
         Check(File.ReadAllBytes(cache).SequenceEqual(archive), "the first install keeps a verified package for offline repairs");
         Check(LocalFiles.Hash(addon) == addonHash && TrainerMenuKey.Effective(root) == "Home",
             "fresh installs deploy the verified in-game addon and its configured shortcut");
@@ -951,7 +951,12 @@ internal static class RuntimeChecks
         string engine = Path.Combine(root,"bin","larp.exe");
         string build = Path.Combine(root,"BUILD.txt");
         string marker = Path.Combine(root,"cache","runtime-check.txt");
-        var preview = platform == GpuPlatform.Nvidia ? "v1.4-rc.1" : "v1.4-amd-rc.1";
+        var preview = platform == GpuPlatform.Nvidia ? "v1.5-rc.1" : "v1.5-amd-rc.1";
+        var previous = ReleaseInfo.PlatformTag("v1.3.1", platform);
+        var rc = ReleaseInfo.PlatformTag("v1.4-rc.4", platform);
+        Check(StoryTrainer.Supports(previous) && !StoryTrainer.Supports(rc) &&
+            stable.SeparateCache(previous) && stable.SeparateCache(rc) && !stable.SeparateCache(stable.BuildTag),
+            $"{platform} preserves trainer support on rollback and isolates incompatible 1.3.1 and 1.4 RC caches");
         var original = File.ReadAllBytes(build);
         LocalFiles.Text(marker, preview);
         LocalFiles.Text(Path.Combine(root,"data","progress-check"), "progress");
@@ -965,7 +970,7 @@ internal static class RuntimeChecks
             !StoryTrainer.Supports(preview) && !StoryTrainer.Supports("v1.3.0") &&
             LocalFiles.Hash(zip)==stable.Sha256 && Launch().FileName==engine,
             $"{platform} uses the official stable executable and keeps unknown plugins off other versions");
-        // Simulate the previous launcher's RC header, without shipping or downloading an RC.
+        // Simulate a future RC header, without shipping or downloading an RC.
         LocalFiles.Text(build, $"LarpCity {preview} - Windows {platform} (FULL)");
         Check(!Launch().Environment.ContainsKey(StoryTrainer.LaunchVariable), $"{platform} RC retains settings but skips trainer");
         void Reject(ReleaseInfo release,bool allow)
@@ -1044,7 +1049,7 @@ internal static class RuntimeChecks
         using var offline = new HttpClient(new ArchiveResponse([]));
         var service=new Releases(Path.Combine(home,"cache"), offline);
         var amd=Releases.BuiltIn(GpuPlatform.Amd);var nv=Releases.BuiltIn(GpuPlatform.Nvidia);
-        Check(Releases.Packaged && amd.BuildTag=="v1.3.1-amd" && nv.BuildTag=="v1.3.1","both built-in stable catalog entries");
+        Check(Releases.Packaged && amd.BuildTag=="v1.4.0-amd" && nv.BuildTag=="v1.4.0","both built-in stable catalog entries");
         using (var index = LarpRuntimeBundles.Content.Open("larp-index.json"))
             Check(JsonSerializer.Deserialize<Dictionary<string,int[][]>>(index)!.Keys.ToHashSet().SetEquals([amd.Asset,nv.Asset]) &&
                 !typeof(Releases).Assembly.GetManifestResourceNames().Any(n=>n.Contains("keycaps") || n.Contains("preview") || n.Contains("compatible")),
@@ -1083,7 +1088,7 @@ internal static class RuntimeChecks
         Check(!installer.MissingRuntimeFiles() && File.ReadAllText(controls)==customControls,"verified repair restores missing provider and retains custom keys");
         string engine=Path.Combine(root,"bin","larp.exe");
         var engineHash=LocalFiles.Hash(engine);
-        Check(LocalFiles.VersionAt(root)==amd.BuildTag && engineHash=="a50d13ed91163236030e2c72ccb65831ed09431790933973930877d6afb95b96","deployed AMD runtime matches official build");
+        Check(LocalFiles.VersionAt(root)==amd.BuildTag && engineHash=="fe2c34f72ec3fd503a39defac9cd96c9c8e68bc5a7f9c625356881ec7d8a8c10","deployed AMD runtime matches official build");
         var settings=Path.Combine(root,"options.ini");File.AppendAllText(settings,"\nfsr_fg_version = 3.1\n");
         var launch=Game.Engine(root,game,"series-s","mnk","AMD Radeon");
         Check(launch.Environment["LARP_FSR_FG_VERSION"]=="3.1" && !launch.Environment.ContainsKey("LARP_DLSS_PRESET") &&
@@ -1097,7 +1102,7 @@ internal static class RuntimeChecks
         Check(File.ReadAllText(controls) == customControls && File.ReadAllText(example).Contains("move_right = D"),
             "switching GPU updates the example and preserves customized inputs");
         Check(installer.RollbackVersion()==amd.BuildTag && LocalFiles.VersionAt(root)==nv.BuildTag &&
-            !File.Exists(Path.Combine(root,"cache","before.txt")) && LocalFiles.Hash(engine)=="8e0461e4868939d031b71e47aa9490d1a5b1c22535f41941280db9664ea2da96","switch to original NVIDIA runtime with separate shader cache");
+            !File.Exists(Path.Combine(root,"cache","before.txt")) && LocalFiles.Hash(engine)=="5dc49bd563150bbe888fc5e08e84b9439b739bd7183afa852c890738f92b0508","switch to original NVIDIA runtime with separate shader cache");
         Check(Game.Engine(root,game,"series-s","mnk","NVIDIA GeForce RTX 2080 Ti").Environment["LARP_DLSS_PRESET"]=="K","existing RTX 20 settings retained");
         CommunityFrameChecks(root, game);
         var picture=Picture.Load(root);

@@ -294,6 +294,27 @@ internal static class VodkaBindings
 
     static string? Source(string larp) => LarpControls.Find(larp) is {} path ? Read(path) : null;
 
+    // These hosts use the first existing controls.ini for both loading and
+    // F10 edits. Older launches could therefore edit a versioned runner file
+    // even though the environment pointed at a still-missing independent file.
+    static string? RunnerKeys(VodkaRuntime runtime, VodkaBuild build)
+    {
+        if (runtime.Engine is not ("tequila" or "emu")) return null;
+        string path = LocalFiles.Inside(runtime.BuildPath(build), "runner/controls.ini");
+        LocalFiles.NoLinks(path);
+        return new FileInfo(path) is { Exists:true, Length: <= 512 * 1024 } ? path : null;
+    }
+
+    internal static void PreserveRunnerKeysLocked(VodkaRuntime runtime, VodkaBuild old)
+    {
+        if (runtime.Engine is not ("tequila" or "emu")) return;
+        string path = PathFor(runtime, false);
+        LocalFiles.NoLinks(path);
+        if (File.Exists(path) || Directory.Exists(path) || RunnerKeys(runtime, old) is not {} source) return;
+        Directory.CreateDirectory(runtime.Data);
+        File.Copy(source, path, overwrite:false);
+    }
+
     // Read the exact plan that would be used by the next launch. Opening the
     // panel must not write files or reload bindings in a running game.
     internal static string Preview(string larp, VodkaRuntime? runtime, string input, bool follow)
@@ -303,6 +324,12 @@ internal static class VodkaBindings
         if (runtime == null || runtime.Portable)
         {
             string? source = runtime == null || follow ? Source(larp) : Read(PathFor(runtime, false));
+            if (runtime != null && source == null)
+            {
+                if (!follow && runtime.Installed() is {} build && RunnerKeys(runtime, build) is {} path)
+                    source = Read(path);
+                source ??= "profile = classic\n";
+            }
             text = Convert(source, null, input, forVodka:false);
         }
         else
@@ -353,7 +380,14 @@ internal static class VodkaBindings
     {
         string path = PathFor(runtime, follow);
         if (input == "pad") return (path, null);
-        if (!follow) return (path, runtime.Portable ? null : VodkaProfile.InputFlags(path, input));
+        if (!follow)
+        {
+            if (!runtime.Portable) return (path, VodkaProfile.InputFlags(path, input));
+            LocalFiles.NoLinks(path);
+            if (!File.Exists(path) && runtime.Installed() is {} build && RunnerKeys(runtime, build) is {} runner &&
+                Read(runner) is {} text) return (path, LarpControls.EnabledCopy(text));
+            return (path, null);
+        }
         string? prior = Read(path);
         if (prior != null && !prior.StartsWith(Header + "\n", StringComparison.Ordinal) &&
             !prior.StartsWith(Header + "\r\n", StringComparison.Ordinal) &&
@@ -363,7 +397,7 @@ internal static class VodkaBindings
         // A present but empty file explicitly selects Classic and stops the search.
         string? source = Source(larp);
         string next = runtime.Portable
-            ? Header + "\n" + (source ?? "profile = classic\n")
+            ? Header + "\n" + LarpControls.EnabledCopy(source ?? "profile = classic\n")
             : Convert(source, prior ?? Read(PathFor(runtime, false)), input);
         return (path, next == prior ? null : next);
     }
@@ -373,6 +407,8 @@ internal static class VodkaBindings
     {
         var plan = Plan(larp, runtime, input, follow);
         if (plan.Text != null) LocalFiles.Text(plan.Path, plan.Text);
+        else if (runtime.Portable && !follow && input is ("auto" or "mnk") && File.Exists(plan.Path))
+            LarpControls.Enable(plan.Path);
         return plan.Path;
     }
 

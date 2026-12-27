@@ -201,14 +201,14 @@ internal static class SharedSaves
 
     internal static void RequireVodkaStopped(string root)
     {
-        foreach (string engine in new[] { "vodka", "larp", "tequila" })
+        foreach (string engine in new[] { "vodka", "larp", "tequila", "emu-xbox" })
         foreach (var process in Process.GetProcessesByName(engine))
         using (process)
         {
             try
             {
                 if (LocalFiles.ProcessImagePath(process) is not {} file || Directory.GetParent(file) is not {} bin) continue;
-                var build = engine switch { "larp" => bin.Parent, "tequila" => bin.Parent?.Parent, _ => bin };
+                var build = engine switch { "larp" => bin.Parent, "tequila" or "emu-xbox" => bin.Parent?.Parent, _ => bin };
                 if (build == null || !Guid.TryParseExact(build.Name, "N", out _) || build.Parent is not {} builds ||
                     !Same(builds.Name, "builds") || builds.Parent is not {} install) continue;
                 if (Same(Target(NativeSaves.Profile(install.FullName)), NativeSaves.Profile(root)))

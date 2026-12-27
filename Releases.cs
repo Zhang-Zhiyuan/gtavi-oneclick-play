@@ -115,7 +115,8 @@ public sealed class Releases
         // Preview builds are available only from an explicit online channel.
         if (channel == "preview") return online is { Preview: true } ? online : null;
         var pin = BuiltIn(platform);
-        return online == null || online.Preview || ReleaseInfo.CompareVersions(online.BuildTag, pin.BuildTag) < 0
+        return online == null || online.Platform != platform || online.Preview || ConflictsWithPin(online) ||
+            ReleaseInfo.CompareVersions(online.BuildTag, pin.BuildTag) < 0
             ? pin : online;
     }
     internal static bool IsBundled(ReleaseInfo release) => pins.Any(pin =>
@@ -145,12 +146,14 @@ public sealed class Releases
         finally { if(File.Exists(part))File.Delete(part); }
     }
     string Index(string channel,GpuPlatform platform)=>Path.Combine(home,(channel=="preview"?"preview":"stable")+(platform==GpuPlatform.Amd?"-amd":"")+".json");
+    static bool ConflictsWithPin(ReleaseInfo release) => !release.Preview &&
+        ReleaseInfo.CompareVersions(release.BuildTag, BuiltIn(release.Platform).BuildTag) == 0 && !IsBundled(release);
     public ReleaseInfo? Cached(string channel,GpuPlatform platform=GpuPlatform.Nvidia)
     {
         try
         {
             var r=LocalFiles.Read<ReleaseInfo>(Index(channel,platform)); r.Validate();
-            return r.Platform==platform && r.Preview==(channel=="preview")?r:null;
+            return r.Platform==platform && r.Preview==(channel=="preview") && !ConflictsWithPin(r) ? r : null;
         }catch(Exception e) when(e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or ArgumentException) {return null;}
     }
     static ReleaseInfo Runtime(GitHubAsset a) => new(a.Tag, a.Preview, a.Published, a.Name, a.Id, a.Bytes, a.Sha256, a.CacheNote, DateTimeOffset.UtcNow);
@@ -163,7 +166,7 @@ public sealed class Releases
             (tag,name)=>ReleaseInfo.Matches(tag,name,platform),ct).ConfigureAwait(false);
         var result=Runtime(found);
         result.Validate();
-        if (!result.Preview && result.Tag == BuiltIn(platform).Tag && !IsBundled(result))
+        if (ConflictsWithPin(result))
             throw new InvalidDataException("LarpCity 同版本完整包与内置清单不一致，已保留原版本。");
         ct.ThrowIfCancellationRequested();
         LocalFiles.Save(Index(channel,platform),result);

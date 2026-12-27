@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $sourceDir = (Resolve-Path -LiteralPath $KeroseneSource).Path
 $revision = git -C $sourceDir rev-parse HEAD
-if ($LASTEXITCODE -or $revision -ne 'b7c889337af42b31fd467815cd65faa8f42b17cd') { throw 'Use the Kerosene v0.14.5-alpha source checkout.' }
+if ($LASTEXITCODE -or $revision -ne 'b811081d50ae3c2062f5ef79d50c26043cdca6e1') { throw 'Use the Kerosene v0.15.0-alpha source checkout.' }
 git -C $sourceDir diff --quiet HEAD -- include/kerosene_addon.h sdk/vicehook
 if ($LASTEXITCODE) { throw 'The SDK checkout differs from the pinned source.' }
 if ((g++ -dumpmachine) -ne 'x86_64-w64-mingw32') { throw 'Use a Windows x86-64 MinGW-w64 compiler.' }

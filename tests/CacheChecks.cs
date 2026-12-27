@@ -69,6 +69,7 @@ internal static class CacheChecks
             }
             FileIn("BUILD.txt","LarpCity "+version+" Windows NVIDIA\n");
             FileIn("bin/larp.exe",version);
+            if (version is "v1.4.0" or "v1.4.1") FileIn("larpcity-launcher.exe",version);
             FileIn("bin/dlss/nvngx_dlss.dll","fixture");
             FileIn("bin/shader-replace/example.dxil","fixture");
         }
@@ -91,8 +92,53 @@ internal static class CacheChecks
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
     static extern bool CreateHardLinkW(string newName, string existingName, nint security);
 
+    static void ManualUpgrade(string home, bool amd)
+    {
+        string root = Path.Combine(home, amd ? "manual-amd" : "manual-nvidia");
+        var installer = new Installer(root);
+        string old = amd ? "v1.3.1-amd" : "v1.3.1";
+        LocalFiles.Text(Path.Combine(root,"BUILD.txt"), $"LarpCity {old} Windows {(amd ? "AMD" : "NVIDIA")}");
+        LocalFiles.Text(Path.Combine(root,"bin","larp.exe"),old);
+        string owned = Path.Combine(root,LocalFiles.PrivateFolder,"owned.json");
+        string keys = Path.Combine(root,amd ? @"data\7952987A" : "bin","controls.ini");
+        LocalFiles.Text(keys,"move_up = T");
+        string folder = Path.Combine(root,"bin","shader-replace");
+        string edited = Path.Combine(folder,"7c1419b5888b6d38.compute.dxil");
+        LocalFiles.Text(edited,"user replacement");
+        var stock = new Dictionary<string,string>();
+        if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_LEGACY_BUNDLES") is string bundles)
+        {
+            using var archive = ZipFile.OpenRead(Path.Combine(bundles,amd
+                ? "larp-v1.3.1-amd-windows-amd-FULL.zip" : "larp-v1.3.1-windows-FULL.zip"));
+            foreach (string file in new[] { "136986812880cead.compute.dxil", "heap-2097152/136986812880cead.compute.dxil",
+                "heap-2097152/7c1419b5888b6d38.compute.dxil" })
+            {
+                string target = Path.GetFullPath(Path.Combine(folder,file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                archive.GetEntry("Larp/bin/shader-replace/"+file)!.ExtractToFile(target);
+                stock[target]=LocalFiles.Hash(target);
+            }
+        }
+        Deploy(installer,home,"v1.4.0");
+        Check(LarpControls.Find(root)==keys && File.ReadAllText(keys)=="move_up = T",
+            $"{old} manual upgrade keeps existing fallback controls active");
+        Check(File.Exists(owned) && stock.Keys.All(p=>!File.Exists(p)) && File.ReadAllText(edited)=="user replacement",
+            $"{old} retires only verified obsolete shaders ({stock.Count} originals)");
+        installer.Rollback();
+        Check(!File.Exists(owned) && !installer.MissingRuntimeFiles() && LocalFiles.VersionAt(root)==old &&
+              LarpControls.Find(root)==keys && stock.All(p=>LocalFiles.Hash(p.Key)==p.Value),
+            $"{old} manual rollback restores original files without fabricating a broken manifest");
+        Deploy(installer,home,"v1.4.0");
+        string vendor = Path.Combine(root,"larpcity-launcher.exe");
+        if (amd) LocalFiles.Text(vendor,"user copy");
+        Deploy(installer,home,"v1.4.1");
+        Check(File.ReadAllText(vendor)==(amd ? "user copy" : "v1.4.1"),"only the unmodified vendor launcher advances");
+    }
+
     internal static void Run(string home)
     {
+        ManualUpgrade(home,false);
+        ManualUpgrade(home,true);
         var cold = new Installer(Path.Combine(home, "cold#1;install"));
         string coldCache = Path.Combine(cold.Root, "cache");
         Deploy(cold, home, "v1.0.0");

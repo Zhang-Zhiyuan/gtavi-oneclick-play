@@ -9,8 +9,8 @@
     <RootNamespace>LarpManager</RootNamespace>
     <Product>GTAVI 一键玩</Product>
     <AssemblyTitle>GTAVI 一键玩</AssemblyTitle>
-    <Description>GTAVI 游戏启动、LarpCity、VODKA、LMB 与 TEQUILA 部署和设置</Description>
-    <Version>1.19.0</Version>
+    <Description>GTAVI 游戏启动、LarpCity、VODKA、LMB、TEQUILA 与 EMU-XBOX 部署和设置</Description>
+    <Version>1.20.2</Version>
     <!-- Keep the motion backend available for developer builds only. -->
     <IncludeGyro>false</IncludeGyro>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -54,12 +54,12 @@
       <_Pin Include="@(CommunityPart->'$(BundleDirectory)/community-dlssg/%(Identity)')" />
       <_Pin Condition="'$(IncludeGyro)' == 'true'" Include="$(MSBuildProjectDirectory)/gyro/SDL3.dll" Expected="$(GyroHash)" />
       <_Pin Include="$(MSBuildProjectDirectory)/trainer/OneClickQuickTools.asi" Expected="$(QuickToolsHash)" />
-      <_Pin Include="$(BundleDirectory)/larp-v1.3.1-windows-FULL.zip" Expected="646510D49837CAD8B7EFC6ADB5B48A7E1ABCAD36DA95A07BEE05CDE66E6DD7A8" />
-      <_Pin Include="$(BundleDirectory)/larp-v1.3.1-amd-windows-amd-FULL.zip" Expected="CC0A6FC2A5E7551D432A38A36B60C4F24F2ACA9F9630CE2B7064AAB55F50FA50" />
-      <_Pin Include="$(BundleDirectory)/larp.bin" Expected="7525F4D91B3C298B57360B8E3286290246050342115F902F2EDB5D023B504E74" />
-      <_Pin Include="$(BundleDirectory)/larp-index.json" Expected="09B055D1EE2057C26B0304487AAEF577AF6D7FBDBCEA33AEFDCC268EAE79A6DE" />
+      <_Pin Include="$(BundleDirectory)/larp-v1.4.0-windows-FULL.zip" Expected="FF347294B3608FCB26C2DBA6C75F3071D09814331418AB2572BCED16E55B032E" />
+      <_Pin Include="$(BundleDirectory)/larp-v1.4.0-amd-windows-amd-FULL.zip" Expected="07497EF1A81A381E1D37183A70366248946C8E1683015D4925FFAE0B0D18E7FB" />
+      <_Pin Include="$(BundleDirectory)/larp.bin" Expected="32DF98D5AB7E943B62BAEEB58DD496C05F750E8972CD8F2EBD72D33D43DC92F6" />
+      <_Pin Include="$(BundleDirectory)/larp-index.json" Expected="283B3CD704585EB8286C950877C416B16D64455D88D2240D6E8BC2724378EDC3" />
       <_Pin Include="$(BundleDirectory)/vodka-v0.9.2-win64.zip" Expected="8661734D7297ECF32F295C882F81F193D0ED5B208AA2A840608133D46A92FB3C" />
-      <_Pin Include="$(BundleDirectory)/Kerosene-0.14.5-alpha-larp.zip" Expected="499CDBD3E5A0D3D32EBA5689A3531C4BDC996DBF641D42320F0DE3C4D23463EA" />
+      <_Pin Include="$(BundleDirectory)/Kerosene-0.15.0-alpha-larp.zip" Expected="480609EB6048BFA68319C38ED4B0310E8FF0346D68AE27D82520BC67FB3F90BC" />
     </ItemGroup>
     <Error Condition="!Exists('%(_Pin.Identity)')" Text="Missing runtime file. Run bundles/Prepare.ps1 before publishing." />
     <GetFileHash Files="@(_Pin)" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_VerifiedPin" /></GetFileHash>

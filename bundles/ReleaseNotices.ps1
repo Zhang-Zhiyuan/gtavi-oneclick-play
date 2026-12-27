@@ -15,7 +15,7 @@ function Read-PackageNotices([string]$name, [string]$archive, [string]$expected,
     $zip = [IO.Compression.ZipFile]::OpenRead($path)
     try {
         $notices = @($zip.Entries | Where-Object {
-            $_.Name -and $_.FullName -match '^(Larp/LICENSE\.txt|LICENSE|licenses/.*\.(txt|md))$'
+            $_.Name -and $_.FullName -match '^(Larp/(LICENSE|THIRD-PARTY)\.txt|Larp/(bin/[^/]+|licenses)/(LICENSE|THIRD-PARTY-NOTICE)-[^/]+\.(txt|md)|LICENSE|licenses/.*\.(txt|md))$'
         })
         foreach ($file in $required) {
             if ($file -notin $notices.FullName) { throw "Missing notice in $archive - $file" }
@@ -40,7 +40,7 @@ foreach ($file in 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'trainer/NOTICE.txt') {
     ''
 }
 foreach ($engine in $larp) {
-    Read-PackageNotices "LarpCity $($engine.Tag)  $($engine.Asset)" $engine.Asset $engine.Sha256 @('Larp/LICENSE.txt')
+    Read-PackageNotices "LarpCity $($engine.Tag)  $($engine.Asset)" $engine.Asset $engine.Sha256 @('Larp/LICENSE.txt', 'Larp/THIRD-PARTY.txt')
 }
 Read-PackageNotices "VODKA $($vodka.Tag)" "vodka-$($vodka.Tag)-win64.zip" $vodka.Sha256 @('LICENSE')
 Read-PackageNotices "Kerosene $($trainer.Version)" "Kerosene-$($trainer.Version)-larp.zip" $trainer.Sha256 @(

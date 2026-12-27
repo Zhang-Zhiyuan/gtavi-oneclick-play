@@ -58,7 +58,7 @@ internal static class VodkaProfile
     // The portable INI menus have no 20 FPS choice. Their environment
     // accepts this cap just like a custom high rate.
     internal static bool LaunchRate(string engine, string rate) =>
-        FrameRates.IsHigh(rate) || (engine is "lmb" or "tequila" && rate == "20");
+        FrameRates.IsHigh(rate) || (VodkaRuntime.IsPortable(engine) && rate == "20");
 
     internal static void Validate(Picture picture, string engine = "vodka")
     {
@@ -115,7 +115,11 @@ internal static class VodkaProfile
         }
         var ini = IniFile.RenderGameSettings(path, false, ("picture", picture), ("untested", advanced));
         var profile = next.Profile(runtime.Engine);
-        var keyboard = VodkaBindings.Plan(next.InstallRoot, runtime, profile.VodkaInput ?? next.Input, profile.VodkaFollowLarpKeys);
-        Picture.Commit([(path, ini), keyboard, (Preferences.FilePath(preferencesFolder), JsonSerializer.Serialize(next, LocalFiles.Json))], saveLanguage);
+        string input = profile.VodkaInput ?? next.Input;
+        var keyboard = VodkaBindings.Plan(next.InstallRoot, runtime, input, profile.VodkaFollowLarpKeys);
+        bool enableLocal = runtime.Portable && !profile.VodkaFollowLarpKeys &&
+            input is ("auto" or "mnk") && File.Exists(keyboard.Path);
+        Picture.Commit([(path, ini), keyboard, (Preferences.FilePath(preferencesFolder), JsonSerializer.Serialize(next, LocalFiles.Json))],
+            saveLanguage, enableLocal ? keyboard.Path : null);
     }
 }

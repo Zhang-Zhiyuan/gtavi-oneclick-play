@@ -14,6 +14,7 @@ internal static partial class VodkaChecks
             VodkaRoot = Path.Combine(root, "custom-vodka"), VodkaConsole = "series-x", VodkaResolution = "1920x1080",
             VodkaFrames = "community2", VodkaInput = "auto",
             Lmb = new() { VodkaResolution = "1280x720", VodkaFrames = "community3", VodkaInput = "pad" },
+            Emu = new() { VodkaResolution = "2560x1440", VodkaFrames = "fsr2", VodkaInput = "auto" },
             Tequila = new() { VodkaResolution = "2560x1440", VodkaFrames = "fsr2", VodkaInput = "mnk" }
         };
         Directory.CreateDirectory(prefs.InstallRoot);
@@ -21,7 +22,7 @@ internal static partial class VodkaChecks
         var win = new MainWindow(prefs, service, false, root, [Old]);
         T UI<T>(string name) where T:class => (T)win.FindName(name);
         var engines = UI<ComboBox>("EngineBox");
-        Check(engines.Items.Count == 4 && engines.SelectedIndex == 1, "four choices retain the saved VODKA selection");
+        Check(engines.Items.Count == 5 && engines.SelectedIndex == 1, "five choices retain the saved VODKA selection");
         var lazy = UI<CheckBox>("VodkaLazy");
         lazy.IsChecked = true;
         lazy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -29,7 +30,7 @@ internal static partial class VodkaChecks
             "VODKA selective warmup is opt-in and persists");
         UI<CheckBox>("FollowLarpKeys").IsChecked = false;
         UI<CheckBox>("VodkaGuide").IsChecked = false;
-        foreach (var (index,key,leaf) in new[]{(2,"lmb","LMB"), (3,"tequila","TEQUILA"), (2,"lmb","LMB")})
+        foreach (var (index,key,leaf) in new[]{(2,"lmb","LMB"), (3,"tequila","TEQUILA"), (4,"emu","EMU-XBOX"), (2,"lmb","LMB")})
         {
             engines.SelectedIndex = index;
             var saved = Preferences.Load(root);
@@ -47,11 +48,27 @@ internal static partial class VodkaChecks
                 key + " draft restores the correct resolution");
             var runtime = new VodkaRuntime(saved.Profile(key).VodkaRoot, service.Feed, key);
             var sample = new VodkaBuild(pin.Tag,Guid.NewGuid().ToString("N"),pin.Sha256,key=="lmb");
-            string prefix = key=="lmb" ? "LARP_" : "TEQUILA_";
+            string prefix = key=="lmb" ? "LARP_" : key=="emu" ? "XBOX_" : "TEQUILA_";
             var cmd = runtime.Command(sample,game,"series-x","1920x1080",key=="lmb"?"community2":"fsr2",Old,"mnk",lazyPipelines:true);
             Check(!cmd.Environment.ContainsKey(prefix+"LAZY_PIPELINES") &&
                 !runtime.Command(sample,game,"series-s","auto","off",Old).Environment.ContainsKey(prefix+"PREWARM_TIER"),
                 key+" keeps the engine default unless opted in");
+            if (key is "tequila" or "emu")
+            {
+                Check(UI<Button>("InstallButton").Content.ToString()=="导入便携 ZIP" &&
+                    UI<Button>("RuntimePage").Visibility==Visibility.Collapsed,key+" unavailable release uses local package actions");
+                Check(VodkaRuntime.AdjacentArchive(key,pin with {Name="../untrusted.zip"},root)==null,
+                    key+" adjacent detection rejects a noncanonical archive name");
+            }
+            if (key=="emu")
+            {
+                Check(cmd.FileName.EndsWith(@"runner\bin\emu-xbox.exe") && cmd.Environment["XBOX_CAPTION_FPS"]=="1" &&
+                    runtime.BindingsVariable=="XBOX_CONTROLS_INI" && cmd.Environment["XBOX_LOG"]!.Contains("xbox_gpu::host") &&
+                    VodkaRuntime.SupportsTrainer(sample,key) && !VodkaRuntime.SupportsTrainer(sample),
+                    "EMU-XBOX has its own host, log and trainer version checks");
+                var amd=runtime.Command(sample,game,"series-s","auto","fsr2",new GraphicsCard("AMD Radeon RX 7900 XT",GpuPlatform.Amd)).Environment;
+                Check(amd["XBOX_FRAME_GENERATOR"]=="fsr" && amd["XBOX_REFLEX"]=="off","EMU-XBOX Radeon launch is independent of VODKA minimum version");
+            }
             if (key=="lmb")
             {
                 Check(UI<StackPanel>("VodkaLazyPanel").Visibility==Visibility.Visible &&
@@ -64,7 +81,7 @@ internal static partial class VodkaChecks
                     "LMB opt-in persists separately from VODKA");
             }
             else Check(UI<StackPanel>("VodkaLazyPanel").Visibility==Visibility.Collapsed &&
-                !cmd.Environment.ContainsKey("TEQUILA_PREWARM_TIER"),"TEQUILA hides unsupported prewarm overrides");
+                !cmd.Environment.ContainsKey(prefix+"PREWARM_TIER"),key+" hides unsupported prewarm overrides");
             Check(cmd.Environment[prefix+"GAME_DIR"]==game && cmd.Environment[prefix+"DATA_DIR"]==runtime.Data &&
                 cmd.Environment[prefix+"CACHE_DIR"]==runtime.Cache && cmd.Environment[prefix+"RESOLUTION"]=="1920x1080" &&
                 cmd.Environment[prefix+"FRAME_GENERATION"]=="2x" && cmd.Environment.ContainsKey(prefix+"MFG_UNLOCKER_DLL")== (key=="lmb") &&
@@ -105,6 +122,33 @@ internal static partial class VodkaChecks
             UI<Button>("VodkaOfflineButton").Visibility == Visibility.Visible &&
             UI<TextBlock>("OnlineVersion").Text == (Releases.BundledVodka?.Tag ?? "待检查"), "returning to VODKA restores both unsaved controls and source");
         win.Close();
+        PortableInputFlags(Path.Combine(root, "key-tests"), service);
+    }
+
+    static void PortableInputFlags(string root, Releases service)
+    {
+        string larp = Path.Combine(root, "Larp"), source = Path.Combine(larp, "controls.ini");
+        const string disabled = "enabled = 0\nmove_right = R\n  Enabled = OfF  ; 键鼠\r\nenabled = # blank\r\n";
+        string expected = disabled.Replace("OfF","1");
+        LocalFiles.Text(source, disabled);
+        foreach (var key in new[] { "lmb", "tequila", "emu" })
+        {
+            var runtime = new VodkaRuntime(Path.Combine(root,key), service.Feed, key);
+            string independent = VodkaBindings.ApplyLocked(larp, runtime, "auto", false);
+            Check(!File.Exists(independent), key+" preserves the engine default until an independent file exists");
+            LocalFiles.Text(independent, disabled);
+            string copy = VodkaBindings.ApplyLocked(larp, runtime, "pad", true);
+            VodkaBindings.ApplyLocked(larp, runtime, "pad", false);
+            Check(!File.Exists(copy) && File.ReadAllText(independent)==disabled, key+" pad mode never changes key files");
+            VodkaBindings.ApplyLocked(larp, runtime, "mnk", true);
+            Check(File.ReadAllText(copy)==VodkaBindings.Header+"\n"+expected &&
+                File.ReadAllText(independent)==disabled && File.ReadAllText(source)==disabled &&
+                VodkaBindings.Plan(larp, runtime, "auto", true).Text==null,
+                key+" restores only the effective enabled flag in the synchronized copy");
+            VodkaBindings.ApplyLocked(larp, runtime, "auto", false);
+            Check(File.ReadAllText(independent)==expected && File.ReadAllText(source)==disabled,
+                key+" re-enables a disabled independent profile at launch");
+        }
     }
 
     // Optional release smoke test. Takes only the ZIP directory; all writes,
@@ -121,11 +165,16 @@ internal static partial class VodkaChecks
         var linked = new List<string>();
         try
         {
-            foreach (string key in new[] { "lmb","tequila" })
+            foreach (string key in new[] { "lmb","tequila","emu" })
             {
                 var runtime = new VodkaRuntime(Path.Combine(home,key),service.Feed,key);
                 var pin = VodkaRuntime.Baseline(key)!;
                 var archive = Path.Combine(packages,pin.Name);
+                var adjacent = Path.Combine(home,"optional",pin.Name);
+                LocalFiles.Text(adjacent,"not a package");
+                Check(VodkaRuntime.AdjacentArchive(key,pin,home)==adjacent,key+" detects an adjacent candidate");
+                Reject(()=>runtime.Install(pin,larp,game,Old,quiet,default,adjacent).GetAwaiter().GetResult(),
+                    key+" invalid adjacent file cannot activate an installation");
                 runtime.Install(pin,larp,game,Old,quiet,default,archive).GetAwaiter().GetResult();
                 var active = runtime.Installed()!;
                 Check(runtime.Ready(active) && LocalFiles.Hash(archive)==active.ArchiveHash, key+" deploys the real archive");
@@ -141,15 +190,49 @@ internal static partial class VodkaChecks
                 var settings=new Preferences{InstallRoot=larp,GameDir=game,Engine=key};
                 VodkaProfile.Store(runtime,settings,home,before,before with {Blur="off"}, new Dictionary<string,string>(),null);
                 Check(VodkaProfile.Values(runtime.Root).GetValueOrDefault("motion_blur")=="off",key+" writes independent picture settings");
+                settings.Profile(key).VodkaFollowLarpKeys=false;
+                settings.Profile(key).VodkaInput="mnk";
+                string independent=VodkaBindings.PathFor(runtime,false);
+                if (key is "tequila" or "emu")
+                {
+                    string runner=Path.Combine(runtime.BuildPath(active),@"runner\controls.ini");
+                    string saved=LocalFiles.Hash(runner);
+                    Check(!File.Exists(independent) && VodkaBindings.Plan(larp,runtime,"auto",false).Text==File.ReadAllText(runner),
+                        key+" seeds the independent layout from the actual runner file without writing on preview");
+                    VodkaBindings.ApplyLocked(larp,runtime,"auto",false);
+                    Check(File.ReadAllText(independent)==File.ReadAllText(runner) && LocalFiles.Hash(runner)==saved,
+                        key+" F10 uses a persistent copy instead of editing the installed runner");
+                }
+                File.WriteAllText(independent,"enabled = false\r\nmove_up = W\r\n", System.Text.Encoding.BigEndianUnicode);
+                string original=LocalFiles.Hash(independent);
+                Reject(()=>VodkaProfile.Store(runtime,settings,home,before,before,new Dictionary<string,string>(),
+                    ()=>throw new IOException("profile busy")),key+" propagates a failed profile commit");
+                Check(LocalFiles.Hash(independent)==original,key+" a failed save restores the original key file");
+                VodkaProfile.Store(runtime,settings,home,before,before,new Dictionary<string,string>(),null);
+                Check(File.ReadAllText(independent)=="enabled = 1\r\nmove_up = W\r\n" &&
+                    File.ReadAllBytes(independent).AsSpan().StartsWith(System.Text.Encoding.BigEndianUnicode.GetPreamble()),
+                    key+" saving direct mouse mode preserves the independent profile encoding");
+                string customHash=LocalFiles.Hash(independent);
+                VodkaBindings.PreserveRunnerKeysLocked(runtime,active);
+                Check(LocalFiles.Hash(independent)==customHash,key+" migration respects existing independent keys");
                 runtime.Install(pin,larp,game,Old,quiet,default,archive).GetAwaiter().GetResult();
                 Check(runtime.Installed()!.Id==active.Id,key+" verifies without reinstalling");
                 var cmd=runtime.Command(active,game,"series-s","1280x720",key=="lmb"?"community2":"fsr2",Old);
                 using var mods = runtime.PreparePortable(larp,active,cmd);
                 Check(File.Exists(cmd.FileName) && (key!="lmb"||File.Exists(cmd.Environment["LARP_MFG_UNLOCKER_DLL"])),
                     key+" prepares verified dependencies");
+                if (key is "tequila" or "emu")
+                {
+                    File.Delete(independent);
+                    LocalFiles.Text(Path.Combine(runtime.BuildPath(active),@"runner\controls.ini"),"move_left = N\n");
+                }
                 File.WriteAllText(runtime.Executable(active),"integrity-test");
                 runtime.Install(pin,larp,game,Old,quiet,default,archive).GetAwaiter().GetResult();
                 Check(runtime.Installed()!.Id!=active.Id && runtime.Ready(runtime.Installed()),key+" repairs the damaged executable");
+                if (key is "tequila" or "emu")
+                    Check(File.ReadAllText(independent)=="move_left = N\n" &&
+                        File.ReadAllText(Path.Combine(runtime.BuildPath(active),@"runner\controls.ini"))=="move_left = N\n",
+                        key+" repair preserves legacy F10 edits in place and migrates them to independent keys");
             }
         }
         finally

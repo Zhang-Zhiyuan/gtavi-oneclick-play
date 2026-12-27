@@ -12,11 +12,12 @@ public partial class MainWindow
     CancellationTokenSource? vodkaChecking;
     DateTimeOffset vodkaChecked;
     string? vodkaError;
-    string EngineKey => Value(EngineBox) is "lmb" or "tequila" or "vodka" ? Value(EngineBox) : "larp";
+    string EngineKey => Value(EngineBox) is "lmb" or "tequila" or "emu" or "vodka" ? Value(EngineBox) : "larp";
     bool VodkaSelected => EngineKey != "larp";
     string RuntimeKey => VodkaSelected ? EngineKey : "vodka";
     string EngineName => VodkaSelected ? VodkaRuntime.NameFor(RuntimeKey) : "LarpCity";
-    bool PortableSelected => EngineKey is "lmb" or "tequila";
+    bool LocalPackageOnly => RuntimeKey == "tequila" || RuntimeKey == "emu" && vodkaOffer == null;
+    bool PortableSelected => VodkaRuntime.IsPortable(EngineKey);
     EnginePreferences EngineSettings => prefs.Profile(RuntimeKey);
     string previousEngine = "larp";
     readonly Dictionary<string, (GitHubAsset? Offer, DateTimeOffset Time, string? Error)> releaseChecks = new();
@@ -26,7 +27,7 @@ public partial class MainWindow
 
     void SetupEngines()
     {
-        Set(EngineBox, ("larp","LarpCity"), ("vodka","VODKA"), ("lmb","LMB"), ("tequila","TEQUILA"));
+        Set(EngineBox, ("larp","LarpCity"), ("vodka","VODKA"), ("lmb","LMB"), ("tequila","TEQUILA"), ("emu","EMU-XBOX"));
         Choose(EngineBox, "larp");
         SetEngineRoot();
     }
@@ -203,25 +204,30 @@ public partial class MainWindow
         bool bundled = offer != null && offer == Releases.BundledVodka;
         bool confirmedBundle = bundled && vodkaOffer != null && Releases.IsBundledVodka(vodkaOffer);
         EngineCaption.Text = "本机 " + EngineName;
-        RuntimeHeading.Text = EngineName + " · 正式版";
+        bool localOnly = LocalPackageOnly;
+        bool adjacent = VodkaRuntime.AdjacentArchive(RuntimeKey, offer) != null;
+        bool nativeSetup = vodkaOffer != null && VodkaRuntime.NativeSetup(RuntimeKey, vodkaOffer.Tag);
+        RuntimeHeading.Text = EngineName + (localOnly ? " · 本地便携包" : " · 正式版");
         RuntimeDirectory.Text = EngineName + " 组件目录";
         RuntimePage.Content = EngineName + " 发布页";
-        RuntimeProject.NavigateUri = new Uri(VodkaRuntime.Project(RuntimeKey));
+        RuntimeProject.NavigateUri = localOnly ? null : new Uri(VodkaRuntime.Project(RuntimeKey));
+        RuntimePage.Visibility = localOnly ? Visibility.Collapsed : Visibility.Visible;
         RuntimeProject.Inlines.Clear();
-        RuntimeProject.Inlines.Add(EngineName + " 项目说明");
+        if (!localOnly) RuntimeProject.Inlines.Add(EngineName + " 项目说明");
         RuntimeSummary.Text = RuntimeKey switch
         {
-            "lmb" => "Larp More Better，适合尝试不同的图形选项。首次下载完整 ZIP 约 217 MiB。NVIDIA 用户请先核对上游建议的 2048 MiB 着色器堆，启动器不会修改驱动配置。",
-            "tequila" => "TEQUILA 便携版，首次下载约 185 MiB。RTX 20 / 30 系可选 FSR 2×，40 / 50 系使用官方插帧。上游建议 NVIDIA 着色器堆为 2048 MiB。",
+            "lmb" => "一键部署使用 0.8.1 便携版（约 217 MiB）。0.9 系列需使用上游安装向导另行转换和准备纹理，首次约需 65 GB。",
+            "tequila" => "旧版官方文件已下架，可继续使用现有安装或导入 3.2.1 便携 ZIP。要使用后续项目，请在顶部选择 EMU-XBOX。",
+            "emu" => "EMU-XBOX 与 TEQUILA 分开安装。发布源不可用时可导入 0.0.4 便携 ZIP。RTX 20 / 30 系可选 FSR 2×，40 / 50 系使用官方插帧。",
             _ => "支持 GeForce RTX，Radeon RDNA 2 及更新显卡为实验性支持。初次部署或缺少运行库时需要联网。"
         } + " 引擎共享进度和修改器，画面、操作和缓存各自保留。";
         VodkaOfflineButton.Visibility = PortableSelected ? Visibility.Collapsed : Visibility.Visible;
         VodkaLazyPanel.Visibility = EngineKey is "vodka" or "lmb" ? Visibility.Visible : Visibility.Collapsed;
         VodkaLazy.Content = EngineName + " 按需编译图形管线";
         VodkaLazy.IsChecked = EngineSettings.VodkaLazyPipelines;
-        ChannelCaption.Text = bundled && !confirmedBundle ? "内置稳定版" : PortableSelected && vodkaOffer == null ? "已核验版本" : "官方稳定版";
+        ChannelCaption.Text = localOnly ? "可导入版本" : nativeSetup ? "兼容便携版" : bundled && !confirmedBundle ? "内置稳定版" : PortableSelected && vodkaOffer == null ? "已核验版本" : "官方稳定版";
         OnlineVersion.Text = offer?.Tag ?? (vodkaChecking != null ? "检查中…" : vodkaError != null ? "不可用" : "待检查");
-        CheckButton.ToolTip = $"检查启动器和 {EngineName} 官方稳定版";
+        CheckButton.ToolTip = RuntimeKey == "tequila" ? "仅检查启动器更新，TEQUILA 仍可导入本地 ZIP" : $"检查启动器和 {EngineName} 官方稳定版";
         string? issue = null;
         VodkaBuild? build = null;
         bool ready = false, damaged = false;
@@ -230,15 +236,19 @@ public partial class MainWindow
         var card = VodkaCard;
         var unsupported = VodkaRuntime.Unsupported(card);
         bool gameFound = LocalFiles.GameExists(GameBox.Text);
-        bool olderRadeon = card?.Platform == GpuPlatform.Amd && build != null && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") < 0;
+        bool olderRadeon = RuntimeKey == "vodka" && card?.Platform == GpuPlatform.Amd && build != null && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") < 0;
         string? frameIssue = ready && build != null && card != null
             ? VodkaRuntime.FrameIssue(build, VodkaRuntime.FrameMode(VodkaProfile.FrameOption(PictureFromControls()), card)) : null;
         int compare = offer != null && build != null ? ReleaseInfo.CompareVersions(offer.Tag, build.Tag) : 0;
         bool conflict = offer != null && build != null && VodkaRuntime.DifferentArchive(build, offer);
         LocalVersion.Text = build?.Tag ?? (damaged ? "待修复" : "未安装");
         InstallButton.Content = conflict ? "校验值不同" : damaged ? "校验并修复" : build == null ? "一键部署" : compare > 0 ? "一键更新" : compare < 0 ? "本机版本较新" : "校验并修复";
+        if (localOnly && !conflict && compare >= 0) InstallButton.Content = ready ? "校验本地文件" : "导入便携 ZIP";
+        if (adjacent && !ready && !conflict && compare >= 0) InstallButton.Content = "校验并部署";
         string note = conflict ? "同版本安装包的校验值不同，已保留本机版本。" :
             compare < 0 ? "保留本机较新的版本，可联网检查更新。" :
+            adjacent && !ready ? $"已找到 optional 目录下的 {EngineName} 安装包，部署前将校验文件。" :
+            localOnly && !ready ? $"请导入 {offer!.Name}。" :
             damaged ? "安装记录损坏，可校验并修复。" :
             build == null ? (bundled ? "可部署内置引擎。" : $"首次部署将下载 {EngineName} 官方稳定版。") :
             compare > 0 ? "更新保留进度和键位。" + (VodkaRuntime.ReusesShaderCache(build, offer!)
@@ -251,9 +261,10 @@ public partial class MainWindow
         if (!gameFound) note += VodkaMissingGame;
         if (note.Length == 0) note = "已就绪。使用此引擎可继续共享存档中的进度。";
         string? checkStatus = vodkaChecking != null ? $"正在检查 {EngineName} 官方发布。" : vodkaError;
+        if (checkStatus == null && nativeSetup) checkStatus = $"上游 {vodkaOffer!.Tag} 改用原生安装向导，已保留兼容便携版。";
         if (checkStatus == null && confirmedBundle) checkStatus = $"{EngineName} 官方稳定版与内置包一致。";
         vodkaReady = ready;
-        vodkaTrainerSupported = ready && build != null && VodkaRuntime.SupportsTrainer(build);
+        vodkaTrainerSupported = ready && build != null && VodkaRuntime.SupportsTrainer(build, RuntimeKey);
         ReleaseNote.Text = checkStatus + (issue ?? unsupported ?? settingsError ?? note);
         VodkaOfflineButton.Content = "部署内置 " + (Releases.BundledVodka?.Tag ?? "稳定版");
         VodkaOfflineButton.IsEnabled = !PortableSelected && issue == null && unsupported == null && Releases.BundledVodka is {} pin &&
@@ -273,6 +284,7 @@ public partial class MainWindow
     }
     async Task CheckVodka(bool automatic)
     {
+        if (RuntimeKey == "tequila") return;
         // Don't hammer an unavailable feed on engine switches. A manual check always runs.
         if (automatic && LauncherUpdate.Recent(vodkaChecked)) return;
         vodkaChecking?.Cancel();
@@ -293,7 +305,7 @@ public partial class MainWindow
             {
                 vodkaOffer = null;
                 if (ex is HttpRequestException { StatusCode: {} code } &&
-                    code is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests or
+                    code is HttpStatusCode.NotFound or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests or
                         HttpStatusCode.Gone or HttpStatusCode.UnavailableForLegalReasons)
                 {
                     vodkaChecked = DateTimeOffset.UtcNow;
@@ -315,6 +327,12 @@ public partial class MainWindow
         if (VodkaRuntime.Unsupported(VodkaCard) is {} error) { Status(error, true); return; }
         // Pin the version displayed when clicked, even if a check is still running.
         var known = pinned ?? VodkaRuntime.Offer(RuntimeKey, vodkaOffer);
+        archive ??= VodkaRuntime.AdjacentArchive(RuntimeKey, known);
+        if (archive == null && LocalPackageOnly && !vodkaReady)
+        {
+            await PickVodkaZip();
+            return;
+        }
         if (vodkaChecking is {} pending)
         {
             // A local ZIP is already pinned to the version shown when the picker opened.
@@ -343,11 +361,13 @@ public partial class MainWindow
         if (!PortableSelected && Releases.BundledVodka is {} bundled) await DeployVodka(bundled);
     }
 
-    async void VodkaZip_Click(object sender, RoutedEventArgs e)
+    async void VodkaZip_Click(object sender, RoutedEventArgs e) => await PickVodkaZip();
+
+    async Task PickVodkaZip()
     {
         var offer = VodkaRuntime.Offer(RuntimeKey, vodkaOffer);
         if (offer == null) return;
-        var dialog = new OpenFileDialog { Filter = $"{EngineName} 完整包|*.zip", Title = $"选择官方 {EngineName} {offer.Tag} 完整包" };
+        var dialog = new OpenFileDialog { Filter = $"{EngineName} 完整包|*.zip", Title = $"选择官方 {EngineName} {offer.Tag} 完整包", FileName = offer.Name };
         if (dialog.ShowDialog(this) == true) await DeployVodka(offer, dialog.FileName);
     }
 

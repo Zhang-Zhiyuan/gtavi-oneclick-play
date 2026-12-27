@@ -51,7 +51,7 @@ internal sealed partial class VodkaRuntime
         "2560x1440","1920x1080","1664x936","1280x720"];
     internal static string[] ResolutionsFor(string engine) => engine switch
     {
-        "lmb" => LmbSizes, "tequila" => TequilaSizes, "vodka" => VodkaSizes,
+        "lmb" => LmbSizes, "tequila" or "emu" => TequilaSizes, "vodka" => VodkaSizes,
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
     internal static bool SupportsResolution(string engine, string? value) =>
@@ -61,9 +61,15 @@ internal sealed partial class VodkaRuntime
     internal static bool ValidTag(string? tag) => tag != null && Regex.IsMatch(tag, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
     internal async Task<GitHubAsset> Latest(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (Engine == "tequila") throw new InvalidOperationException("TEQUILA 原仓库已迁移。已安装的版本仍可使用，重新安装请导入已核验的 3.2.1 便携包。");
         if (Portable)
-            return Offer(Engine, await feed.Find(Source(Engine), false, ValidTag,
-                (tag, name) => ValidTag(tag) && name == Package(Engine, tag), ct).ConfigureAwait(false))!;
+        {
+            var release = await feed.Find(Source(Engine), false, ValidTag,
+                (tag, name) => ValidTag(tag) && name == Package(Engine, tag), ct).ConfigureAwait(false);
+            var compatible = Offer(Engine, release)!;
+            return NativeSetup(Engine, release.Tag) ? release : compatible;
+        }
         var offer = await feed.Find(GitHubReleases.Vodka, false, ValidTag,
             (tag, name) => ValidTag(tag) && name == AssetName, ct).ConfigureAwait(false);
         if (Releases.BundledVodka?.Tag == offer.Tag && !Releases.IsBundledVodka(offer))
@@ -101,8 +107,8 @@ internal sealed partial class VodkaRuntime
         !Environment.Is64BitProcess || !Avx2.IsSupported || !Bmi1.IsSupported || !Bmi2.IsSupported || !Fma.IsSupported || !Lzcnt.IsSupported
             ? "此引擎需要 Windows x64 和支持 x86-64-v3 的处理器。" : null;
 
-    internal static bool SupportsTrainer(VodkaBuild build) =>
-        ValidTag(build.Tag) && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") >= 0;
+    internal static bool SupportsTrainer(VodkaBuild build, string engine = "vodka") =>
+        ValidTag(build.Tag) && ReleaseInfo.CompareVersions(build.Tag, engine == "emu" ? "v0.0.4" : "v0.7.1") >= 0;
 
     // 0.7.7 introduced per-profile digests. Only reuse within a verified
     // family so a future version or a replaced archive gets a clean cache.
@@ -328,7 +334,7 @@ internal sealed partial class VodkaRuntime
         if (localArchive != null && (offer == null || new FileInfo(localArchive).Length != offer.Bytes ||
             !string.Equals(LocalFiles.Hash(localArchive), offer.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"本地 ZIP 与所选 {Name} 官方版本的大小或 SHA-256 不一致。");
-        if (Portable && offer != null && Offer(Engine, offer) != offer) throw new InvalidDataException("不支持早于已核验基线的安装包。");
+        if (Portable && offer != null && Offer(Engine, offer) != offer) throw new InvalidDataException($"{Name} {offer.Tag} 与当前便携安装方式不兼容。");
         ValidateLocation(larp, game);
         Directory.CreateDirectory(Root);
         if (!File.Exists(OwnerPath)) LocalFiles.Text(OwnerPath, Owner);
@@ -342,6 +348,8 @@ internal sealed partial class VodkaRuntime
             progress.Report(new($"正在按安装清单校验 {Name} 本地运行文件…"));
             if (VerifyInstalled(old, ct)) return offer;
         }
+        if (Engine == "tequila" && localArchive == null)
+            throw new IOException("TEQUILA 原下载已下架。请导入 TEQUILA v3.2.1 便携 ZIP 以部署或修复。");
         if (offer == null)
         {
             var pin = Baseline(Engine);
@@ -383,7 +391,7 @@ internal sealed partial class VodkaRuntime
                 await feed.Download(Source(Engine), offer, archive, progress, ct).ConfigureAwait(false);
             progress.Report(new($"正在解压 {Name}，并核验厂商运行库…"));
             await Task.Run(() => Extract(archive, stage, ct, Engine, offer.Tag), ct).ConfigureAwait(false);
-            if (Engine == "tequila") await InstallModels(stage, ct).ConfigureAwait(false);
+            if (Engine is "tequila" or "emu") await InstallModels(stage, ct).ConfigureAwait(false);
             if (!Portable)
             {
                 if (old != null) SeedVerifiedDependencies(BuildPath(old), stage, build.LegacyFrames, ct);
@@ -399,6 +407,7 @@ internal sealed partial class VodkaRuntime
             LocalFiles.Save(Path.Combine(stage, Inventory), files);
             if (old != null)
             {
+                VodkaBindings.PreserveRunnerKeysLocked(this, old);
                 foreach (string settings in UserSettings)
                 {
                     string source = Path.Combine(BuildPath(old), settings);
@@ -591,7 +600,7 @@ internal sealed partial class VodkaRuntime
         }
         else
         {
-            if (!IsRadeon(card) || ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") < 0)
+            if (!IsRadeon(card) || Engine == "vodka" && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") < 0)
                 throw new IOException("Radeon 的实验性支持需要 VODKA v0.7.1 或更新版本。");
             env["LARP_FRAME_GENERATOR"] = "fsr";
             env["LARP_REFLEX"] = "off";

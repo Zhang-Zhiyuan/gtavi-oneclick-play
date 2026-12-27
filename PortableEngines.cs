@@ -8,10 +8,11 @@ namespace LarpManager;
 internal sealed partial class VodkaRuntime
 {
     internal string Engine { get; }
-    internal bool Portable => Engine is "lmb" or "tequila";
+    internal static bool IsPortable(string? engine) => engine is "lmb" or "tequila" or "emu";
+    internal bool Portable => IsPortable(Engine);
     internal static string NameFor(string engine) => engine switch
     {
-        "lmb" => "LMB", "tequila" => "TEQUILA", "vodka" => "VODKA",
+        "lmb" => "LMB", "tequila" => "TEQUILA", "emu" => "EMU-XBOX", "vodka" => "VODKA",
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
     internal string Name => NameFor(Engine);
@@ -19,6 +20,7 @@ internal sealed partial class VodkaRuntime
     {
         "lmb" => "larp-more-better/larp-more-better",
         "tequila" => "neon-agi/tequila",
+        "emu" => "neon-agi/emu-xbox",
         "vodka" => GitHubReleases.Vodka,
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
@@ -27,11 +29,12 @@ internal sealed partial class VodkaRuntime
     {
         "lmb" => $"LarpMoreBetter-{tag.TrimStart('v')}.zip",
         "tequila" => $"TEQUILA-{tag}-portable-windows-x64.zip",
+        "emu" => $"EMU-XBOX-{tag}-portable-windows-x64.zip",
         "vodka" => AssetName,
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
 
-    // Fallback release metadata only. The two extra packages are optional
+    // Fallback release metadata only. The extra packages are optional
     // downloads, not hundreds of megabytes added to every launcher update.
     internal static GitHubAsset? Baseline(string engine) => engine switch
     {
@@ -39,9 +42,24 @@ internal sealed partial class VodkaRuntime
             "4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724", ""),
         "tequila" => new("v3.2.1", false, new(2026,12,23,10,6,40,TimeSpan.Zero), Package(engine, "v3.2.1"), 0, 194142342,
             "9fe0a770c5ac0e96ae6939fab71ce5835578d27124476d298adb841cc861b76d", ""),
+        "emu" => new("v0.0.4", false, new(2026,12,26,17,2,43,TimeSpan.Zero), Package(engine, "v0.0.4"), 0, 194712764,
+            "e9c5f95f8b0acb81819ae8c64afc4bd76f580efa097ba7e42ba3bf3b3a7ba98a", ""),
         "vodka" => Releases.BundledVodka,
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
+    // LMB 0.9 moved to a separate native setup and no longer ships bin/larp.exe.
+    // The former TEQUILA repository has an unrelated tag sequence and binary layout.
+    internal static bool NativeSetup(string engine, string tag) => engine == "lmb" && ReleaseInfo.CompareVersions(tag, "v0.9.0") >= 0;
+
+    // An adjacent ZIP is only a candidate. Install verifies the size and digest
+    // before staging and hashes the staged copy again before extraction.
+    internal static string? AdjacentArchive(string engine, GitHubAsset? offer, string? folder = null)
+    {
+        if (!IsPortable(engine) || offer == null || !ValidTag(offer.Tag) || offer.Name != Package(engine, offer.Tag)) return null;
+        string path = Path.Combine(folder ?? AppContext.BaseDirectory, "optional", offer.Name);
+        return File.Exists(path) ? path : null;
+    }
+
     internal static GitHubAsset? Offer(string engine, GitHubAsset? online)
     {
         if (engine == "vodka") return PreferredOffer(online);
@@ -51,9 +69,10 @@ internal sealed partial class VodkaRuntime
             !GitHubReleases.ValidHash(online.Sha256) || online.Bytes <= 0 || online.Bytes > GitHubReleases.MaxAsset ||
             online.Tag == pin.Tag && (online.Bytes != pin.Bytes || !pin.Sha256.Equals(online.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"{NameFor(engine)} 完整包与发布记录不匹配。");
+        if (NativeSetup(engine, online.Tag) || engine == "tequila") return pin;
         return online;
     }
-    string Runner => Engine switch { "lmb" => @"bin\larp.exe", "tequila" => @"runner\bin\tequila.exe", _ => "vodka.exe" };
+    string Runner => Engine switch { "lmb" => @"bin\larp.exe", "tequila" => @"runner\bin\tequila.exe", "emu" => @"runner\bin\emu-xbox.exe", _ => "vodka.exe" };
     internal string Executable(VodkaBuild build) => Path.Combine(BuildPath(build), Runner);
     string[] PortableFiles()
     {
@@ -67,7 +86,7 @@ internal sealed partial class VodkaRuntime
             .ToArray();
     }
 
-    // TEQUILA's portable ZIP omits NVIDIA's NGX models. Use the verified
+    // TEQUILA and EMU-XBOX omit NVIDIA's NGX models. Use the verified
     // redistributables already packaged in the NVIDIA LarpCity release.
     static async Task InstallModels(string stage, CancellationToken ct)
     {
@@ -76,7 +95,7 @@ internal sealed partial class VodkaRuntime
             .Where(model => !File.Exists(Path.Combine(models, model))).ToArray();
         if (missing.Length == 0) return;
         var pin = Releases.BuiltIn(GpuPlatform.Nvidia);
-        if (!Releases.Packaged) throw new InvalidDataException("TEQUILA 缺少 NVIDIA 运行库，请使用完整的 Windows 发布版。");
+        if (!Releases.Packaged) throw new InvalidDataException("便携包缺少 NVIDIA 运行库，请使用完整的 Windows 发布版。");
         await using var buffer = new FileStream(Path.Combine(stage, ".models.zip"), FileMode.CreateNew, FileAccess.ReadWrite,
             FileShare.None, 131072, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         await LarpRuntimeBundles.Content.CopyLarp(pin.Asset, pin.Bytes, buffer, ct).ConfigureAwait(false);
@@ -96,11 +115,12 @@ internal sealed partial class VodkaRuntime
     }
 
     // Keep the canonical settings for the launcher's log. Only the child
-    // receives a translated TEQUILA_* environment.
+    // receives the engine-specific variables.
     void ConfigurePortable(ProcessStartInfo start, VodkaBuild build, string input, GraphicsCard card)
     {
         var env = start.Environment;
-        foreach (var key in env.Keys.Where(k => k.StartsWith("TEQUILA_", StringComparison.OrdinalIgnoreCase)).ToArray())
+        foreach (var key in env.Keys.Where(k => k.StartsWith("TEQUILA_", StringComparison.OrdinalIgnoreCase) ||
+            Engine == "emu" && k.StartsWith("XBOX_", StringComparison.OrdinalIgnoreCase)).ToArray())
             env.Remove(key);
         string bin = Path.GetDirectoryName(Executable(build))!;
         start.WorkingDirectory = Root;
@@ -136,18 +156,20 @@ internal sealed partial class VodkaRuntime
         }
         start.ArgumentList.Add("--");
         start.ArgumentList.Add("-skipToIIS");
-        if (Engine == "tequila")
+        if (Engine is "tequila" or "emu")
         {
             // The hardware panel and startup wait read the draw count in the game title.
-            env["TEQUILA_CAPTION_FPS"] = "1";
+            string prefix = Engine == "emu" ? "XBOX_" : "TEQUILA_";
+            string module = Engine == "emu" ? "xbox" : "tequila";
+            env[prefix + "CAPTION_FPS"] = "1";
             foreach (var (key, value) in env.Where(pair => pair.Key.StartsWith("LARP_", StringComparison.Ordinal)).ToArray())
-                env["TEQUILA_" + key[5..]] = key == "LARP_LOG" ? value?.Replace("larp", "tequila") : value;
+                env[prefix + key[5..]] = key == "LARP_LOG" ? value?.Replace("larp", module) : value;
         }
     }
 
     internal string BindingsVariable => Engine switch
     {
-        "lmb" => "LARP_CONTROLS_INI", "tequila" => "TEQUILA_CONTROLS_INI", _ => "LARP_MNK_BINDINGS"
+        "lmb" => "LARP_CONTROLS_INI", "tequila" => "TEQUILA_CONTROLS_INI", "emu" => "XBOX_CONTROLS_INI", _ => "LARP_MNK_BINDINGS"
     };
 
     internal IDisposable? PreparePortable(string root, VodkaBuild build, ProcessStartInfo start)

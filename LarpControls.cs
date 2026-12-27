@@ -19,11 +19,22 @@ internal static class LarpControls
         return null;
     }
 
-    // LARP 1.3.1 reads the last non-empty assignment. Its auto mode also
-    // honors F10's persisted 'enabled=0' when using a direct mouse camera.
+    // LARP and the portable engines read the last non-empty assignment.
+    // Auto mode honors F10's 'enabled=0' even with a direct mouse camera.
     static readonly Regex Enabled = new(
         @"^[\uFEFF\p{Zs}\t]*enabled[^\S\n]*=[^\S\n]*(?<value>[^;#\s][^;#\r\n]*)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+    static Group? DisabledValue(string text)
+    {
+        var value = Enabled.Matches(text).LastOrDefault()?.Groups["value"];
+        return value?.Value.TrimEnd().ToLowerInvariant() is "off" or "false" or "0" ? value : null;
+    }
+
+    // Only the generated profile belongs to this engine. The source may
+    // deliberately be disabled for LARP, which has its own input preference.
+    internal static string EnabledCopy(string text) => DisabledValue(text) is { } value
+        ? text[..value.Index] + "1" + text[(value.Index + value.Value.TrimEnd().Length)..] : text;
 
     internal static byte[]? Enable(string path)
     {
@@ -49,8 +60,7 @@ internal static class LarpControls
             encoding = Encoding.Latin1;
             text = encoding.GetString(original.AsSpan(start));
         }
-        var value = Enabled.Matches(text).LastOrDefault()?.Groups["value"];
-        if (value == null || value.Value.TrimEnd().ToLowerInvariant() is not ("off" or "false" or "0")) return null;
+        if (DisabledValue(text) is not { } value) return null;
         // Replace only the token. In UTF-16 a char offset counts 16-bit code
         // units, even if a comment elsewhere contains an unpaired surrogate.
         int offset = encoding == Encoding.Unicode || encoding == Encoding.BigEndianUnicode

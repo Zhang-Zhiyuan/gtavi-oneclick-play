@@ -1,6 +1,6 @@
 OneClickQuickTools uses the public Kerosene addon API and the ViceHook SDK.
-Kerosene v0.14.5-alpha, ViceHook 0.29.2, revision b7c889337af42b31fd467815cd65faa8f42b17cd
-https://github.com/ACDevkit/Kerosene/tree/b7c889337af42b31fd467815cd65faa8f42b17cd
+Kerosene v0.15.0-alpha, ViceHook 0.33.0, revision b811081d50ae3c2062f5ef79d50c26043cdca6e1
+https://github.com/ACDevkit/Kerosene/tree/b811081d50ae3c2062f5ef79d50c26043cdca6e1
 Addon API by NaVAWU and the Kerosene contributors.
 Kerosene copyright (c) 2026 ACDevkit and the Kerosene contributors
 ViceHook copyright (c) 2026 Ethan Aldrich

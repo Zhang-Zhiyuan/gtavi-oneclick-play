@@ -13,6 +13,8 @@ public sealed class Snapshot
     public string? BeforeVersion {get;set;}
     public string AfterVersion {get;set;}="";
     public string? PriorSnapshot {get;set;}
+    // Older snapshots only recorded the parsed entries, even for a manual installation.
+    public bool? HadOwnedFile {get;set;}
     public bool SaveCache {get;set;}
     public bool RestoreEmptyCache {get;set;}
     public string? RetiredCacheId {get;set;}
@@ -110,6 +112,24 @@ public sealed partial class Installer
             (!name.StartsWith("bin/",StringComparison.OrdinalIgnoreCase) && !name.Equals("BUILD.txt",StringComparison.OrdinalIgnoreCase) &&
              !name.Equals("README.txt",StringComparison.OrdinalIgnoreCase) && !name.Equals("controls.example.ini",StringComparison.OrdinalIgnoreCase));
     }
+    // Official 1.3.1 FULL archives include these four overrides retired in 1.4.
+    // A manual install has no ownership manifest. Match both the path and the
+    // original bytes, and journal each removal just like a managed upgrade.
+    static IEnumerable<KeyValuePair<string,string>> RetiredShaders(string? prior, ReleaseInfo target)
+    {
+        if (target.Tag != "v1.4.0" || prior is not ("v1.3.1" or "v1.3.1-amd")) yield break;
+        bool amd = prior == "v1.3.1-amd";
+        const string dir = "bin/shader-replace/";
+        const string heap = dir + "heap-2097152/";
+        yield return new(dir+"136986812880cead.compute.dxil", amd
+            ? "8d79f5a4ec12b5cccd40c02b539598316d1d4774ee597c8559e3edfabf445f8a"
+            : "c65809a18dc9f207d1a736ee97da43c02323ee42a5159625dcbf0954b3a33a8a");
+        yield return new(heap+"136986812880cead.compute.dxil", amd
+            ? "e934f89b158a0fb3a1e5aa9e52b17585fad0afbbf74a57cd5dba26704e3f4a8a"
+            : "61f754185a2f23a755f070fb9e4b9765cb0c95888d1c88333e461d1b1e573c16");
+        yield return new(dir+"7c1419b5888b6d38.compute.dxil","c0d5cf7eb3808ba6cda2b64f5481c95a707ed3c3fdfe6252c50737e9d066a7eb");
+        yield return new(heap+"7c1419b5888b6d38.compute.dxil","c04a6b9d80c31ddaabb544a4ef3ba233b846ef7a01eec99229b3d3cbecc99541");
+    }
     string Target(string name)
     {
         if(Protected(name.Replace('\\','/')))throw new InvalidDataException("安装包试图修改用户数据目录。");
@@ -183,6 +203,7 @@ public sealed partial class Installer
         bool hadCache=separateCache && CacheDirectoryExists(Path.Combine(Root,"cache"));
         var snapshot=new Snapshot {Id=Guid.NewGuid().ToString("N"),BeforeVersion=prior,AfterVersion=release.BuildTag,PriorSnapshot=LastId(),
             SaveCache=separateCache && hadCache, RestoreEmptyCache=separateCache && !hadCache};
+        snapshot.HadOwnedFile=File.Exists(Owned);
         if(ReadOwned() is {} ownedFiles)snapshot.BeforeOwned=ownedFiles;
         var dir=SnapshotDir(snapshot.Id);var stage=Path.Combine(dir,"stage");LocalFiles.NoLinks(dir);Directory.CreateDirectory(stage);
         try
@@ -193,7 +214,9 @@ public sealed partial class Installer
             var defaults = new List<string>();
             if (Releases.IsBundled(release))
                 defaults.Add(Path.Combine(stage, "controls.example.ini"));
-            if (!File.Exists(Path.Combine(Root, "controls.ini")) && !File.Exists(Path.Combine(stage, "controls.ini")))
+            // A new top-level file would shadow a player's per-title or bin controls.
+            var existingKeys = LarpControls.Find(Root);
+            if (existingKeys == null && !File.Exists(Path.Combine(stage, "controls.ini")))
                 defaults.Add(Path.Combine(stage, "controls.ini"));
             foreach (string path in defaults)
             {
@@ -206,6 +229,7 @@ public sealed partial class Installer
             foreach(var src in staged)
             {
                 ct.ThrowIfCancellationRequested();var name=Path.GetRelativePath(stage,src).Replace('\\','/');incoming.Add(name);
+                if (existingKeys != null && name.Equals("controls.ini",StringComparison.OrdinalIgnoreCase)) continue;
                 var dest=Target(name);bool exists=File.Exists(dest);
                 var sha=LocalFiles.Hash(src);
                 // Keep user scripts/settings. A previously managed, unmodified vendor script can advance.
@@ -213,16 +237,20 @@ public sealed partial class Installer
                 if(exists){prev=LocalFiles.Hash(dest);}
                 bool factory=DefaultOnly(name);
                 bool script=Path.GetExtension(name).ToLowerInvariant() is ".ps1" or ".cmd" or ".bat";
-                bool managedScript=script&&prev!=null&&snapshot.BeforeOwned.TryGetValue(name,out var owned)&&owned.Equals(prev,StringComparison.OrdinalIgnoreCase);
+                bool vendorLauncher = name.Equals("larpcity-launcher.exe", StringComparison.OrdinalIgnoreCase);
+                bool knownVendor = vendorLauncher && prev == "8be6081427c0368c45509507238570e8d09d72a1e2f18dfd9dd398a461a7e609";
+                bool managed = (script || vendorLauncher) && prev != null &&
+                    snapshot.BeforeOwned.TryGetValue(name,out var owned) && owned.Equals(prev,StringComparison.OrdinalIgnoreCase);
                 bool platformHelper=switchPlatform && name.ToLowerInvariant() is ("bin/launch.ps1" or "bin/configure.ps1");
-                if(!factory || !exists || managedScript || platformHelper)
+                if(!factory || !exists || managed || knownVendor || platformHelper)
                 {
-                    if(!factory || script)snapshot.AfterOwned[name]=sha;
+                    if(!factory || script || vendorLauncher)snapshot.AfterOwned[name]=sha;
                     if(!string.Equals(prev,sha,StringComparison.OrdinalIgnoreCase))snapshot.Files.Add(new(name,prev,sha));
                 }
                 if(++idx%20==0)progress.Report(new("正在核对本机文件并准备还原点",idx*100/staged.Length));
             }
-            foreach(var old in snapshot.BeforeOwned)
+            var retired = RetiredShaders(prior,release).Where(pair => !snapshot.BeforeOwned.ContainsKey(pair.Key));
+            foreach(var old in snapshot.BeforeOwned.Concat(retired))
             {
                 if(incoming.Contains(old.Key)||DefaultOnly(old.Key)||Protected(old.Key))continue;
                 var dest=Target(old.Key);
@@ -366,7 +394,9 @@ public sealed partial class Installer
             }
             if(!s.RestoreEmptyCache)Directory.Move(previousCache,live);
         }
-        LocalFiles.Save(Owned,s.BeforeOwned);
+        LocalFiles.NoLinks(Owned);
+        if (s.HadOwnedFile ?? (s.BeforeOwned.Count != 0)) LocalFiles.Save(Owned,s.BeforeOwned);
+        else File.Delete(Owned);
         RecordVersion(s.BeforeVersion);
         if(s.PriorSnapshot!=null){SnapshotDir(s.PriorSnapshot);LocalFiles.Text(Last,s.PriorSnapshot);}
         else if(File.Exists(Last))File.Delete(Last);

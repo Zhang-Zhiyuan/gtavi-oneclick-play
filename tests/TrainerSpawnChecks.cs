@@ -70,6 +70,24 @@ internal static class TrainerSpawnChecks
         Check(TrainerMenuKey.Effective(home) == "F4" && TrainerMenuKey.Read(home, true).Key == "F4", "new engine reservations apply on both engines");
         File.WriteAllText(path, "menu_key=0x71\n");
         Check(TrainerMenuKey.Effective(home) == "F4" && TrainerMenuKey.Read(home,true).Key == "F2", "F2 is reserved only by the LARP host");
+        Check(TrainerMenuKey.Read(home, "lmb").Key == "F4" && TrainerMenuKey.Read(home, "tequila").Key == "F2" &&
+              TrainerMenuKey.Read(home, "emu").Key == "F2", "portable menu uses the actual host's F2 reservation");
+        File.WriteAllText(path, "menu_key=[\n");
+        Check(TrainerMenuKey.Read(home, "lmb").Key == "[" && TrainerMenuKey.Read(home, "tequila").Key == "F4" &&
+              TrainerMenuKey.Read(home, "emu").Key == "[", "only VODKA-based hosts reserve the sensitivity keys");
+        File.WriteAllText(path, "menu_key=auto\n");
+        Check(TrainerMenuKey.Read(home, "emu").Key == "F7", "EMU-XBOX inherits the host's automatic F7 menu key");
+        File.AppendAllText(path, "screenshot_key=0x76\n");
+        Check(TrainerMenuKey.Read(home, "emu").Key == "F5", "EMU-XBOX uses the first free host spare when F7 is taken");
+        File.WriteAllText(path, "menu_key=0x79\n");
+        Check(TrainerMenuKey.Read(home, "emu").Key == "F10" && TrainerMenuKey.Read(home, "tequila").Key == "F4" &&
+              !TrainerMenuKey.Choices.Contains("F10"), "EMU-XBOX manual function key stays out of the shared safe choices");
+        File.WriteAllText(path, "menu_key=auto\nnoclip_faster_key=F4\nnoclip_slower_key=F12\nscreenshot_key=F11\n");
+        Check(TrainerMenuKey.Effective(home) == "F3", "speed and screenshot actions reserve their explicit keys");
+        File.WriteAllText(path, TrainerMenuKey.Defaults + "screenshot_key=F2\n");
+        TrainerMenuKey.PrepareForLaunch(home, true);
+        Check(TrainerMenuKey.Read(home, true).ExplicitF2 && File.ReadAllText(path) == TrainerMenuKey.Defaults + "screenshot_key=F2\n",
+            "VODKA warns about a manual F2 screenshot key without rewriting it");
         File.WriteAllText(path, "menu_key=auto\nwaypoint_key=F4\nspooner_key=F12\nsearch_key=F11\n");
         Check(TrainerMenuKey.Effective(home) == "F3", "new explicit actions participate in key resolution");
         File.WriteAllText(path, "menu_key=0x4A\n");
@@ -88,10 +106,18 @@ internal static class TrainerSpawnChecks
         File.WriteAllText(path, TrainerMenuKey.Defaults);
         Check(TrainerMenuKey.Read(home) is { PadCombo: "RB + 十字键左", PadWindow: 150, WeaponCount: 0 },
             "default controller hint includes the host's 150 ms window");
-        foreach (string invalid in new[]{"RB+Right", "Right+RB", "None", "LT+lt", "T+RB", "LB", "A+B+X"})
+        foreach (string invalid in new[]{"RB+Right", "Right+RB", "None", "LT+lt", "T+RB", "A+B+X", "A", "B", "Menu", "LT", "RT", "RB", "Right", "X+", "X+X"})
         {
             File.WriteAllText(path, $"menu_pad={invalid}\n");
             Check(TrainerMenuKey.Read(home).PadCombo == TrainerMenuKey.DefaultPad, "reserved or malformed combo falls back: " + invalid);
+        }
+        foreach (var (binding, expected) in new[] { ("lb","LB"), ("LS","LS"), ("RS","RS"), ("view","View"), ("x","X"),
+            ("Y","Y"), ("UP","十字键上"), ("Down","十字键下"), ("Left","十字键左") })
+        {
+            File.WriteAllText(path, $"menu_pad={binding}\npad_combo_window=250\n");
+            var menu = TrainerMenuKey.Read(home);
+            Check(menu.PadCombo == expected && menu.PadHint.Contains($"按 {expected} ") &&
+                  !menu.PadHint.Contains("毫秒") && !menu.PadHint.Contains("同时"), "single button needs no timing guard: " + binding);
         }
         File.WriteAllText(path, "menu_pad=Y + lb\npad_combo_window=0xFA # 250\npad_input=01\n");
         Check(TrainerMenuKey.Read(home) is { PadCombo: "LB + Y", PadWindow: 250 }, "pad order, casing, hex prefix and comment follow Kerosene");
@@ -128,6 +154,13 @@ internal static class TrainerSpawnChecks
             TrainerMenuKey.Set(root, "End");
             Check(File.ReadAllText(path) == "language=en\nmenu_key=End\n" && TrainerMenuKey.Read(root).WeaponCount == 0,
                 "choosing a shortcut keeps an existing language and deliberately empty collection");
+            foreach (string action in new[] { "noclip_faster_key", "noclip_slower_key", "screenshot_key" })
+            {
+                string conflict = $"menu_key=End\n{action}=0x24\n";
+                File.WriteAllText(path, conflict);
+                try { TrainerMenuKey.Set(root, "Home"); throw new Exception("allowed a duplicate menu key"); }
+                catch (IOException) { Check(File.ReadAllText(path) == conflict, "menu key conflict preserves " + action); }
+            }
             File.WriteAllText(path, "# 自定义\r\nmenu_key=End\r\nmenu_pad=Y + lb\r\npad_combo_window=200\r\npad_input=0 ; keyboard\r\n" +
                 "favthing.1=vehicle|1234|my car\r\nfavthing.8=weapon|0xb46f4efe|我的手枪\r\nfavorite.42=user", new UTF8Encoding(true));
             byte[] custom = File.ReadAllBytes(path);
@@ -157,13 +190,21 @@ internal static class TrainerSpawnChecks
     {
         if (Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_LEGACY_ZIP") is not string oldZip ||
             Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_PREVIOUS") is not string addon) return;
-        Check(LocalFiles.Hash(oldZip) == "eae4d5c6810efa65087279b0241fba6a45cdfaa9b43cee0549d60d37d0fef537", "verified legacy package for upgrade exercise");
+        string receipt = LocalFiles.Hash(oldZip) switch
+        {
+            "eae4d5c6810efa65087279b0241fba6a45cdfaa9b43cee0549d60d37d0fef537" => "Kerosene 0.10.1-alpha",
+            "499cdbd3e5a0d3d32eba5689a3531c4bdc996dbf641d42320f0de3c4d23463ea" => "Kerosene 0.14.5-alpha",
+            _ => throw new Exception("Unexpected upgrade fixture")
+        };
         var root = Path.Combine(Path.GetDirectoryName(installedRoot)!, "trainer-migration");
         foreach (string file in new[] { "BUILD.txt", Path.Combine("bin", "larp.exe") })
             LocalFiles.CopyAtomic(Path.Combine(installedRoot, file), Path.Combine(root, file));
         var dir = StoryTrainer.Folder(root);
         using (var old = ZipFile.OpenRead(oldZip))
-        foreach (var entry in old.Entries.Where(e => e.Name.Length > 0 && e.FullName.StartsWith("mods/")))
+        // The previous launcher installed the native plugin payload only.
+        // Recreate that state without seeding upstream installer scripts.
+        foreach (var entry in old.Entries.Where(e => e.Name.Length > 0 && e.FullName.StartsWith("mods/") &&
+            Path.GetExtension(e.Name) is ".asi" or ".dll" or ".ini" or ".png" or ".txt" or ".json"))
         {
             string dest = LocalFiles.Inside(dir, entry.FullName);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
@@ -171,7 +212,7 @@ internal static class TrainerSpawnChecks
         }
         LocalFiles.CopyAtomic(addon, Path.Combine(dir, "mods", TrainerQuickTools.FileName));
         LocalFiles.Text(Path.Combine(dir, TrainerQuickTools.Receipt), LocalFiles.Hash(addon));
-        LocalFiles.Text(Path.Combine(dir, "package.txt"), "Kerosene 0.10.1-alpha\n");
+        LocalFiles.Text(Path.Combine(dir, "package.txt"), receipt + "\n");
         var data = Path.Combine(dir, "mods", "Kerosene");
         string At(string file) => Path.Combine(data, file);
         const string settings = "language=zh-CN\nmenu_key=End\npad_input=0\ncustom=123";
@@ -194,8 +235,8 @@ internal static class TrainerSpawnChecks
         StoryTrainer.UpgradeEnabledLocked(root, null);
         Check(StoryTrainer.Read(root) is { Healthy: true, Enabled: true, UpdateAvailable: false, QuickTools: TrainerQuickTools.Status.Current },
             "old host, SDK and addon upgrade together from the embedded ZIP without a cached package");
-        Check(LocalFiles.Hash(At("locales/zh-CN.ini")) == "2128fc56e0a19163eec1f2202d643929166a559490e68e76779e8149b73f2640" &&
-            new FileInfo(At("weapons.txt")).Length == 18704 && File.Exists(At("themes/keys.json")) && File.Exists(At("vehicle_parts.txt")),
+        Check(LocalFiles.Hash(At("locales/zh-CN.ini")) == "67c3750fcfdc84097df019dfa3835c4880190cf5a6b27a555e8d050e84367978" &&
+            new FileInfo(At("weapons.txt")).Length == 18705 && File.Exists(At("themes/keys.json")) && File.Exists(At("vehicle_parts.txt")),
             "old default locale and tables refresh with new metadata");
         Check(File.ReadAllText(At("settings.ini")).StartsWith(settings) && TrainerMenuKey.Effective(root) == "End" &&
             File.ReadAllText(At("vehicles.txt")) == "personal list" && File.ReadAllText(At("outfits.ini")) == "my outfits" &&
@@ -203,6 +244,8 @@ internal static class TrainerSpawnChecks
             "edited lists, language, shortcut, outfits, controller preference, locale and foreign files survive");
         Check(!Directory.Exists(At("updater")) && !File.Exists(At("update.bat")) && !File.Exists(At("update.sh")) &&
             File.Exists(Path.Combine(dir, "licenses", "Kerosene-LICENSE.txt")), "deployment includes notices and omits other installers and updaters");
+        if (receipt == "Kerosene 0.14.5-alpha")
+            Check(!File.ReadAllText(At("settings.ini")).Contains("favthing."), "0.14.5 upgrades keep intentionally empty collections empty");
         LocalFiles.Text(At("settings.ini"), settings);
         StoryTrainer.UpgradeEnabledLocked(root, null);
         Check(File.ReadAllText(At("settings.ini")) == settings, "an intentionally cleared favorite list is not recreated on relaunch");

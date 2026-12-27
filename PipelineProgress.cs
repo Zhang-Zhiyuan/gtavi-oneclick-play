@@ -39,7 +39,8 @@ internal sealed class PipelineProgress
         fragment = lines[^1].Length <= 8192 ? lines[^1] : "";
         for (int i = 0; i < lines.Length - 1; i++)
         {
-            var line = lines[i].Replace("tequila_gpu::", "larp_gpu::", StringComparison.Ordinal);
+            var line = lines[i].Replace("tequila_gpu::", "larp_gpu::", StringComparison.Ordinal)
+                .Replace("xbox_gpu::", "larp_gpu::", StringComparison.Ordinal);
             if (line.Contains('\x1b')) line = Regex.Replace(line, @"\x1b\[[0-9;]*m", "");
             // An initial run queues another batch after the player continues
             // from the menu. Both markers may arrive in a single log read.
@@ -110,7 +111,7 @@ internal sealed class PipelineProgress
 internal sealed class HostFrameLog(string path)
 {
     static readonly Regex Sample = new(
-        @"\b(?:larp|tequila)_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame .*?, ([0-9]+) draws/frame;",
+        @"\b(?:larp|tequila|xbox)_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame .*?, ([0-9]+) draws/frame;",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     long position, nextRead, expires;
     string fragment = "";

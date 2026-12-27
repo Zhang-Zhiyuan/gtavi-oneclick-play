@@ -133,9 +133,9 @@ public static class Game
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
         GyroRuntime.SetRequest(start, gyro ?? vodka?.Gyro);
         (gameplay ?? vodka?.Gameplay ?? new GameplayOptions()).SetSprintRequest(start);
-        var kind = vodka?.Engine is "lmb" or "tequila" ? vodka.Engine : "vodka";
+        var kind = vodka?.Engine ?? "vodka";
         var profile = vodka?.Profile(kind);
-        start.Environment["LARP_MANAGER_LAZY_PIPELINES"] = kind != "tequila" && profile?.VodkaLazyPipelines == true ? "1" : "0";
+        start.Environment["LARP_MANAGER_LAZY_PIPELINES"] = (kind is "vodka" or "lmb") && profile?.VodkaLazyPipelines == true ? "1" : "0";
         start.Environment["LARP_MANAGER_VODKA_GUIDE"] = kind == "vodka" && profile?.VodkaKeyGuideEnabled == true ? "1" : "0";
         if (vodka != null) game = Path.GetFullPath(game);
         string engineRoot = profile?.VodkaRoot ?? root;
@@ -169,7 +169,7 @@ public static class Game
             {
                 string path = Path.Combine(engineRoot, "logs", logName);
                 onLog?.Invoke(engine.Id, path);
-                if (kind is "lmb" or "tequila") frameLog = path;
+                if (VodkaRuntime.IsPortable(kind)) frameLog = path;
             }
             return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && kind == "vodka", crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog);
         }
@@ -185,7 +185,7 @@ public static class Game
             if (prompts != PromptChoice(prompts)) return 2;
             args = args[..^1];
         }
-        bool isVodka = args.Length > 0 && args[0] is "--run-vodka" or "--run-lmb" or "--run-tequila";
+        bool isVodka = args.Length > 0 && args[0] is "--run-vodka" or "--run-lmb" or "--run-tequila" or "--run-emu";
         if ((isVodka ? args.Length is not (14 or 15) : args.Length is < 6 or > 9) ||
             (isVodka && args.Length == 15 && args[14] is not ("larp" or "independent")) || !Guid.TryParseExact(args[5], "N", out _) ||
             args.Length >= 9 && args[8] != "--report-start") return 2;
@@ -240,7 +240,7 @@ public static class Game
                     start.RedirectStandardOutput = start.RedirectStandardError = true;
                     LocalFiles.NoLinks(vodka.CacheFor(build));
                     Directory.CreateDirectory(vodka.CacheFor(build));
-                    if (VodkaRuntime.SupportsTrainer(build)) StoryTrainer.UpgradeEnabledLocked(root, vodka);
+                    if (VodkaRuntime.SupportsTrainer(build, vodka.Engine)) StoryTrainer.UpgradeEnabledLocked(root, vodka);
                     if (vodka.Portable) trainerMount = vodka.PreparePortable(root, build, start);
                     else StoryTrainer.PrepareVodka(root, vodka, build, start,
                         args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");

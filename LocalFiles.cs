@@ -197,15 +197,17 @@ public sealed class Preferences : EnginePreferences
 {
     public EnginePreferences Lmb { get; set; } = new();
     public EnginePreferences Tequila { get; set; } = new();
+    public EnginePreferences Emu { get; set; } = new();
     internal EnginePreferences Profile(string engine) => engine switch
     {
-        "lmb" => Lmb ??= new(), "tequila" => Tequila ??= new(), _ => this
+        "lmb" => Lmb ??= new(), "tequila" => Tequila ??= new(), "emu" => Emu ??= new(), _ => this
     };
     internal Preferences WithProfiles()
     {
         var next = (Preferences)MemberwiseClone();
         next.Lmb = Profile("lmb").Copy();
         next.Tequila = Profile("tequila").Copy();
+        next.Emu = Profile("emu").Copy();
         return next;
     }
     GyroOptions gyro = new();

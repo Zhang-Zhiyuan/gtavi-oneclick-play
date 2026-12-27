@@ -8,7 +8,8 @@ internal static class StoryTrainer
     sealed record PackagePin(string Version, int Bytes, string Sha256, string PluginHash, string HostHash);
     static readonly PackagePin Pin = Releases.Catalog<PackagePin>("kerosene");
     internal static string Version => Pin.Version;
-    const string PreviousPackage = "Kerosene 0.10.1-alpha";
+    const string PreviousPackage = "Kerosene 0.14.5-alpha";
+    const string LegacyPackage = "Kerosene 0.10.1-alpha";
     internal const string LaunchVariable = "LARP_ONECLICK_KEROSENE";
     static string PackageUrl => $"https://github.com/ACDevkit/Kerosene/releases/download/v{Version}/Kerosene-{Version}-larp.zip";
     internal static string CacheName => $"kerosene-{Version}-{Pin.Sha256[..12]}.zip";
@@ -25,6 +26,9 @@ internal static class StoryTrainer
     // SHA-256 of the stock engines in the two official Windows FULL archives.
     static string? EngineHash(string? version) => version switch
     {
+        "v1.4.0" => "5dc49bd563150bbe888fc5e08e84b9439b739bd7183afa852c890738f92b0508",
+        "v1.4.0-amd" => "fe2c34f72ec3fd503a39defac9cd96c9c8e68bc5a7f9c625356881ec7d8a8c10",
+        // Existing installations and rollbacks still use the previous stable.
         "v1.3.1" => "8e0461e4868939d031b71e47aa9490d1a5b1c22535f41941280db9664ea2da96",
         "v1.3.1-amd" => "a50d13ed91163236030e2c72ccb65831ed09431790933973930877d6afb95b96",
         _ => null
@@ -32,7 +36,7 @@ internal static class StoryTrainer
     internal static bool Supports(string? version) => EngineHash(version) != null;
     internal static bool Enabled(string root) => File.Exists(Path.Combine(Folder(root), "enabled"));
 
-    static bool FilesMatch(string dir, bool previous = false)
+    static bool FilesMatch(string dir, string? package = null)
     {
         bool Matches(string file, string hash)
         {
@@ -42,8 +46,15 @@ internal static class StoryTrainer
         }
         var locale = Path.Combine(dir, "mods", "Kerosene", "locales", "zh-CN.ini");
         LocalFiles.NoLinks(locale);
-        return Matches("Kerosene.asi", previous ? "f04c2167785f5db2a87c5d74abf32a1324bbd65ec05a0ca7735394cdb024fbdd" : Pin.PluginHash)
-            && Matches("ViceHook.dll", previous ? "becfed30ab81b0c15228c0e2239da8719f4ddd421baacf4a21e88857a420dd36" : Pin.HostHash)
+        var (plugin, host) = package switch
+        {
+            PreviousPackage => ("b494e73be65becad41958e3625811750addaa68816007e312dca3c85bfa19b99",
+                                "46392d8109bb86ebf2135725b2ad0a5aefc13c855d362841b74a8f68cbeb6db0"),
+            LegacyPackage => ("f04c2167785f5db2a87c5d74abf32a1324bbd65ec05a0ca7735394cdb024fbdd",
+                              "becfed30ab81b0c15228c0e2239da8719f4ddd421baacf4a21e88857a420dd36"),
+            _ => (Pin.PluginHash, Pin.HostHash)
+        };
+        return Matches("Kerosene.asi", plugin) && Matches("ViceHook.dll", host)
             && new FileInfo(locale) is { Exists: true, Length: > 0 };
     }
 
@@ -66,9 +77,9 @@ internal static class StoryTrainer
         var dir = Folder(root);
         var package = Receipt(dir);
         if (!Directory.Exists(dir)) return default;
-        bool previous = package == PreviousPackage;
+        bool previous = package is PreviousPackage or LegacyPackage;
         bool coreMatches;
-        try { coreMatches = FilesMatch(dir, previous); }
+        try { coreMatches = FilesMatch(dir, package); }
         catch (IOException) { coreMatches = false; }
         catch (UnauthorizedAccessException) { coreMatches = false; }
         if (!package.StartsWith("Kerosene ", StringComparison.Ordinal) &&
@@ -88,14 +99,14 @@ internal static class StoryTrainer
         if (vodka != null)
         {
             var build = vodka.Installed();
-            if (build == null || !vodka.Ready(build) || !VodkaRuntime.SupportsTrainer(build))
+            if (build == null || !vodka.Ready(build) || !VodkaRuntime.SupportsTrainer(build, vodka.Engine))
                 throw new IOException($"请先部署支持原生插件的 {vodka.Name} 正式版。");
             return vodka.Executable(build);
         }
         var engine = Path.Combine(root, "bin", "larp.exe");
         LocalFiles.NoLinks(engine);
         if (EngineHash(LocalFiles.VersionAt(root)) is not {} expected || LocalFiles.Hash(engine) != expected)
-            throw new IOException("请校验并修复 LARP v1.3.1 正式版（NVIDIA 或 AMD），或先停用修改器。");
+            throw new IOException("请校验并修复 LARP v1.4.0 或 v1.3.1 正式版（NVIDIA 或 AMD），或先停用修改器。");
         return engine;
     }
 
@@ -105,7 +116,10 @@ internal static class StoryTrainer
         bool vodka = Path.GetFileName(engine).Equals("vodka.exe", StringComparison.OrdinalIgnoreCase);
         if (File.Exists(Path.Combine(bin, "xinput1_4.dll")))
             throw new IOException("运行目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
-        string host = Path.GetFileName(engine).Equals("tequila.exe", StringComparison.OrdinalIgnoreCase) ? "tequila" : "larp";
+        string host = Path.GetFileName(engine).ToLowerInvariant() switch
+        {
+            "tequila.exe" => "tequila", "emu-xbox.exe" => "xbox", _ => "larp"
+        };
         string runner = Path.GetDirectoryName(bin)!;
         var folders = vodka ? new[] { Path.Combine(bin, "mods") } : new[] {
             Path.Combine(runner, "mods"), Path.Combine(bin, "mods"),
@@ -153,7 +167,7 @@ internal static class StoryTrainer
     // Keep a single verified installation and the user's menu configuration.
     internal static void PrepareVodka(string root, VodkaRuntime vodka, VodkaBuild build, System.Diagnostics.ProcessStartInfo start, bool reserveGuide = false)
     {
-        if (!Enabled(root) || !VodkaRuntime.SupportsTrainer(build)) return;
+        if (!Enabled(root) || !VodkaRuntime.SupportsTrainer(build, vodka.Engine)) return;
         if (!string.Equals(start.FileName, Path.Combine(vodka.BuildPath(build), "vodka.exe"), StringComparison.OrdinalIgnoreCase))
             throw new IOException("VODKA 启动路径与安装记录不一致。");
         CheckLaunch(root, start);
@@ -227,7 +241,8 @@ internal static class StoryTrainer
         if (!existing.Exists || !name.StartsWith("mods/Kerosene/", StringComparison.Ordinal)) return false;
         if (existing.Length == 0 && name == "mods/Kerosene/locales/zh-CN.ini") return false;
         if (name.StartsWith("mods/Kerosene/pricedown/", StringComparison.Ordinal)) return false;
-        var old = name["mods/Kerosene/".Length..] switch
+        var relative = name["mods/Kerosene/".Length..];
+        var legacy = relative switch
         {
             "locations.txt" => "e522c91b1dcfad41f8a5bf358ed011f378d6dfc12cf9811d56bb9da9d7138eb0",
             "peds.txt" => "fab3f8a239f85ecabedecde959c9f17947e007e0f055cb8a9ba5e6395d11484d",
@@ -238,7 +253,38 @@ internal static class StoryTrainer
             "locales/zh-CN.ini" => "e822a6a12c58f300b35247adaba572b58e8a3fa852d04ba6060d3f3eaceb0399",
             _ => null
         };
-        return old == null || LocalFiles.Hash(existing.FullName) != old;
+        var previous = relative switch
+        {
+            "items.txt" => "f4e05266be4321dbe94b9c84ac51340532f8951336819f3ed72cedec638cc356",
+            "locales/de-DE.ini" => "d70ae4d0fe660dee1e28fdfd64d271a5923a7f2a54e7ee7e935178f58fb0a1c7",
+            "locales/en-US.ini" => "265276c2a434a784a559687df2dd4bd30a305a9e441b8fa22764de9f980a7447",
+            "locales/es-MX.ini" => "d4074b1d0781138928361b4cc7830e7fdf044bf16a3e9fdf375fb8ff0adf18e1",
+            "locales/fr-FR.ini" => "89778d4bac76df4e4ce1e4233432c9759e3270013a370b1ca960176887b83b94",
+            "locales/it-IT.ini" => "b9a3bbe71bcae99d7754c6af22429c1de901571f3948bd5847c8512c43db0d46",
+            "locales/ko-KR.ini" => "39bb3c38ec7ba19b3666956f66ecb966f9b0449ee534f2e5b4550864e41dfdad",
+            "locales/pl-PL.ini" => "ee372c5a943afdd02c9cd1e139c9251c613f2a98a56ee99c9ad14f22187fceb0",
+            "locales/pt-BR.ini" => "5120682e153e1d959e06fec50bbf36fc450510c49c050767cd1bdcfdd69e2d4e",
+            "locales/ru-RU.ini" => "42eb616d796d86c55ce9c6ea918ffd3f813d2915be0d113078f2e56517607639",
+            "locales/tr-TR.ini" => "b7d52735276e6fa8f5596ddc914eeefd93585dad196a21685bcf62184a2327ae",
+            "locales/zh-CN.ini" => "2128fc56e0a19163eec1f2202d643929166a559490e68e76779e8149b73f2640",
+            "locations.txt" => "e24e128e89760bb299c27ea54122e20a9f023222936bbc97633f0160b9efac5d",
+            "locations_surveyed.txt" => "0901caca5a04ae0b4ff64a903867e9ddbd31dd5056859d620b5727153ec87e8e",
+            "objects.txt" => "dba78601b7aae0a89aefc7e842dee4fb729f2afb994602670336ad44728e9ddf",
+            "peds.txt" => "a0cab683ccbfb48a92fa066232742fa6b36ca423b84fef4aaf10eabacf4fad1b",
+            "scenarios.txt" => "39515a2c3b1048191f356ba6e0fc1dec51168efe8694e368382eda0ef39e4ab3",
+            "themes/README.txt" => "64608e507296917a33f20d1a3dbea2f188ef2343446c58890061be1607780137",
+            "themes/keys.json" => "6f3a568758b2cba909f825ceae981cec529e1d093e0a011721a54befe56255b2",
+            "themes/midnight_gold.ini" => "dd6d75a6be96ebed0d2d625dcf317953cff91fea2f9f81e714ff61accc336747",
+            "themes/neon_glass.ini" => "72b9c68fd71e4ce759b128b98268cc0ff6faa85798e745f41bfff4552e69e7a3",
+            "vehicle_model_parts.txt" => "755fd95efe6d97f6240ad0b6eca0e694fe6dd0cc577cf5af9b3f25140d31c5b0",
+            "vehicle_parts.txt" => "4ee2f72bf912e4311b1493b0fded72dcb218cc74892e88b6b291b8207ca84546",
+            "vehicles.txt" => "73c3a90d3b168d8a47b72a13b82777cae7ca14cc0e5ab26ec784a962ed984711",
+            "weapons.txt" => "b6fc437fe6f6f6b85bda57c35f459a2b7113be2920da51689b6ef88656e5fc9a",
+            _ => null
+        };
+        if (legacy == null && previous == null) return true;
+        var digest = LocalFiles.Hash(existing.FullName);
+        return digest != legacy && digest != previous;
     }
 
     static bool ValidPackage(byte[] bytes) => bytes.Length == Pin.Bytes &&
@@ -296,7 +342,7 @@ internal static class StoryTrainer
     internal static void UpgradeEnabledLocked(string root, VodkaRuntime? vodka)
     {
         if (!Releases.Packaged || !Enabled(root) || (vodka == null && !Supports(LocalFiles.VersionAt(root)))) return;
-        if (Receipt(Folder(root)) != PreviousPackage) return;
+        if (Receipt(Folder(root)) is not (PreviousPackage or LegacyPackage)) return;
         var before = Read(root);
         if (!before.CanAutoUpgrade) return;
         CheckOtherHosts(root, CompatibleEngine(root, vodka));
@@ -349,7 +395,7 @@ internal static class StoryTrainer
                     LocalFiles.CopyAtomic(LocalFiles.Inside(stage, name), destination);
                 }
                 TrainerMenuKey.EnsureSettings(target);
-                if (before.UpdateAvailable) TrainerMenuKey.SeedWeaponFavorites(Path.Combine(target, settings));
+                if (before.UpdateAvailable && Receipt(target) == LegacyPackage) TrainerMenuKey.SeedWeaponFavorites(Path.Combine(target, settings));
                 LocalFiles.Text(Path.Combine(target, "package.txt"), receipt);
                 if (!cached) LocalFiles.AtomicWrite(Path.Combine(target, CacheName), f => f.Write(bytes));
                 File.Delete(pending);

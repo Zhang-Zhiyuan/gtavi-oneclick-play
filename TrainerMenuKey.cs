@@ -21,6 +21,7 @@ internal static partial class TrainerMenuKey
         int PadWindow = 150, int WeaponCount = 0, bool ExplicitF2 = false, AimState Aim = default)
     {
         internal string PadHint => PadCombo == null ? "修改器已关闭手柄输入，仍可用键盘操作。"
+            : !PadCombo.Contains('+') ? $"Xbox 手柄按 {PadCombo} 打开或收起菜单。A 确认，B 返回。"
             : $"Xbox 手柄同时按 {PadCombo} 打开或收起菜单" +
               (PadWindow > 0 ? $"，两键间隔不超过 {PadWindow} 毫秒。" : "。") + "A 确认，B 返回。";
     }
@@ -29,9 +30,12 @@ internal static partial class TrainerMenuKey
     static string PadCombo(string raw)
     {
         var parts = raw.Split('+', StringSplitOptions.TrimEntries);
-        if (parts.Length != 2) return DefaultPad;
+        if (parts.Length is not (1 or 2)) return DefaultPad;
         var names = PadButtons.Where(b => parts.Contains(b, StringComparer.OrdinalIgnoreCase)).ToArray();
-        if (names.Length != 2 || names is ["RB","Right"]) return DefaultPad;
+        // Kerosene 0.15 accepts a single button, except the menu controls,
+        // analog triggers and either half of ViceMenu's RB+Right shortcut.
+        if (names.Length != parts.Length || names is ["RB","Right"] or ["A" or "B" or "Menu" or "LT" or "RT" or "RB" or "Right"])
+            return DefaultPad;
         return string.Join(" + ", names.Select(b => b switch
         {
             "Up" => "十字键上", "Down" => "十字键下", "Left" => "十字键左", "Right" => "十字键右", _ => b
@@ -53,9 +57,13 @@ internal static partial class TrainerMenuKey
     }
     static readonly string[] Other = ["clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
         "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key", "spooner_key",
-        "search_key", "favorites_key", "favorite_row_key"];
-    // Kerosene 0.14.5's kSpare after filtering engine-reserved keys F5–F10.
-    static readonly string[] Automatic = ["F4", "F12", "F11", "F3", "F1", "F2", "Home", "End", "Page Up", "Page Down", "Delete", "Pause", "Scroll Lock"];
+        "search_key", "favorites_key", "favorite_row_key", "noclip_faster_key", "noclip_slower_key", "screenshot_key"];
+    // EMU-XBOX is not a named host in Kerosene 0.15.0. It uses Victory's
+    // default menu key (F7) followed by kSpare. LARP and VODKA reserve F5–F10.
+    static readonly string[] EmuAutomatic = ["F7", "F5", "F4", "F12", "F11", "F8", "F3", "F6", "F9", "F10", "F1", "F2",
+        "Home", "End", "Page Up", "Page Down", "Delete", "Pause", "Scroll Lock"];
+    static bool EngineReserved(string? key) => key is "F5" or "F6" or "F7" or "F8" or "F9" or "F10";
+    static readonly string[] Automatic = EmuAutomatic.Where(key => !EngineReserved(key)).ToArray();
     // Hotkeys with a nonzero VODKA default, in Kerosene's allocation order.
     static readonly (string Name, string DefaultKey)[] VodkaDefaults =
     [
@@ -70,18 +78,21 @@ internal static partial class TrainerMenuKey
     static TrainerMenuKey()
     {
         foreach (char c in "BCEFGHIJKLMNOPQRTUVXYZ0123456789") CustomKeys[c] = c.ToString();
+        for (int n = 5; n <= 10; ++n) CustomKeys[0x6f + n] = "F" + n;
     }
-    static string? Normalize(string? raw)
+    static string? Normalize(string? raw, bool emu = false)
     {
         if (raw == null) return null;
+        string? result;
         if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
         {
             int end = 2;
             while (end < raw.Length && Uri.IsHexDigit(raw[end])) ++end;
-            return int.TryParse(raw.AsSpan(2, end - 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int vk)
+            result = int.TryParse(raw.AsSpan(2, end - 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int vk)
                 ? CustomKeys.GetValueOrDefault(vk) : null;
         }
-        return CustomKeys.Values.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
+        else result = CustomKeys.Values.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
+        return !emu && EngineReserved(result) ? null : result;
     }
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
     // Kerosene 0.10.1's visual settings writer prepends this header directly to
@@ -228,22 +239,25 @@ internal static partial class TrainerMenuKey
         }
         return values;
     }
-    internal static Menu Read(string root, bool vodka = false)
+    internal static Menu Read(string root, bool vodka = false) => Read(root, vodka ? "vodka" : "larp");
+    internal static Menu Read(string root, string engine)
     {
+        bool vodka = engine is "vodka" or "tequila", emu = engine == "emu";
         string path = Settings(root);
         var cfg = Values(RecoverVisualHeader(Contents(path, out _), protect: false));
         if (!File.Exists(path)) return new(Default, true, WeaponCount: TrainerFavorites.Total);
-        var key = Normalize(cfg.GetValueOrDefault("menu_key"));
-        if ((!vodka && key == "F2") || (vodka && key is "[" or "]")) key = null;
-        key ??= Automatic.FirstOrDefault(candidate => (vodka || candidate != "F2") &&
-            !Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == candidate)) ?? "F4";
+        var key = Normalize(cfg.GetValueOrDefault("menu_key"), emu);
+        if ((!vodka && !emu && key == "F2") || (vodka && key is "[" or "]")) key = null;
+        var candidates = emu ? EmuAutomatic : Automatic;
+        key ??= candidates.FirstOrDefault(candidate => (vodka || emu || candidate != "F2") &&
+            !Other.Any(id => Normalize(cfg.GetValueOrDefault(id), emu) == candidate)) ?? candidates[0];
         bool enabled = Number(cfg.GetValueOrDefault("addons_enabled", ""), 1) != 0;
         var disabled = cfg.GetValueOrDefault("addon_disabled", "").Split(',');
         string? pad = Number(cfg.GetValueOrDefault("pad_input", ""), 1) == 0 ? null : PadCombo(cfg.GetValueOrDefault("menu_pad", ""));
         return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"),
             pad, Math.Max(0, Number(cfg.GetValueOrDefault("pad_combo_window", ""), 150)),
             TrainerFavorites.Total - TrainerFavorites.Missing(cfg).Count,
-            vodka && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
+            engine == "vodka" && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
     }
     internal static string Effective(string root) => Read(root).Key;
 

@@ -44,7 +44,7 @@ internal static class UpdateChecks
     static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
     static async Task PortableFeeds(string home)
     {
-        foreach (string key in new[] { "lmb", "tequila" })
+        foreach (string key in new[] { "lmb", "emu" })
         {
             string repo=VodkaRuntime.Source(key), tag="v9.8.7", file=VodkaRuntime.Package(key,tag);
             string prefix=$"/{repo}/releases/";
@@ -75,6 +75,9 @@ internal static class UpdateChecks
             var runtime=new VodkaRuntime(Path.Combine(home,key),new GitHubReleases(http),key);
             var api=await runtime.Latest(default);
             Check(api.Id==22 && api.Name==file && api.Tag==tag,key+" update skips patch attachments and selects the full build");
+            if (key=="lmb")
+                Check(VodkaRuntime.Offer(key,api)==VodkaRuntime.Baseline(key),"LMB native release is reported without offering an incompatible ZIP");
+            else Check(VodkaRuntime.Offer(key,api)==api,"EMU-XBOX portable updates remain selectable");
             limited=true;
             var web=await runtime.Latest(default);
             Check(web.Id==0 && web.Tag==api.Tag && web.Bytes==api.Bytes && web.Sha256==api.Sha256 && web.Name==file,
@@ -259,8 +262,9 @@ internal static class UpdateChecks
             var stable = Releases.BuiltIn(GpuPlatform.Nvidia);
             Check(Pick(null)==null && Pick(stable)==null && Pick(shortRc)==shortRc && Pick(later)==later &&
                 Releases.PreferredOffer(later,GpuPlatform.Nvidia,"stable")==stable &&
-                Releases.CanReturnToStable(shortRc.BuildTag,stable) && !Releases.CanReturnToStable("v1.4.0",stable) &&
-                !Releases.CanReturnToStable(shortRc.BuildTag,stable with { Sha256=Hash }),
+                !Releases.CanReturnToStable(shortRc.BuildTag,stable) && !Releases.CanReturnToStable("v1.4.0",stable) &&
+                Releases.CanReturnToStable("v1.5-rc.1",stable) &&
+                !Releases.CanReturnToStable("v1.5-rc.1",stable with { Sha256=Hash }),
                 "only stable is embedded, online RCs stay opt-in and only pinned stable can replace a newer RC");
         }
         File.WriteAllText(build, "LarpCity v1.3.1 - Windows AMD (FULL)");
@@ -368,6 +372,12 @@ internal static class UpdateChecks
         catch (InvalidDataException) { }
         Check(redirect.Requests.Count==1,"LarpCity cannot redirect to the old GitHub endpoint");
         var pin=Releases.BuiltIn(GpuPlatform.Nvidia);
+        var conflicting = pin with { Sha256=Hash, Checked=DateTimeOffset.UtcNow };
+        LocalFiles.Save(Path.Combine(home,"gitea","stable.json"),conflicting);
+        Check(service.Cached("stable")==null && Releases.PreferredOffer(conflicting,pin.Platform,"stable")==pin,
+            "cached metadata cannot substitute a different build of the same stable version");
+        LocalFiles.Save(Path.Combine(home,"gitea","stable.json"),pin);
+        Check(service.Cached("stable")==pin, "the pinned archive remains usable offline");
         using var altered=new HttpClient(new Stub(r=>r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt")
             ? Body($"{Hash}  {pin.Asset}") : Body(JsonSerializer.Serialize(Row(pin.Tag,false,"2026-12-11T19:04:15Z",Asset(pin.Asset,pin.Bytes,"sha256:"+Hash))))));
         try {await new Releases(home,altered).Check("stable",default);throw new Exception("replaced stable accepted");}
@@ -580,11 +590,22 @@ internal static class UpdateChecks
         var fallback=await new LauncherUpdate(site).Check(default);
         Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
             "live launcher API and rate-limited website agree: "+launcher.Tag);
-        foreach (string engine in new[] { "lmb", "tequila" })
+        foreach (string engine in new[] { "lmb", "emu" })
         {
             var folder=Path.Combine(home,engine);
-            var latest=await new VodkaRuntime(folder,api.Feed,engine).Latest(default);
-            var fromWeb=await new VodkaRuntime(folder,site.Feed,engine).Latest(default);
+            GitHubAsset latest, fromWeb;
+            try
+            {
+                latest=await new VodkaRuntime(folder,api.Feed,engine).Latest(default);
+                fromWeb=await new VodkaRuntime(folder,site.Feed,engine).Latest(default);
+            }
+            catch (HttpRequestException ex) when (engine=="emu" && ex.StatusCode==HttpStatusCode.NotFound)
+            {
+                Console.WriteLine("SKIP EMU-XBOX live release: HTTP 404, testing pinned local metadata");
+                Check(VodkaRuntime.Offer(engine,null) is {Tag:"v0.0.4",Name:"EMU-XBOX-v0.0.4-portable-windows-x64.zip",Bytes:194712764} pin &&
+                    GitHubReleases.ValidHash(pin.Sha256),"unavailable EMU-XBOX feed retains the portable ZIP identity");
+                continue;
+            }
             Check(fromWeb.Id==0 && fromWeb.Tag==latest.Tag && latest.Name==fromWeb.Name &&
                 latest.Bytes==fromWeb.Bytes && latest.Sha256==fromWeb.Sha256,
                 $"live {engine} release and website agree: {latest.Tag} ({latest.Bytes} bytes)");
@@ -664,28 +685,27 @@ internal static class UpdateChecks
         var installer=new Installer(root);
         var stable=Releases.BuiltIn(gpu);
         var preview=api.Cached("preview",gpu)!;
-        await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
+        // Once the RC is superseded the only valid upgrade is RC -> stable.
+        // Never bypass the production downgrade guard to exercise the live feed.
+        var (first, next) = ReleaseInfo.CompareVersions(stable.BuildTag,preview.BuildTag)>0
+            ? (preview, stable) : (stable, preview);
+        await installer.Install(await api.Package(first,Progress,default),first,null,Progress,default);
         string controls=Path.Combine(root,"controls.ini");
         File.AppendAllText(controls,"\n; Update audit\n");
         string before=LocalFiles.Hash(controls);
         string marker=Path.Combine(root,"cache","upgrade-test.txt");
-        LocalFiles.Text(marker,stable.BuildTag);
-        await installer.Install(await api.Package(preview,Progress,default),preview,null,Progress,default);
-        Check(LocalFiles.VersionAt(root)==preview.BuildTag && LocalFiles.Hash(controls)==before,
-            $"downloaded official {gpu} preview installs over the stable build and preserves controls: "+preview.BuildTag);
-        if(ReleaseInfo.CompareVersions(stable.BuildTag,preview.BuildTag)>0 && !stable.SeparateCache(preview.BuildTag))
-        {
-            string probe=Path.Combine(root,"cache","preview-test.txt");
-            LocalFiles.Text(probe,preview.BuildTag);
-            await installer.Install(await api.Package(stable,Progress,default),stable,null,Progress,default);
-            Check(LocalFiles.VersionAt(root)==stable.BuildTag && File.ReadAllText(probe)==preview.BuildTag &&
-                  LocalFiles.Hash(controls)==before, "compatible preview cache survives promotion to the embedded stable build");
-            installer.Rollback();
-            Check(LocalFiles.VersionAt(root)==preview.BuildTag && File.ReadAllText(probe)==preview.BuildTag &&
-                  LocalFiles.Hash(controls)==before, "compatible preview cache survives rollback from the stable build");
-        }
+        LocalFiles.Text(marker,first.BuildTag);
+        bool separate = next.SeparateCache(first.BuildTag);
+        await installer.Install(await api.Package(next,Progress,default),next,null,Progress,default);
+        Check(LocalFiles.VersionAt(root)==next.BuildTag && LocalFiles.Hash(controls)==before &&
+              (separate ? !File.Exists(marker) : File.ReadAllText(marker)==first.BuildTag),
+              $"official {gpu} upgrade preserves controls and applies the cache policy: {first.BuildTag} -> {next.BuildTag}");
+        string probe=Path.Combine(root,"cache","after-upgrade.txt");
+        LocalFiles.Text(probe,next.BuildTag);
         installer.Rollback();
-        Check(LocalFiles.VersionAt(root)==stable.BuildTag && LocalFiles.Hash(controls)==before &&
-              File.ReadAllText(marker)==stable.BuildTag,$"{gpu} rollback restores the stable build, controls and original cache");
+        Check(LocalFiles.VersionAt(root)==first.BuildTag && LocalFiles.Hash(controls)==before &&
+              File.ReadAllText(marker)==first.BuildTag &&
+              (separate ? !File.Exists(probe) : File.ReadAllText(probe)==next.BuildTag),
+              $"{gpu} rollback restores {first.BuildTag}, controls and the correct cache");
     }
 }

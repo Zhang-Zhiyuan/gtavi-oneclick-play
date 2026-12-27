@@ -97,7 +97,7 @@ public partial class MainWindow : Window
         Choose(MonitorSide, prefs.HudOnLeft ? "left" : "right");
         LoadInstallation();
         LoadOffer(); Refresh();
-        if (prefs.Engine is "vodka" or "lmb" or "tequila")
+        if (prefs.Engine == "vodka" || VodkaRuntime.IsPortable(prefs.Engine))
         {
             Choose(EngineBox, prefs.Engine);
             SwitchEngineFields();
@@ -265,7 +265,7 @@ public partial class MainWindow : Window
         ShowGameLanguage();
     }
     bool CommunityAvailable => TargetCard is { Platform: GpuPlatform.Nvidia } nvidia &&
-        Hardware.SupportsCommunityDlssFg(nvidia.Name) && EngineKey != "tequila" && (VodkaSelected || currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
+        Hardware.SupportsCommunityDlssFg(nvidia.Name) && EngineKey is not ("tequila" or "emu") && (VodkaSelected || currentVersion == null || CommunityDlssg.CompatibleVersion(currentVersion));
 
     Picture ForDisplay(Picture p)
     {
@@ -478,7 +478,7 @@ public partial class MainWindow : Window
         }
         FrameRateNote.Text=high
             ? $"基础渲染目标为 {rate} FPS。"
-                +(currentVersion is "v1.3.1" or "v1.3.1-amd" ? "LARP v1.3.1 原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
+                +(currentVersion is "v1.4.0" or "v1.4.0-amd" or "v1.3.1" or "v1.3.1-amd" ? "当前 LARP 版本原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
             : "可选择常用帧率，或输入 61–1000 FPS。此上限用于插帧前的基础渲染。";
     }
 
@@ -556,7 +556,7 @@ public partial class MainWindow : Window
             try
             {
                 trainer = StoryTrainer.Read(RootBox.Text);
-                if (trainer.Installed) trainerMenu = TrainerMenuKey.Read(RootBox.Text, VodkaSelected);
+                if (trainer.Installed) trainerMenu = TrainerMenuKey.Read(RootBox.Text, EngineKey);
             }
             catch (Exception ex) { trainerError = ex.Message; }
         TrainerKeyBox.SelectedItem = pending ?? (trainerError == null && TrainerMenuKey.Choices.Contains(trainerMenu.Key) ? trainerMenu.Key : null);
@@ -644,7 +644,7 @@ public partial class MainWindow : Window
         bool available = VodkaSelected ? vodkaReady : !recovery && !needsRepair && !Switching;
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
         TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? $"请先部署支持原生插件的 {EngineName} 正式版。" :
-            "请在「安装与恢复」部署 LARP 正式版 v1.3.1，支持 NVIDIA 和 AMD。") :
+            "请在「安装与恢复」部署 LARP 正式版 v1.4.0，支持 NVIDIA 和 AMD。") :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · " + (Releases.Packaged ? "内置，可离线安装。" : "首次安装需从作者发布页下载。") :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
             trainer.UpdateAvailable ? $"可更新至 Kerosene {StoryTrainer.Version}。" +
@@ -669,9 +669,11 @@ public partial class MainWindow : Window
         if (trainer.Enabled && trainer.Healthy && EngineKey == "vodka" && VodkaGuide.IsChecked == true && Value(Input) != "pad" && trainerMenu.ExplicitF2)
             TrainerMenuHint.Text += trainerMenu.Key == "F2" ? "呼出键与 F2 对照冲突，建议改用 Home。"
                 : "修改器内有手动绑定的 F2，可在修改器里改键或关闭 F2 对照。";
+        if (trainer.Enabled && trainer.Healthy && EngineKey == "emu" && trainerMenu.Key is ("F5" or "F6" or "F7" or "F8" or "F9" or "F10"))
+            TrainerMenuHint.Text += "该键可能与引擎快捷键冲突，建议改用 Home。";
         bool configured = trainer.HostHealthy && trainerError == null;
-        TrainerPadHint.Text = !trainerSupported ? "当前引擎暂不可加载修改器。" : trainerError != null ? "无法确认当前手柄组合键。" :
-            trainer.UpdateAvailable ? "更新后可查看手柄组合键。" : trainerMenu.PadHint;
+        TrainerPadHint.Text = !trainerSupported ? "当前引擎暂不可加载修改器。" : trainerError != null ? "无法确认当前手柄呼出键。" :
+            trainer.UpdateAvailable ? "更新后可查看手柄呼出键。" : trainerMenu.PadHint;
         TrainerPadEnable.Visibility = configured && trainerMenu.PadCombo == null ? Visibility.Visible : Visibility.Collapsed;
         TrainerPadEnable.IsEnabled = TrainerInstall.IsEnabled;
         string favoritePath = configured && trainerMenu.WeaponCount > 0 ? "「收藏夹 → 武器」可领取已收藏的枪。" : "";
@@ -904,7 +906,7 @@ public partial class MainWindow : Window
             var path=LocalFiles.BasePath(dialog.FolderName);
             if(component)
             {
-                foreach (var other in new[] { VodkaRootBox.Text, prefs.VodkaRoot, prefs.Lmb.VodkaRoot, prefs.Tequila.VodkaRoot })
+                foreach (var other in new[] { VodkaRootBox.Text, prefs.VodkaRoot, prefs.Lmb.VodkaRoot, prefs.Tequila.VodkaRoot, prefs.Emu.VodkaRoot })
                     if (!string.IsNullOrWhiteSpace(other) && VodkaRuntime.Overlap(path, other))
                         throw new IOException("不同引擎需要各自独立的安装目录。");
                 LocalFiles.ValidateInstallRoot(path);RootBox.Text=path;
@@ -1095,7 +1097,8 @@ public partial class MainWindow : Window
     }
     async void Install_Click(object sender,RoutedEventArgs e)
     {
-        if (VodkaSelected) await DeployVodka(); else await Deploy(null);
+        if (VodkaSelected) await DeployVodka();
+        else await Deploy(null);
     }
     async void Offline_Click(object sender,RoutedEventArgs e)
     {

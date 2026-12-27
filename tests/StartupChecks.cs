@@ -87,6 +87,11 @@ internal static class StartupChecks
         var tequila = new PipelineProgress();
         tequila.Poll(tequilaLog);
         Check(tequila.Ready, "TEQUILA pipeline markers complete scene tracking");
+        string emuLog = Path.Combine(home, "emu.log");
+        LocalFiles.Text(emuLog, File.ReadAllText(statusLog).Replace("larp_gpu::","xbox_gpu::"));
+        var emu = new PipelineProgress();
+        emu.Poll(emuLog);
+        Check(emu.Ready, "EMU-XBOX pipeline markers complete scene tracking");
         var warm = new PipelineProgress();
         warm.Poll(statusLog);
         Check(warm.Ready, "a warm start can report menu and scene completion in a single read");
