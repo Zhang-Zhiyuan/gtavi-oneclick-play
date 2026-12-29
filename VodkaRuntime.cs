@@ -51,11 +51,11 @@ internal sealed partial class VodkaRuntime
         "2560x1440","1920x1080","1664x936","1280x720"];
     internal static string[] ResolutionsFor(string engine) => engine switch
     {
-        "lmb" => LmbSizes, "tequila" or "emu" => TequilaSizes, "vodka" => VodkaSizes,
+        "lmb" => LmbSizes, "tequila" or "emu" => TequilaSizes, "vodka" or "continued" or "anachronic" => VodkaSizes, "clancy" => ClancySizes,
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
     internal static bool SupportsResolution(string engine, string? value) =>
-        value == "auto" || (engine == "vodka" && value == "ultrawide") || ResolutionsFor(engine).Contains(value);
+        value == "auto" || ((engine is "vodka" or "continued") && value == "ultrawide") || ResolutionsFor(engine).Contains(value);
     // VODKA accepts at most three generated frames per rendered frame.
     internal static readonly string[] DlssModes = ["2x", "3x", "4x"];
     internal static bool ValidTag(string? tag) => tag != null && Regex.IsMatch(tag, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
@@ -63,6 +63,11 @@ internal sealed partial class VodkaRuntime
     {
         ct.ThrowIfCancellationRequested();
         if (Engine == "tequila") throw new InvalidOperationException("TEQUILA 原仓库已迁移。已安装的版本仍可使用，重新安装请导入已核验的 3.2.1 便携包。");
+        if (GitHubReleases.IsHub(Source(Engine)))
+        {
+            var latest = await feed.HubRelease(Engine, ct).ConfigureAwait(false);
+            return Offer(Engine, latest)!;
+        }
         if (Portable)
         {
             var release = await feed.Find(Source(Engine), false, ValidTag,
@@ -101,7 +106,8 @@ internal sealed partial class VodkaRuntime
         Regex.IsMatch(card.Name, @"\bRadeon\s+(?:(?:RX\s*|Pro\s+W)[679]\d{3}|(?:6[68]0|7[468]0|8[189]0)M)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    internal static string? Unsupported(GraphicsCard? card) =>
+    internal static string? Unsupported(GraphicsCard? card, string engine = "vodka") =>
+        engine == "anachronic" && card?.Platform != GpuPlatform.Nvidia ? "Anachronic 仅支持 GeForce RTX，请选择其他引擎。" :
         card == null || (card.Platform == GpuPlatform.Amd ? !IsRadeon(card) : !Hardware.SupportsDlss(card.Name))
             ? "此引擎需要 GeForce RTX 或可识别的 RDNA 2 及更新 Radeon（实验性）。也可选择 LarpCity。" :
         !Environment.Is64BitProcess || !Avx2.IsSupported || !Bmi1.IsSupported || !Bmi2.IsSupported || !Fma.IsSupported || !Lzcnt.IsSupported
@@ -193,7 +199,7 @@ internal sealed partial class VodkaRuntime
             return null;
         }
     }
-    static readonly string[] CoreFiles = ["vodka.exe", @"scripts\get-runtimes.ps1"];
+    static string[] CoreFiles(string engine) => [RunnerFor(engine), @"scripts\get-runtimes.ps1"];
     static readonly string[] RuntimeFiles = [@"D3D12\D3D12Core.dll", @"dlss\nvngx_dlss.dll",
         @"fsr\amd_fidelityfx_loader_dx12.dll", @"fsr\amd_fidelityfx_upscaler_dx12.dll", @"fsr\amd_fidelityfx_framegeneration_dx12.dll",
         @"streamline\sl.interposer.dll", @"streamline\sl.common.dll", @"streamline\sl.dlss_g.dll", @"streamline\sl.reflex.dll",
@@ -209,11 +215,11 @@ internal sealed partial class VodkaRuntime
         LocalFiles.NoLinks(path);
         return new FileInfo(path) is { Exists: true, Length: > 0 };
     }
-    static bool HasCore(string path)
+    static bool HasCore(string path, string engine)
     {
         string shaders = Path.Combine(path, "shader-replace");
         LocalFiles.NoLinks(shaders);
-        return CoreFiles.All(f => HasBytes(Path.Combine(path, f))) &&
+        return CoreFiles(engine).All(f => HasBytes(Path.Combine(path, f))) &&
             Directory.Exists(shaders) && Directory.EnumerateFiles(shaders, "*.dxil").Any(HasBytes);
     }
     internal bool Ready(VodkaBuild? build)
@@ -221,7 +227,7 @@ internal sealed partial class VodkaRuntime
         if (build == null) return false;
         string path = BuildPath(build);
         if (Portable) return PortableFiles().All(f => HasBytes(Path.Combine(path, f)));
-        return HasCore(path) && RuntimeFiles.All(f => HasBytes(Path.Combine(path, f))) &&
+        return HasCore(path, Engine) && RuntimeFiles.All(f => HasBytes(Path.Combine(path, f))) &&
             (!build.LegacyFrames || HasBytes(Path.Combine(path, LegacyLibrary)));
     }
     bool VerifyInstalled(VodkaBuild build, CancellationToken ct)
@@ -233,7 +239,7 @@ internal sealed partial class VodkaRuntime
         try
         {
             var files = new Dictionary<string,string>(LocalFiles.Read<Dictionary<string,string>>(manifest), StringComparer.OrdinalIgnoreCase);
-            if (Portable ? !PortableFiles().All(files.ContainsKey) : !CoreFiles.Concat(RuntimeFiles).All(files.ContainsKey) || build.LegacyFrames && !files.ContainsKey(LegacyLibrary) ||
+            if (Portable ? !PortableFiles().All(files.ContainsKey) : !CoreFiles(Engine).Concat(RuntimeFiles).All(files.ContainsKey) || build.LegacyFrames && !files.ContainsKey(LegacyLibrary) ||
                 !files.Keys.Any(f => f.StartsWith(@"shader-replace\", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".dxil", StringComparison.OrdinalIgnoreCase))) return false;
             foreach (var (relative, digest) in files)
             {
@@ -256,7 +262,11 @@ internal sealed partial class VodkaRuntime
     }
     internal void RequireStopped()
     {
-        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Runner)))
+        string[] processes = Engine == "anachronic"
+            ? ["Anachronic", "shadermaker", "hustler", "texturepacker", "larp", "vodka"]
+            : [Path.GetFileNameWithoutExtension(Runner)];
+        foreach (var name in processes)
+        foreach (var process in Process.GetProcessesByName(name))
         using (process)
         {
             try
@@ -278,10 +288,11 @@ internal sealed partial class VodkaRuntime
         {
             ct.ThrowIfCancellationRequested();
             string relative = entry.FullName.Replace('\\','/');
-            if (engine == "lmb")
+            if (engine is "lmb" or "anachronic")
             {
-                string prefix = $"LarpMoreBetter-{tag!.TrimStart('v')}/";
-                if (!relative.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException("LMB 压缩包根目录异常。");
+                string project = engine == "lmb" ? "LarpMoreBetter" : "Anachronic";
+                string prefix = $"{project}-{tag!.TrimStart('v')}/";
+                if (!relative.StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidDataException($"{project} 压缩包根目录异常。");
                 relative = relative[prefix.Length..];
                 if (relative.Length == 0) continue;
             }
@@ -293,7 +304,8 @@ internal sealed partial class VodkaRuntime
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             entry.ExtractToFile(path);
         }
-        if (engine == "vodka" && !HasCore(destination)) throw new InvalidDataException("VODKA 官方包缺少引擎、着色器或依赖安装脚本。");
+        if ((engine is "vodka" or "continued") && !HasCore(destination, engine))
+            throw new InvalidDataException($"{NameFor(engine)} 发布包缺少引擎、着色器或依赖清单。");
     }
 
     // Run the verified release's own dependency verifier in an isolated, unprivileged process.
@@ -327,21 +339,21 @@ internal sealed partial class VodkaRuntime
     internal async Task<GitHubAsset?> Install(GitHubAsset? offer, string larp, string game, GraphicsCard card,
         IProgress<WorkProgress> progress, CancellationToken ct, string? localArchive = null, bool autoClean = true)
     {
-        if (Unsupported(card) is {} error) throw new IOException(error);
+        if (Unsupported(card, Engine) is {} error) throw new IOException(error);
         ct.ThrowIfCancellationRequested();
         if (offer != null && (offer.Preview || !ValidTag(offer.Tag) || offer.Name != Package(Engine, offer.Tag) || !GitHubReleases.ValidHash(offer.Sha256)))
             throw new InvalidDataException($"无效的 {Name} 正式版。");
         if (localArchive != null && (offer == null || new FileInfo(localArchive).Length != offer.Bytes ||
             !string.Equals(LocalFiles.Hash(localArchive), offer.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"本地 ZIP 与所选 {Name} 官方版本的大小或 SHA-256 不一致。");
-        if (Portable && offer != null && Offer(Engine, offer) != offer) throw new InvalidDataException($"{Name} {offer.Tag} 与当前便携安装方式不兼容。");
+        if (Engine != "vodka" && offer != null && Offer(Engine, offer) != offer) throw new InvalidDataException($"{Name} {offer.Tag} 与当前便携安装方式不兼容。");
         ValidateLocation(larp, game);
         Directory.CreateDirectory(Root);
         if (!File.Exists(OwnerPath)) LocalFiles.Text(OwnerPath, Owner);
         using var guard = Lock();
         RequireStopped();
         var old = ReadInstalled(out _);
-        bool legacy = Engine == "lmb" || !Portable && Hardware.SupportsCommunityDlssFg(card.Name);
+        bool legacy = Engine == "lmb" || (Engine == "clancy" || UsesVodkaKeys(Engine)) && Hardware.SupportsCommunityDlssFg(card.Name);
         if (old != null && old.LegacyFrames == legacy && (offer == null || old.Tag == offer.Tag &&
             string.Equals(old.ArchiveHash, offer.Sha256, StringComparison.OrdinalIgnoreCase)))
         {
@@ -385,14 +397,16 @@ internal sealed partial class VodkaRuntime
                     throw new InvalidDataException($"复制过程中本地 {Name} 安装包发生了变化。");
                 progress.Report(new($"已校验本地 {Name} {offer.Tag}。"));
             }
-            else if (!Portable && await Releases.CopyBundledVodka(offer, archive, ct).ConfigureAwait(false))
+            else if (Engine == "vodka" && await Releases.CopyBundledVodka(offer, archive, ct).ConfigureAwait(false))
                 progress.Report(new($"已校验内置 {Name} {offer.Tag}。"));
             else
                 await feed.Download(Source(Engine), offer, archive, progress, ct).ConfigureAwait(false);
             progress.Report(new($"正在解压 {Name}，并核验厂商运行库…"));
             await Task.Run(() => Extract(archive, stage, ct, Engine, offer.Tag), ct).ConfigureAwait(false);
             if (Engine is "tequila" or "emu") await InstallModels(stage, ct).ConfigureAwait(false);
-            if (!Portable)
+            if (Engine == "clancy") await InstallClancy(stage, ct).ConfigureAwait(false);
+            if (Engine == "continued") await InstallContinued(stage, old, larp, legacy, progress, ct).ConfigureAwait(false);
+            if (Engine == "vodka")
             {
                 if (old != null) SeedVerifiedDependencies(BuildPath(old), stage, build.LegacyFrames, ct);
                 await Dependencies(stage, build.LegacyFrames, progress, ct).ConfigureAwait(false);
@@ -579,7 +593,7 @@ internal sealed partial class VodkaRuntime
             (fps != "default" && fps != "20" && !FrameRates.Valid(fps)))
             throw new InvalidDataException($"{Name} 启动选项无效。");
         env["LARP_LOG"] = "warn,vodka::mods=info,larp_hle::modules::gameinput::mnk=info,larp_gpu::pipeline::make=info,larp_gpu::host=info,larp_gpu::slfg=info,larp_gpu::dlss=info";
-        if (lazyPipelines && Engine == "vodka") env["LARP_LAZY_PIPELINES"] = "1";
+        if (lazyPipelines && Engine is ("vodka" or "continued")) env["LARP_LAZY_PIPELINES"] = "1";
         if (lazyPipelines && Engine == "lmb") env["LARP_PREWARM_TIER"] = "off";
         env["LARP_MNK"] = input == "pad" ? "0" : "1";
         // Native cursor hand-off leaves the pointer available for F6 and menus.
@@ -626,6 +640,7 @@ internal sealed partial class VodkaRuntime
         foreach (string arg in new[] { "run", Path.Combine(game, LocalFiles.GameExe), "--execute", "--console", console == "series-x" ? "series-x" : "series-s" })
             start.ArgumentList.Add(arg);
         if (budget != "default") { start.ArgumentList.Add("--stream-budget"); start.ArgumentList.Add(budget); }
+        if (Engine == "continued") ConfigureContinued(start, build, input, card);
         if (Portable) ConfigurePortable(start, build, input, card);
         return start;
     }

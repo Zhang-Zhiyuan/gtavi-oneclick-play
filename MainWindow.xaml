@@ -104,7 +104,7 @@
                 <TextBlock Text="GTAVI 一键玩" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="22,0,0,0">
                     <TextBlock Text="运行引擎" Foreground="White" Margin="0,0,8,0"/>
-                    <ComboBox x:Name="EngineBox" Width="126" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="LarpCity、VODKA、LMB、TEQUILA 和 EMU-XBOX 共享剧情进度，各自保留画面设置和缓存。"/>
+                    <ComboBox x:Name="EngineBox" Width="184" VerticalAlignment="Center" AutomationProperties.Name="运行引擎" ToolTip="启动器内各引擎共享剧情进度，分别管理画面、按键与缓存。社区分支独立安装，原版 VODKA 保留。"/>
                 </StackPanel>
                 <TextBlock x:Name="GpuLabel" Grid.Column="2" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" FontSize="13" Foreground="#B9D9C7" Margin="12,0,0,0"/>
             </Grid>
@@ -424,6 +424,7 @@
                                     <TextBlock x:Name="RuntimeHeading" Text="引擎正式版" FontSize="17" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="RuntimeSummary" Style="{StaticResource Help}" Margin="0,6,0,8" TextWrapping="Wrap"/>
                                     <WrapPanel>
+                                        <Button x:Name="AnachronicSetupButton" Click="AnachronicSetup_Click" Content="打开首次准备…" Visibility="Collapsed" Margin="0,3,7,0"/>
                                         <Button x:Name="VodkaOfflineButton" Click="VodkaOffline_Click" Margin="0,3,7,0"/>
                                         <Button x:Name="VodkaZipButton" Click="VodkaZip_Click" Content="使用本地完整包…" Margin="0,3,7,0"/>
                                         <Button x:Name="RuntimePage" Content="引擎发布页" Click="VodkaPage_Click" Margin="0,3,7,0"/>

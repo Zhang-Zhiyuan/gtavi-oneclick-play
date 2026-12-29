@@ -36,6 +36,10 @@ internal static class StartupChecks
         Check(host.Read(3000) != null && host.Read(16000) == null, "LMB rate expires when rendering stops");
         File.WriteAllText(hostPath, "other: 30.0 fps, 33.3 ms/frame (0 ms), 11 draws/frame;\n");
         Check(host.Read(18000) == null, "truncated or foreign data cannot confirm startup");
+        File.AppendAllText(hostPath, "INFO larp_gpu::host: 20.0 fps, 50.0 ms/frame, 5123 draws/frame\r\n");
+        Check(host.Read(19000) == "基础帧率  20.0 FPS   50.0 ms", "Anachronic compact base rate without a trailing semicolon");
+        File.AppendAllText(hostPath, sample.Replace("tequila_gpu", "clancy_gpu") + "\n");
+        Check(host.Read(20000) == "基础帧率  30.0 FPS   33.3 ms", "Clancy session log reports the base rate");
         var progress = new PipelineProgress();
         string statusLog = Path.Combine(home, "session.log");
         LocalFiles.Text(statusLog, "larp_gpu::pipeline::make: pipelines: previous creations queued=83867 other=0\n");
@@ -124,7 +128,7 @@ internal static class StartupChecks
         string final=$"{now.AddMinutes(-1):O}  exit -1073740791\r\n";
         LocalFiles.Text(EngineCrash.Log(probe),"");
         LocalFiles.Text(probeLog,session+"private detail "+new string('x',9000)+"\r\n"+final);
-        foreach (string name in new[]{"LMB","TEQUILA"})
+        foreach (string name in new[]{"LMB","TEQUILA","EMU-XBOX","Vodka Continued","Anachronic","Clancy"})
         {
             LocalFiles.Text(probeLog,session.Replace("VODKA",name)+final);
             Check(EngineCrash.LatestReport(probe,name).Contains("0xC0000409") &&

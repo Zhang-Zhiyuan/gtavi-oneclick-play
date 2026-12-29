@@ -40,7 +40,7 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
         file.ReadExactly(buffer);
         string tail = Encoding.UTF8.GetString(buffer);
         int start = tail.LastIndexOf("\nunix time ", StringComparison.Ordinal) + 1;
-        var header = Regex.Match(tail[start..], @"\Aunix time ([0-9]{1,12}), process ([0-9]{1,10})\r?\n(?:larp|tequila|xbox|emu-xbox): (unhandled exception|host GPU failure:)([^\r\n]*)");
+        var header = Regex.Match(tail[start..], @"\Aunix time ([0-9]{1,12}), process ([0-9]{1,10})\r?\n(?:larp|tequila|xbox|emu-xbox|clancy|vodka-continued|anachronic): (unhandled exception|host GPU failure:)([^\r\n]*)");
         if (!header.Success || !long.TryParse(header.Groups[1].Value, out long unix) || unix > 253402300799 ||
             !int.TryParse(header.Groups[2].Value, out int pid) || pid <= 0) return null;
         bool gpu = header.Groups[3].Value.StartsWith("host", StringComparison.Ordinal);
@@ -93,7 +93,7 @@ internal sealed record EngineCrash(DateTimeOffset Time, int Pid, string Code, bo
         var head=new byte[(int)Math.Min(4096,length)];
         file.ReadExactly(head);
         var session=Regex.Match(Encoding.UTF8.GetString(head),
-            @"(?m)^(\S{20,35})  ((?:VODKA|LMB|TEQUILA|EMU-XBOX) )?v[0-9A-Za-z.\-]{1,80}  series-[sx]  (?:auto|pad|mnk)  PID [0-9]{1,10}\r?\n");
+            @"(?m)^(\S{20,35})  ((?:VODKA|Vodka Continued|Anachronic|Clancy|LMB|TEQUILA|EMU-XBOX) )?v[0-9A-Za-z.\-]{1,80}  series-[sx]  (?:auto|pad|mnk)  PID [0-9]{1,10}\r?\n");
         if (!session.Success || session.Groups[2].Value != (engine == "LarpCity" ? "" : engine + " ") ||
             !DateTimeOffset.TryParseExact(session.Groups[1].Value,"O",CultureInfo.InvariantCulture,DateTimeStyles.None,out var start))return null;
         var tail=new byte[(int)Math.Min(128,length)];

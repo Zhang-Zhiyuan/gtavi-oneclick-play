@@ -8,7 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using LarpManager;
 
-internal static class UpdateChecks
+internal static partial class UpdateChecks
 {
     sealed class Stub(Func<HttpRequestMessage,HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -44,7 +44,7 @@ internal static class UpdateChecks
     static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
     static async Task PortableFeeds(string home)
     {
-        foreach (string key in new[] { "lmb", "emu" })
+        foreach (string key in new[] { "lmb", "clancy", "emu" })
         {
             string repo=VodkaRuntime.Source(key), tag="v9.8.7", file=VodkaRuntime.Package(key,tag);
             string prefix=$"/{repo}/releases/";
@@ -77,7 +77,7 @@ internal static class UpdateChecks
             Check(api.Id==22 && api.Name==file && api.Tag==tag,key+" update skips patch attachments and selects the full build");
             if (key=="lmb")
                 Check(VodkaRuntime.Offer(key,api)==VodkaRuntime.Baseline(key),"LMB native release is reported without offering an incompatible ZIP");
-            else Check(VodkaRuntime.Offer(key,api)==api,"EMU-XBOX portable updates remain selectable");
+            else Check(VodkaRuntime.Offer(key,api)==api,key+" portable updates remain selectable");
             limited=true;
             var web=await runtime.Latest(default);
             Check(web.Id==0 && web.Tag==api.Tag && web.Bytes==api.Bytes && web.Sha256==api.Sha256 && web.Name==file,
@@ -576,6 +576,7 @@ internal static class UpdateChecks
     internal static void Run(string home)
     {
         PortableFeeds(home).GetAwaiter().GetResult();
+        CommunityFeeds(home).GetAwaiter().GetResult();
         VodkaFeed(home).GetAwaiter().GetResult();
         Feeds(home).GetAwaiter().GetResult();
         Files(home).GetAwaiter().GetResult();
@@ -590,26 +591,17 @@ internal static class UpdateChecks
         var fallback=await new LauncherUpdate(site).Check(default);
         Check(launcher.Tag==fallback.Tag && launcher.Bytes==fallback.Bytes && launcher.Sha256==fallback.Sha256,
             "live launcher API and rate-limited website agree: "+launcher.Tag);
-        foreach (string engine in new[] { "lmb", "emu" })
+        foreach (string engine in new[] { "lmb", "clancy" })
         {
             var folder=Path.Combine(home,engine);
-            GitHubAsset latest, fromWeb;
-            try
-            {
-                latest=await new VodkaRuntime(folder,api.Feed,engine).Latest(default);
-                fromWeb=await new VodkaRuntime(folder,site.Feed,engine).Latest(default);
-            }
-            catch (HttpRequestException ex) when (engine=="emu" && ex.StatusCode==HttpStatusCode.NotFound)
-            {
-                Console.WriteLine("SKIP EMU-XBOX live release: HTTP 404, testing pinned local metadata");
-                Check(VodkaRuntime.Offer(engine,null) is {Tag:"v0.0.4",Name:"EMU-XBOX-v0.0.4-portable-windows-x64.zip",Bytes:194712764} pin &&
-                    GitHubReleases.ValidHash(pin.Sha256),"unavailable EMU-XBOX feed retains the portable ZIP identity");
-                continue;
-            }
+            var latest=await new VodkaRuntime(folder,api.Feed,engine).Latest(default);
+            var fromWeb=await new VodkaRuntime(folder,site.Feed,engine).Latest(default);
             Check(fromWeb.Id==0 && fromWeb.Tag==latest.Tag && latest.Name==fromWeb.Name &&
                 latest.Bytes==fromWeb.Bytes && latest.Sha256==fromWeb.Sha256,
                 $"live {engine} release and website agree: {latest.Tag} ({latest.Bytes} bytes)");
         }
+        Check(VodkaRuntime.Offer("emu",null) is {Tag:"v0.0.4",Name:"EMU-XBOX-v0.0.4-portable-windows-x64.zip",Bytes:194712764} pin &&
+            GitHubReleases.ValidHash(pin.Sha256),"renamed EMU-XBOX retains the portable ZIP identity");
         await LiveVodka(home,api,site);
         await LiveLarp(home,api,site);
     }

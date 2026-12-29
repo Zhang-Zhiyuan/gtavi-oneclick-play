@@ -110,15 +110,15 @@ internal static class StoryTrainer
         return engine;
     }
 
-    static void CheckOtherHosts(string root, string engine)
+    static void CheckOtherHosts(string root, string engine, bool usesVodkaMods = false)
     {
         var bin = Path.GetDirectoryName(engine)!;
-        bool vodka = Path.GetFileName(engine).Equals("vodka.exe", StringComparison.OrdinalIgnoreCase);
+        bool vodka = usesVodkaMods || Path.GetFileName(engine).ToLowerInvariant() is "vodka.exe" or "vodka-continued.exe";
         if (File.Exists(Path.Combine(bin, "xinput1_4.dll")))
             throw new IOException("运行目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
         string host = Path.GetFileName(engine).ToLowerInvariant() switch
         {
-            "tequila.exe" => "tequila", "emu-xbox.exe" => "xbox", _ => "larp"
+            "clancy.exe" => "clancy", "tequila.exe" => "tequila", "emu-xbox.exe" => "xbox", _ => "larp"
         };
         string runner = Path.GetDirectoryName(bin)!;
         var folders = vodka ? new[] { Path.Combine(bin, "mods") } : new[] {
@@ -151,7 +151,7 @@ internal static class StoryTrainer
         CheckLaunch(root, start);
     }
 
-    static void CheckLaunch(string root, System.Diagnostics.ProcessStartInfo start)
+    static void CheckLaunch(string root, System.Diagnostics.ProcessStartInfo start, bool usesVodkaMods = false)
     {
         var state = Read(root);
         if (state.UpdateAvailable) throw new IOException("请在「故事模式修改器」更新或停用旧版修改器。");
@@ -159,7 +159,7 @@ internal static class StoryTrainer
         if (!state.Healthy) throw new IOException(state.QuickTools == TrainerQuickTools.Status.Conflict
             ? "快捷工具路径被其他文件占用，请移开同名文件或停用修改器。"
             : "快捷工具文件损坏，请在启动器中修复或停用修改器。");
-        CheckOtherHosts(root, start.FileName);
+        CheckOtherHosts(root, start.FileName, usesVodkaMods);
         start.Environment[LaunchVariable] = "1";
     }
 
@@ -168,9 +168,9 @@ internal static class StoryTrainer
     internal static void PrepareVodka(string root, VodkaRuntime vodka, VodkaBuild build, System.Diagnostics.ProcessStartInfo start, bool reserveGuide = false)
     {
         if (!Enabled(root) || !VodkaRuntime.SupportsTrainer(build, vodka.Engine)) return;
-        if (!string.Equals(start.FileName, Path.Combine(vodka.BuildPath(build), "vodka.exe"), StringComparison.OrdinalIgnoreCase))
-            throw new IOException("VODKA 启动路径与安装记录不一致。");
-        CheckLaunch(root, start);
+        if (!string.Equals(start.FileName, vodka.Executable(build), StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"{vodka.Name} 启动路径与安装记录不一致。");
+        CheckLaunch(root, start, usesVodkaMods:true);
         start.Environment["LARP_MODS_DIR"] = PrepareMods(root, start, reserveGuide);
     }
 
@@ -214,7 +214,7 @@ internal static class StoryTrainer
         if (on)
         {
             if (!state.Healthy) throw new IOException("请先修复修改器文件。");
-            CheckOtherHosts(root, CompatibleEngine(root, vodka));
+            CheckOtherHosts(root, CompatibleEngine(root, vodka), vodka is { UsesControlsIni:false });
             LocalFiles.Text(flag, "1\n");
         }
         else File.Delete(flag);
@@ -324,7 +324,7 @@ internal static class StoryTrainer
         var engine = CompatibleEngine(root, vodka);
         var before = Read(root);
         if (before.Installed) LocalFiles.RequireStopped(root);
-        if (!before.Installed || before.Enabled) CheckOtherHosts(root, engine);
+        if (!before.Installed || before.Enabled) CheckOtherHosts(root, engine, vodka is { UsesControlsIni:false });
         var target = Folder(root);
         token.ThrowIfCancellationRequested();
         if (before.HostHealthy && before.QuickTools != TrainerQuickTools.Status.Current)
@@ -345,7 +345,7 @@ internal static class StoryTrainer
         if (Receipt(Folder(root)) is not (PreviousPackage or LegacyPackage)) return;
         var before = Read(root);
         if (!before.CanAutoUpgrade) return;
-        CheckOtherHosts(root, CompatibleEngine(root, vodka));
+        CheckOtherHosts(root, CompatibleEngine(root, vodka), vodka is { UsesControlsIni:false });
         Deploy(root, before, BundledPackage(), false, CancellationToken.None);
     }
 

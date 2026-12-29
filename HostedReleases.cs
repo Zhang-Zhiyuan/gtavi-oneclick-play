@@ -14,16 +14,19 @@ internal sealed partial class GitHubReleases
 
     // Both Gitea sites publish checksums separately. An API attachment id or
     // size is not a checksum. Require exactly one entry for the expected file.
-    async Task<GitHubAsset> VerifyManifest(string repo, GitHubAsset asset, CancellationToken ct)
+    async Task<GitHubAsset> VerifyManifest(string repo, GitHubAsset asset, CancellationToken ct, long sumsId = 0)
     {
         string url = repo == Vodka && asset.Id == 0
             ? $"https://{VodkaDownloads}/{asset.Tag}/{Sums}" : DownloadUrl(repo, asset.Tag, Sums);
-        using var res = await Request(url, "text/plain", ct).ConfigureAwait(false);
+        using var res = await Request(url, "text/plain", ct, hubId:sumsId).ConfigureAwait(false);
         var uri = res.RequestMessage!.RequestUri!;
         if (repo == Vodka && uri.AbsolutePath != (uri.Host == VodkaHost
             ? $"/{Vodka}/releases/download/{asset.Tag}/{Sums}" : $"/{asset.Tag}/{Sums}"))
             throw new InvalidDataException("VODKA 校验清单的版本与发布记录不一致。");
-        string hash = await ReadChecksum(res, repo == Larp ? "LarpCity" : "VODKA", asset.Name, ct).ConfigureAwait(false);
+        if (IsHub(repo) && !HubAttachment(url, uri, sumsId))
+            throw new InvalidDataException("社区项目的校验清单跳转到了不同的地址。");
+        string source = repo switch { Larp => "LarpCity", Vodka => "VODKA", _ => repo };
+        string hash = await ReadChecksum(res, source, asset.Name, ct).ConfigureAwait(false);
         if (asset.Sha256.Length != 0 && !hash.Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("发布信息与校验清单不一致。");
         return asset with { Sha256 = hash };

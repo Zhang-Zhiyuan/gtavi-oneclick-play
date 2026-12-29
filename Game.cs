@@ -135,8 +135,8 @@ public static class Game
         (gameplay ?? vodka?.Gameplay ?? new GameplayOptions()).SetSprintRequest(start);
         var kind = vodka?.Engine ?? "vodka";
         var profile = vodka?.Profile(kind);
-        start.Environment["LARP_MANAGER_LAZY_PIPELINES"] = (kind is "vodka" or "lmb") && profile?.VodkaLazyPipelines == true ? "1" : "0";
-        start.Environment["LARP_MANAGER_VODKA_GUIDE"] = kind == "vodka" && profile?.VodkaKeyGuideEnabled == true ? "1" : "0";
+        start.Environment["LARP_MANAGER_LAZY_PIPELINES"] = VodkaRuntime.SupportsLazy(kind) && profile?.VodkaLazyPipelines == true ? "1" : "0";
+        start.Environment["LARP_MANAGER_VODKA_GUIDE"] = VodkaRuntime.UsesVodkaKeys(kind) && profile?.VodkaKeyGuideEnabled == true ? "1" : "0";
         if (vodka != null) game = Path.GetFullPath(game);
         string engineRoot = profile?.VodkaRoot ?? root;
         string name = vodka == null ? "LARP" : VodkaRuntime.NameFor(kind);
@@ -171,7 +171,7 @@ public static class Game
                 onLog?.Invoke(engine.Id, path);
                 if (VodkaRuntime.IsPortable(kind)) frameLog = path;
             }
-            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && kind == "vodka", crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog);
+            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && VodkaRuntime.UsesVodkaKeys(kind), crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog);
         }
     }
 
@@ -185,7 +185,7 @@ public static class Game
             if (prompts != PromptChoice(prompts)) return 2;
             args = args[..^1];
         }
-        bool isVodka = args.Length > 0 && args[0] is "--run-vodka" or "--run-lmb" or "--run-tequila" or "--run-emu";
+        bool isVodka = args.Length > 0 && VodkaRuntime.IsWorker(args[0]);
         if ((isVodka ? args.Length is not (14 or 15) : args.Length is < 6 or > 9) ||
             (isVodka && args.Length == 15 && args[14] is not ("larp" or "independent")) || !Guid.TryParseExact(args[5], "N", out _) ||
             args.Length >= 9 && args[8] != "--report-start") return 2;
@@ -228,9 +228,11 @@ public static class Game
                 {
                     vodka.RequireStopped();
                     var card = VodkaRuntime.Card(cards);
-                    if (VodkaRuntime.Unsupported(card) is {} issue) throw new IOException(issue);
+                    if (VodkaRuntime.Unsupported(card, vodka.Engine) is {} issue) throw new IOException(issue);
                     var build = vodka.Installed() ?? throw new IOException($"请先部署 {vodka.Name}。");
                     if (!vodka.Ready(build)) throw new IOException($"{vodka.Name} 运行文件不完整，请先校验并修复。");
+                    if (vodka.Engine == "anachronic" && !vodka.AnachronicPrepared(build, game))
+                        throw new IOException("请先在「安装与恢复」中完成 Anachronic 首次准备。");
                     SharedSaves.ConnectLocked(root, vodka, default);
                     start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13], prompts,
                         lazyPipelines: Environment.GetEnvironmentVariable("LARP_MANAGER_LAZY_PIPELINES") == "1");
@@ -241,16 +243,16 @@ public static class Game
                     LocalFiles.NoLinks(vodka.CacheFor(build));
                     Directory.CreateDirectory(vodka.CacheFor(build));
                     if (VodkaRuntime.SupportsTrainer(build, vodka.Engine)) StoryTrainer.UpgradeEnabledLocked(root, vodka);
-                    if (vodka.Portable) trainerMount = vodka.PreparePortable(root, build, start);
+                    if (vodka.UsesControlsIni) trainerMount = vodka.PreparePortable(root, build, start);
                     else StoryTrainer.PrepareVodka(root, vodka, build, start,
                         args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");
                     string? trainerKey = null;
-                    if (!vodka.Portable && start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
+                    if (!vodka.UsesControlsIni && start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
                     {
                         try { trainerKey = TrainerMenuKey.Read(root, true).Key; }
                         catch (InvalidDataException) { trainerKey = TrainerMenuKey.Default; } // Leave unsupported settings encodings intact.
                     }
-                    if (!vodka.Portable) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
+                    if (!vodka.UsesControlsIni) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
                     engineVersion = vodka.Name + " " + build.Tag;
                     platform = card!.Platform;
                 }
@@ -289,11 +291,11 @@ public static class Game
                 if (trainerMount != null || vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
                     writer.WriteLine($"已通过 {(vodka?.Name ?? "LARP")} 原生插件目录启用故事模式修改器。");
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
-                bool vodkaCommunity = vodka is { Portable:false } && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
+                bool vodkaCommunity = vodka is { UsesControlsIni:false } && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
                 if (vodkaCommunity)
                 {
                     var env = engine.StartInfo.Environment;
-                    writer.WriteLine($"VODKA 已请求社区 DLSS-G {env["LARP_FRAME_GENERATION"]}，超分 {env["LARP_UPSCALER"]}，Reflex {env["LARP_REFLEX"]}。菜单及加载画面可能暂停插帧。");
+                    writer.WriteLine($"{vodka!.Name} 已请求社区 DLSS-G {env["LARP_FRAME_GENERATION"]}，超分 {env["LARP_UPSCALER"]}，Reflex {env["LARP_REFLEX"]}。菜单及加载画面可能暂停插帧。");
                     if (menuWarning != null) writer.WriteLine(menuWarning);
                 }
                 else if (community)
@@ -323,9 +325,9 @@ public static class Game
                 var exited = engine.WaitForExitAsync();
                 var finished = Task.WhenAll(output, errors, exited);
                 bool hardware = PerformanceMode.ShowsHardware(monitorMode);
-                string? bindings = vodka is { Portable:false } && args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1"
+                string? bindings = vodka is { UsesControlsIni:false } && args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1"
                     ? engine.StartInfo.Environment["LARP_MNK_BINDINGS"] : null;
-                if (bindings!=null) WriteLine("VODKA 键位对照 · F2 打开或收起，重新打开时读取本次启动的键位文件。");
+                if (bindings!=null) WriteLine($"{vodka!.Name} 键位对照 · F2 打开或收起，重新打开时读取本次启动的键位文件。");
                 if (hardware || bindings!=null)
                 {
                     try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft, hardware, bindings, vodka is { Portable: true } ? log : null); }

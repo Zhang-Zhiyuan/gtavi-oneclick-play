@@ -40,7 +40,8 @@ internal sealed class PipelineProgress
         for (int i = 0; i < lines.Length - 1; i++)
         {
             var line = lines[i].Replace("tequila_gpu::", "larp_gpu::", StringComparison.Ordinal)
-                .Replace("xbox_gpu::", "larp_gpu::", StringComparison.Ordinal);
+                .Replace("xbox_gpu::", "larp_gpu::", StringComparison.Ordinal)
+                .Replace("clancy_gpu::", "larp_gpu::", StringComparison.Ordinal);
             if (line.Contains('\x1b')) line = Regex.Replace(line, @"\x1b\[[0-9;]*m", "");
             // An initial run queues another batch after the player continues
             // from the menu. Both markers may arrive in a single log read.
@@ -105,13 +106,13 @@ internal sealed class PipelineProgress
     }
 }
 
-// During shader compilation both portable engines can leave "Americas" in
+// During shader compilation several engines can leave "Americas" in
 // the window title for minutes. Read only new data from this worker's log.
 // The host rate is the base rate, never the number of generated frames.
 internal sealed class HostFrameLog(string path)
 {
     static readonly Regex Sample = new(
-        @"\b(?:larp|tequila|xbox)_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame .*?, ([0-9]+) draws/frame;",
+        @"\b(?:larp|tequila|xbox|clancy)_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame(?: .*?)?, ([0-9]+) draws/frame(?:;|\r?$)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     long position, nextRead, expires;
     string fragment = "";
@@ -144,7 +145,7 @@ internal sealed class HostFrameLog(string path)
                 for (int i = lines.Length - 2; i >= 0; --i)
                 {
                     string line = lines[i];
-                    if (!line.Contains(" draws/frame;")) continue;
+                    if (!line.Contains(" draws/frame")) continue;
                     if (line.Contains('\x1b')) line = Regex.Replace(line, @"\x1b\[[0-9;]*m", "");
                     var match = Sample.Match(line);
                     if (!match.Success) continue;

@@ -24,19 +24,21 @@ internal sealed partial class GitHubReleases
     internal GitHubReleases(HttpClient? client = null) => this.client = client ?? Shared;
     internal static string DownloadUrl(string repo, string tag, string name) =>
         (repo switch { Larp => LarpReleases, Vodka => VodkaRuntime.Repository + "/releases",
+            Continued or Anachronic => $"{Hub}/{repo}/releases",
             _ => $"https://github.com/{repo}/releases" }) +
-        $"/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
+        $"/download/{Uri.EscapeDataString(PublishedTag(repo, tag))}/{Uri.EscapeDataString(name)}";
 
-    internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false, long offset = 0)
+    internal async Task<HttpResponseMessage> Request(string url, string accept, CancellationToken ct, bool head = false, long offset = 0, long hubId = 0)
     {
         var uri = new Uri(url);
         bool larp = uri.Host == LarpHost;
         bool vodka = uri.Host is VodkaHost or VodkaDownloads;
-        string source = larp ? "LarpCity" : vodka ? "VODKA" : "GitHub";
+        bool hub = uri.Host == HubHost;
+        string source = larp ? "LarpCity" : vodka ? "VODKA" : hub ? "GTA Hub" : "GitHub";
         for (int i = 0; i < 8; i++)
         {
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-                !(larp ? uri.Host == LarpHost : vodka ? uri.Host is VodkaHost or VodkaDownloads :
+                !(hub ? HubAttachment(url, uri, hubId) : larp ? uri.Host == LarpHost : vodka ? uri.Host is VodkaHost or VodkaDownloads :
                     uri.Host is "github.com" or "api.github.com" ||
                     uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException($"发布文件跳转到了非 {source} 地址。");
@@ -327,7 +329,7 @@ internal sealed partial class GitHubReleases
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var timeout = TimeSpan.FromSeconds(45);
         idle.CancelAfter(timeout);
-        using var response = await Request(url, "application/octet-stream", idle.Token, offset: offset).ConfigureAwait(false);
+        using var response = await Request(url, "application/octet-stream", idle.Token, offset: offset, hubId: asset.Id).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.PartialContent)
         {
             var range = response.Content.Headers.ContentRange;

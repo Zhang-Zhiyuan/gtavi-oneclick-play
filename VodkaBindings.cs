@@ -21,7 +21,7 @@ internal static class VodkaBindings
     }
 
     internal static string PathFor(VodkaRuntime runtime, bool follow) =>
-        Path.Combine(runtime.Data, runtime.Portable
+        Path.Combine(runtime.Data, runtime.UsesControlsIni
             ? follow ? "oneclick-larp-controls.ini" : "controls.ini"
             : follow ? "oneclick-larp-bindings.ini" : "bindings.ini");
 
@@ -321,7 +321,7 @@ internal static class VodkaBindings
     {
         if (input == "pad") return "仅手柄模式不使用键鼠映射。";
         string? text;
-        if (runtime == null || runtime.Portable)
+        if (runtime == null || runtime.UsesControlsIni)
         {
             string? source = runtime == null || follow ? Source(larp) : Read(PathFor(runtime, false));
             if (runtime != null && source == null)
@@ -338,7 +338,7 @@ internal static class VodkaBindings
             text = plan.Text ?? Read(plan.Path);
         }
         if (string.IsNullOrWhiteSpace(text)) return "尚无独立键位文件。首次启动后可在 F10 → Key bindings（旧版为 Controls）查看。";
-        if (runtime is { Portable:false }) return new VodkaKeyGuide(text).Summary();
+        if (runtime is { UsesControlsIni:false }) return new VodkaKeyGuide(text).Summary();
         var keys = Parse(text);
         string KeyText(string id, bool first = false)
         {
@@ -382,7 +382,7 @@ internal static class VodkaBindings
         if (input == "pad") return (path, null);
         if (!follow)
         {
-            if (!runtime.Portable) return (path, VodkaProfile.InputFlags(path, input));
+            if (!runtime.UsesControlsIni) return (path, VodkaProfile.InputFlags(path, input));
             LocalFiles.NoLinks(path);
             if (!File.Exists(path) && runtime.Installed() is {} build && RunnerKeys(runtime, build) is {} runner &&
                 Read(runner) is {} text) return (path, LarpControls.EnabledCopy(text));
@@ -396,7 +396,7 @@ internal static class VodkaBindings
         // LARP strips inherited overrides and searches these locations in order.
         // A present but empty file explicitly selects Classic and stops the search.
         string? source = Source(larp);
-        string next = runtime.Portable
+        string next = runtime.UsesControlsIni
             ? Header + "\n" + LarpControls.EnabledCopy(source ?? "profile = classic\n")
             : Convert(source, prior ?? Read(PathFor(runtime, false)), input);
         return (path, next == prior ? null : next);
@@ -407,7 +407,7 @@ internal static class VodkaBindings
     {
         var plan = Plan(larp, runtime, input, follow);
         if (plan.Text != null) LocalFiles.Text(plan.Path, plan.Text);
-        else if (runtime.Portable && !follow && input is ("auto" or "mnk") && File.Exists(plan.Path))
+        else if (runtime.UsesControlsIni && !follow && input is ("auto" or "mnk") && File.Exists(plan.Path))
             LarpControls.Enable(plan.Path);
         return plan.Path;
     }

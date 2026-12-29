@@ -17,7 +17,7 @@ public static class Program
                 _ => 2
             };
         }
-        if (args.Length > 0 && args[0] is "--run-game" or "--run-vodka" or "--run-lmb" or "--run-tequila" or "--run-emu") return Game.RunWorker(args);
+        if (args.Length > 0 && (args[0] == "--run-game" || VodkaRuntime.IsWorker(args[0]))) return Game.RunWorker(args);
         if (args.Length > 0 && args[0] == "--apply-launcher-update") return LauncherUpdate.Apply(args);
         var app = new Application();
         try

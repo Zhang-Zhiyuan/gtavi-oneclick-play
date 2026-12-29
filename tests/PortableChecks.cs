@@ -22,7 +22,7 @@ internal static partial class VodkaChecks
         var win = new MainWindow(prefs, service, false, root, [Old]);
         T UI<T>(string name) where T:class => (T)win.FindName(name);
         var engines = UI<ComboBox>("EngineBox");
-        Check(engines.Items.Count == 5 && engines.SelectedIndex == 1, "five choices retain the saved VODKA selection");
+        Check(engines.Items.Count == 8 && engines.SelectedIndex == 1, "eight choices retain the saved VODKA selection");
         var lazy = UI<CheckBox>("VodkaLazy");
         lazy.IsChecked = true;
         lazy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -30,7 +30,7 @@ internal static partial class VodkaChecks
             "VODKA selective warmup is opt-in and persists");
         UI<CheckBox>("FollowLarpKeys").IsChecked = false;
         UI<CheckBox>("VodkaGuide").IsChecked = false;
-        foreach (var (index,key,leaf) in new[]{(2,"lmb","LMB"), (3,"tequila","TEQUILA"), (4,"emu","EMU-XBOX"), (2,"lmb","LMB")})
+        foreach (var (index,key,leaf) in new[]{(5,"lmb","LMB"), (6,"tequila","TEQUILA"), (7,"emu","EMU-XBOX"), (5,"lmb","LMB")})
         {
             engines.SelectedIndex = index;
             var saved = Preferences.Load(root);
@@ -110,6 +110,7 @@ internal static partial class VodkaChecks
         }
         lazy.IsChecked=false;
         lazy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ForkChoices(engines, root, win);
         engines.SelectedIndex=0;
         engines.SelectedIndex=1;
         Check(lazy.IsChecked==true && !Preferences.Load(root).Lmb.VodkaLazyPipelines,"clearing LMB opt-in leaves VODKA enabled");
@@ -131,7 +132,7 @@ internal static partial class VodkaChecks
         const string disabled = "enabled = 0\nmove_right = R\n  Enabled = OfF  ; 键鼠\r\nenabled = # blank\r\n";
         string expected = disabled.Replace("OfF","1");
         LocalFiles.Text(source, disabled);
-        foreach (var key in new[] { "lmb", "tequila", "emu" })
+        foreach (var key in new[] { "lmb", "tequila", "emu", "clancy" })
         {
             var runtime = new VodkaRuntime(Path.Combine(root,key), service.Feed, key);
             string independent = VodkaBindings.ApplyLocked(larp, runtime, "auto", false);

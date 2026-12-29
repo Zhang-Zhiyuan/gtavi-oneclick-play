@@ -242,7 +242,7 @@ internal static partial class TrainerMenuKey
     internal static Menu Read(string root, bool vodka = false) => Read(root, vodka ? "vodka" : "larp");
     internal static Menu Read(string root, string engine)
     {
-        bool vodka = engine is "vodka" or "tequila", emu = engine == "emu";
+        bool vodka = VodkaRuntime.UsesVodkaKeys(engine) || engine == "tequila", emu = engine == "emu";
         string path = Settings(root);
         var cfg = Values(RecoverVisualHeader(Contents(path, out _), protect: false));
         if (!File.Exists(path)) return new(Default, true, WeaponCount: TrainerFavorites.Total);
@@ -257,7 +257,7 @@ internal static partial class TrainerMenuKey
         return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"),
             pad, Math.Max(0, Number(cfg.GetValueOrDefault("pad_combo_window", ""), 150)),
             TrainerFavorites.Total - TrainerFavorites.Missing(cfg).Count,
-            engine == "vodka" && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
+            VodkaRuntime.UsesVodkaKeys(engine) && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
     }
     internal static string Effective(string root) => Read(root).Key;
 

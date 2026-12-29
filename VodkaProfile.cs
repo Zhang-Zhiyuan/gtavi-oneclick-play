@@ -117,7 +117,7 @@ internal static class VodkaProfile
         var profile = next.Profile(runtime.Engine);
         string input = profile.VodkaInput ?? next.Input;
         var keyboard = VodkaBindings.Plan(next.InstallRoot, runtime, input, profile.VodkaFollowLarpKeys);
-        bool enableLocal = runtime.Portable && !profile.VodkaFollowLarpKeys &&
+        bool enableLocal = runtime.UsesControlsIni && !profile.VodkaFollowLarpKeys &&
             input is ("auto" or "mnk") && File.Exists(keyboard.Path);
         Picture.Commit([(path, ini), keyboard, (Preferences.FilePath(preferencesFolder), JsonSerializer.Serialize(next, LocalFiles.Json))],
             saveLanguage, enableLocal ? keyboard.Path : null);

@@ -489,6 +489,8 @@ internal static partial class Program
         try
         {
             if(args is ["--updates"]){UpdateChecks.Run(home);return;}
+            if(args is ["--fork-packages", var forks]){VodkaChecks.ForkPackages(home,forks);return;}
+            if(args is ["--fork-live"]){VodkaChecks.ForkLive(home).GetAwaiter().GetResult();return;}
             if(args is ["--packages", var packages]){VodkaChecks.Packages(home,packages);return;}
             if(args is ["--vodka"]){VodkaChecks.Run(home);return;}
             if(args is ["--shared-saves"]){SharedSaveChecks.Run(home);return;}

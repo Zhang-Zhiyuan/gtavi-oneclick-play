@@ -97,7 +97,7 @@ public partial class MainWindow : Window
         Choose(MonitorSide, prefs.HudOnLeft ? "left" : "right");
         LoadInstallation();
         LoadOffer(); Refresh();
-        if (prefs.Engine == "vodka" || VodkaRuntime.IsPortable(prefs.Engine))
+        if (VodkaRuntime.IsAlternate(prefs.Engine))
         {
             Choose(EngineBox, prefs.Engine);
             SwitchEngineFields();
@@ -270,6 +270,7 @@ public partial class MainWindow : Window
     Picture ForDisplay(Picture p)
     {
         p=p.ForPlatform(TargetPlatform,TargetCard);
+        if (EngineKey == "clancy" && p.StreamBudget == "1500") p = p with { StreamBudget = "2000" };
         if (p.Generator == CommunityDlssg.Provider && !CommunityAvailable)
             p = p with { Generator = "fsr", FrameGeneration = p.FrameGeneration is "default" or "off" ? p.FrameGeneration : "2x" };
         return p;
@@ -364,7 +365,7 @@ public partial class MainWindow : Window
         if (VodkaSelected)
         {
             Set(Resolution, ("auto","沿用游戏设置"));
-            if (!PortableSelected) Set(Resolution, ("ultrawide","超宽屏 · 显示器原生"));
+            if (VodkaRuntime.SupportsResolution(EngineKey, "ultrawide")) Set(Resolution, ("ultrawide","超宽屏 · 显示器原生"));
         }
         else Set(Resolution, ("default","游戏默认"));
         foreach (var res in VodkaSelected ? VodkaRuntime.ResolutionsFor(RuntimeKey) : Picture.Resolutions)
@@ -389,6 +390,9 @@ public partial class MainWindow : Window
         Choose(Resolution,p.Resolution);Choose(Quality,p.Quality);
         Choose(FrameGen,p.FrameGeneration is "off" or "default" ? p.FrameGeneration : p.FrameGeneration+"|"+p.Generator);
         Fps.Text=p.Fps;Choose(Sharp,p.Sharpening);Choose(Blur,p.Blur);
+        bool allow1500 = EngineKey != "clancy";
+        if (StreamBudget.Items.OfType<Choice>().Any(c => c.Value == "1500") != allow1500)
+            SetBudgetChoices(allow1500);
         Choose(StreamBudget,p.StreamBudget);
         UpdateRenderNote();
         UpdateFrameRateNote();
@@ -426,11 +430,13 @@ public partial class MainWindow : Window
         string generation = Value(FrameGen);
         if (generation == "2x|fsr") message += " FSR 2× 每两帧之间生成一帧。";
         if (generation.EndsWith("|dlss", StringComparison.Ordinal))
-            message += EngineKey == "vodka" ? " 使用 NVIDIA 官方 Streamline 帧生成，倍率受显卡和驱动限制。" :
+            message += UsesVodkaKeys ? " 使用 NVIDIA 官方 Streamline 帧生成，倍率受显卡和驱动限制。" :
                 " 使用 NVIDIA 官方 NGX 帧生成，实际倍率受显卡和驱动报告的上限限制。";
         bool community = generation.EndsWith("|" + CommunityDlssg.Provider, StringComparison.Ordinal);
-        if (community && EngineKey == "vodka")
+        if (community && UsesVodkaKeys)
         {
+            if (EngineKey == "continued")
+                message += " 621.47 驱动有闪退反馈，建议优先 2×，若闪退请先关闭插帧。";
             message += $" 社区 DLSS-G {generation[0]}× 会自动配置超分和 Reflex。加载时插帧可能暂停，进入剧情后按 F9 查看。启用修改器时，插帧菜单默认用 Scroll Lock。";
         }
         else if (community)
@@ -666,7 +672,7 @@ public partial class MainWindow : Window
             !trainer.Enabled ? $"重新启用后，进游戏按 {trainerMenu.Key} 呼出菜单。" :
             !trainer.Healthy ? $"修复后，进游戏按 {trainerMenu.Key} 呼出菜单。" :
             $"按 {trainerMenu.Key} 打开或收起菜单。";
-        if (trainer.Enabled && trainer.Healthy && EngineKey == "vodka" && VodkaGuide.IsChecked == true && Value(Input) != "pad" && trainerMenu.ExplicitF2)
+        if (trainer.Enabled && trainer.Healthy && UsesVodkaKeys && VodkaGuide.IsChecked == true && Value(Input) != "pad" && trainerMenu.ExplicitF2)
             TrainerMenuHint.Text += trainerMenu.Key == "F2" ? "呼出键与 F2 对照冲突，建议改用 Home。"
                 : "修改器内有手动绑定的 F2，可在修改器里改键或关闭 F2 对照。";
         if (trainer.Enabled && trainer.Healthy && EngineKey == "emu" && trainerMenu.Key is ("F5" or "F6" or "F7" or "F8" or "F9" or "F10"))
