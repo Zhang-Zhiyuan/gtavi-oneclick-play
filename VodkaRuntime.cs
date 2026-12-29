@@ -62,7 +62,7 @@ internal sealed partial class VodkaRuntime
     internal async Task<GitHubAsset> Latest(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (Engine == "tequila") throw new InvalidOperationException("TEQUILA 原仓库已迁移。已安装的版本仍可使用，重新安装请导入已核验的 3.2.1 便携包。");
+        if (IsLocalOnly(Engine)) throw new InvalidOperationException($"{Name} 原仓库已迁移。已安装的版本仍可使用，重新安装请导入 {Baseline(Engine)!.Name}。");
         if (GitHubReleases.IsHub(Source(Engine)))
         {
             var latest = await feed.HubRelease(Engine, ct).ConfigureAwait(false);
@@ -155,8 +155,11 @@ internal sealed partial class VodkaRuntime
         if (mode.StartsWith("community", StringComparison.Ordinal) && Hardware.SupportsCommunityDlssFg(card.Name)) return mode;
         return "off";
     }
-    internal static string? FrameIssue(VodkaBuild build, string mode) =>
-        !build.LegacyFrames && mode.StartsWith("community", StringComparison.Ordinal)
+    // These two engines resolve their own frame generation provider at launch.
+    // Their installation, including Anachronic's Get Ready output, is GPU-independent.
+    bool ExternalFrameProvider => Engine is "anachronic" or "clancy";
+    internal string? FrameIssue(VodkaBuild build, string mode) =>
+        !ExternalFrameProvider && !build.LegacyFrames && mode.StartsWith("community", StringComparison.Ordinal)
             ? "缺少社区插帧组件。可改用 FSR 2× 或关闭插帧。" : null;
 
     internal static bool Overlap(string a, string b)
@@ -215,18 +218,21 @@ internal sealed partial class VodkaRuntime
         LocalFiles.NoLinks(path);
         return new FileInfo(path) is { Exists: true, Length: > 0 };
     }
-    static bool HasCore(string path, string engine)
+    string ShaderDirectory => Engine == "clancy" ? @"bin\shader-replace" : "shader-replace";
+    static bool HasShaders(string path, string folder)
     {
-        string shaders = Path.Combine(path, "shader-replace");
+        string shaders = Path.Combine(path, folder);
         LocalFiles.NoLinks(shaders);
-        return CoreFiles(engine).All(f => HasBytes(Path.Combine(path, f))) &&
-            Directory.Exists(shaders) && Directory.EnumerateFiles(shaders, "*.dxil").Any(HasBytes);
+        return Directory.Exists(shaders) && Directory.EnumerateFiles(shaders, "*.dxil").Any(HasBytes);
     }
+    static bool HasCore(string path, string engine) =>
+        CoreFiles(engine).All(f => HasBytes(Path.Combine(path, f))) && HasShaders(path, "shader-replace");
     internal bool Ready(VodkaBuild? build)
     {
         if (build == null) return false;
         string path = BuildPath(build);
-        if (Portable) return PortableFiles().All(f => HasBytes(Path.Combine(path, f)));
+        if (Portable) return PortableFiles().All(f => HasBytes(Path.Combine(path, f))) &&
+            (Engine != "clancy" || HasShaders(path, ShaderDirectory));
         return HasCore(path, Engine) && RuntimeFiles.All(f => HasBytes(Path.Combine(path, f))) &&
             (!build.LegacyFrames || HasBytes(Path.Combine(path, LegacyLibrary)));
     }
@@ -239,8 +245,11 @@ internal sealed partial class VodkaRuntime
         try
         {
             var files = new Dictionary<string,string>(LocalFiles.Read<Dictionary<string,string>>(manifest), StringComparer.OrdinalIgnoreCase);
-            if (Portable ? !PortableFiles().All(files.ContainsKey) : !CoreFiles(Engine).Concat(RuntimeFiles).All(files.ContainsKey) || build.LegacyFrames && !files.ContainsKey(LegacyLibrary) ||
-                !files.Keys.Any(f => f.StartsWith(@"shader-replace\", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".dxil", StringComparison.OrdinalIgnoreCase))) return false;
+            if (Portable ? !PortableFiles().All(files.ContainsKey) :
+                !CoreFiles(Engine).Concat(RuntimeFiles).All(files.ContainsKey) || build.LegacyFrames && !files.ContainsKey(LegacyLibrary))
+                return false;
+            if ((!Portable || Engine == "clancy") && !files.Keys.Any(f => f.EndsWith(".dxil", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Path.GetDirectoryName(f), ShaderDirectory, StringComparison.OrdinalIgnoreCase))) return false;
             foreach (var (relative, digest) in files)
             {
                 ct.ThrowIfCancellationRequested();
@@ -337,14 +346,14 @@ internal sealed partial class VodkaRuntime
     }
 
     internal async Task<GitHubAsset?> Install(GitHubAsset? offer, string larp, string game, GraphicsCard card,
-        IProgress<WorkProgress> progress, CancellationToken ct, string? localArchive = null, bool autoClean = true)
+        IProgress<WorkProgress> progress, CancellationToken ct, string? localArchive = null, bool autoClean = true,
+        string? adjacentArchive = null)
     {
         if (Unsupported(card, Engine) is {} error) throw new IOException(error);
         ct.ThrowIfCancellationRequested();
         if (offer != null && (offer.Preview || !ValidTag(offer.Tag) || offer.Name != Package(Engine, offer.Tag) || !GitHubReleases.ValidHash(offer.Sha256)))
             throw new InvalidDataException($"无效的 {Name} 正式版。");
-        if (localArchive != null && (offer == null || new FileInfo(localArchive).Length != offer.Bytes ||
-            !string.Equals(LocalFiles.Hash(localArchive), offer.Sha256, StringComparison.OrdinalIgnoreCase)))
+        if (localArchive != null && (offer == null || !MatchesArchive(localArchive, offer)))
             throw new InvalidDataException($"本地 ZIP 与所选 {Name} 官方版本的大小或 SHA-256 不一致。");
         if (Engine != "vodka" && offer != null && Offer(Engine, offer) != offer) throw new InvalidDataException($"{Name} {offer.Tag} 与当前便携安装方式不兼容。");
         ValidateLocation(larp, game);
@@ -354,14 +363,25 @@ internal sealed partial class VodkaRuntime
         RequireStopped();
         var old = ReadInstalled(out _);
         bool legacy = Engine == "lmb" || (Engine == "clancy" || UsesVodkaKeys(Engine)) && Hardware.SupportsCommunityDlssFg(card.Name);
-        if (old != null && old.LegacyFrames == legacy && (offer == null || old.Tag == offer.Tag &&
+        if (old != null && (ExternalFrameProvider || old.LegacyFrames == legacy) && (offer == null || old.Tag == offer.Tag &&
             string.Equals(old.ArchiveHash, offer.Sha256, StringComparison.OrdinalIgnoreCase)))
         {
             progress.Report(new($"正在按安装清单校验 {Name} 本地运行文件…"));
             if (VerifyInstalled(old, ct)) return offer;
         }
-        if (Engine == "tequila" && localArchive == null)
-            throw new IOException("TEQUILA 原下载已下架。请导入 TEQUILA v3.2.1 便携 ZIP 以部署或修复。");
+        if (localArchive == null && adjacentArchive != null && offer != null)
+        {
+            try
+            {
+                if (MatchesArchive(adjacentArchive, offer)) localArchive = adjacentArchive;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { /* An unavailable optional package must not block the selected online version. */ }
+            if (localArchive == null && !IsLocalOnly(Engine))
+                progress.Report(new($"未找到匹配 {Name} {offer.Tag} 的本地包，将下载所选版本。"));
+        }
+        if (IsLocalOnly(Engine) && localArchive == null)
+            throw new IOException($"{Name} 原下载已下架。请导入 {Baseline(Engine)!.Name} 以部署或修复。");
         if (offer == null)
         {
             var pin = Baseline(Engine);

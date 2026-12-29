@@ -504,6 +504,12 @@ internal static partial class Program
             if(args is ["--gameplay"]){GameplayChecks(home);return;}
             if(args is ["--startup"]){StartupChecks.Run(home);return;}
             if(args is ["--cache"]){CacheChecks.Run(home);return;}
+            if(args.Length != 0 && args is not ["--native", _])
+            {
+                Console.Error.WriteLine("Unknown test or invalid arguments. Run without arguments for save checks.");
+                Environment.ExitCode = 2;
+                return;
+            }
             string source = Install(home, "source"), target = Install(home, "target");
             Packages(home, source, target);
             Recovery(target);

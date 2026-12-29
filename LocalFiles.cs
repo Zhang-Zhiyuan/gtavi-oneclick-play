@@ -206,6 +206,19 @@ public sealed class Preferences : EnginePreferences
         "lmb" => Lmb ??= new(), "tequila" => Tequila ??= new(), "emu" => Emu ??= new(),
         "continued" => Continued ??= new(), "anachronic" => Anachronic ??= new(), "clancy" => Clancy ??= new(), _ => this
     };
+    internal void ValidateEngineRoot(string engine, string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        // Only configured paths reserve a directory. An unselected engine's suggested path does not.
+        foreach (var key in new[] { "larp", "vodka", "continued", "anachronic", "clancy", "lmb", "tequila", "emu" })
+        {
+            if (key == engine) continue;
+            string other = key == "larp" ? InstallRoot : Profile(key).VodkaRoot;
+            if (string.IsNullOrWhiteSpace(other) || !VodkaRuntime.Overlap(path, other)) continue;
+            string name = key == "larp" ? "LarpCity" : VodkaRuntime.NameFor(key);
+            throw new IOException($"所选目录与 {name} 安装目录重叠。请为不同引擎选择独立目录。");
+        }
+    }
     internal Preferences WithProfiles()
     {
         var next = (Preferences)MemberwiseClone();

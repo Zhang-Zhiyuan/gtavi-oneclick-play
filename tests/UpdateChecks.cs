@@ -44,7 +44,19 @@ internal static partial class UpdateChecks
     static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
     static async Task PortableFeeds(string home)
     {
-        foreach (string key in new[] { "lmb", "clancy", "emu" })
+        foreach (string key in new[] { "tequila", "emu" })
+        {
+            var stub = new Stub(_ => throw new Exception("an archived engine attempted a network request"));
+            using var http = new HttpClient(stub);
+            var runtime = new VodkaRuntime(Path.Combine(home,key),new GitHubReleases(http),key);
+            var pin = VodkaRuntime.Baseline(key)!;
+            var renamed = pin with { Tag="v9.8.7",Name=VodkaRuntime.Package(key,"v9.8.7") };
+            Check(VodkaRuntime.Offer(key,renamed)==pin,key+" ignores offers from the renamed repository");
+            try { await runtime.Latest(default); throw new Exception("unexpected release check for "+key); }
+            catch (InvalidOperationException ex)
+            { Check(ex.Message.Contains(pin.Name) && stub.Requests.Count==0,key+" directs users to local import without contacting the old feed"); }
+        }
+        foreach (string key in new[] { "lmb", "clancy" })
         {
             string repo=VodkaRuntime.Source(key), tag="v9.8.7", file=VodkaRuntime.Package(key,tag);
             string prefix=$"/{repo}/releases/";

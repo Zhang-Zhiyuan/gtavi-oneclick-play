@@ -26,11 +26,9 @@ internal sealed partial class VodkaRuntime
 
     static string[] ClancyFiles() => [ClancyRunner, "VERSION", .. ClancyDependencies.Select(f => Path.Combine("bin", f))];
 
-    static async Task InstallClancy(string stage, CancellationToken ct)
+    async Task InstallClancy(string stage, CancellationToken ct)
     {
-        var shaders = Path.Combine(stage, @"bin\shader-replace");
-        if (!HasBytes(Path.Combine(stage, ClancyRunner)) || !Directory.Exists(shaders) ||
-            !Directory.EnumerateFiles(shaders, "*.dxil").Any(HasBytes))
+        if (!HasBytes(Path.Combine(stage, ClancyRunner)) || !HasShaders(stage, ShaderDirectory))
             throw new InvalidDataException("Clancy 发布包缺少经典引擎或着色器。");
 
         await using var buffer = await OpenNvidiaBundle(stage, ct).ConfigureAwait(false);

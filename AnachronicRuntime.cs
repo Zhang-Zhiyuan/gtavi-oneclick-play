@@ -6,6 +6,9 @@ namespace LarpManager;
 
 internal sealed partial class VodkaRuntime
 {
+    internal sealed class InvalidSetupConfig(string path, Exception? inner = null)
+        : IOException($"无法读取 Anachronic 准备配置「{path}」。", inner);
+
     // The verified ZIP contains the setup tools. Get Ready creates larp.exe and
     // render.pack locally, after the player has chosen a game and accepted the licences.
     static readonly string[] AnachronicFiles = [
@@ -24,14 +27,15 @@ internal sealed partial class VodkaRuntime
         LocalFiles.NoLinks(path);
         if (!File.Exists(path)) return new();
         if (new FileInfo(path).Length > 1024 * 1024)
-            throw new InvalidDataException("Anachronic 的 launcher.json 过大，已保留原文件。");
+            throw new InvalidSetupConfig(path);
         try
         {
-            return JsonNode.Parse(File.ReadAllText(path)) as JsonObject
-                ?? throw new InvalidDataException("Anachronic 的 launcher.json 格式异常，已保留原文件。");
+            var config = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new InvalidSetupConfig(path);
+            _ = config.Count; // Materialize before use so duplicate keys are reported here.
+            return config;
         }
-        catch (JsonException ex)
-        { throw new InvalidDataException("无法读取 Anachronic 的 launcher.json，已保留原文件。", ex); }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        { throw new InvalidSetupConfig(path, ex); }
     }
 
     static bool SameAnachronicGame(JsonObject config, string game) =>
@@ -58,7 +62,7 @@ internal sealed partial class VodkaRuntime
 
     // Only called for a user-initiated setup. Never sign the user up for a licence,
     // mark preparation complete, or pass a play command to the upstream launcher.
-    internal ProcessStartInfo AnachronicSetup(VodkaBuild build, string game)
+    internal ProcessStartInfo AnachronicSetup(VodkaBuild build, string game, bool recoverInvalidConfig = false)
     {
         if (Engine != "anachronic" || Installed()?.Id != build.Id || !VerifyInstalled(build, default))
             throw new IOException("Anachronic 安装文件已变化，请先校验并修复。");
@@ -71,7 +75,23 @@ internal sealed partial class VodkaRuntime
             "fdfbf1de519aa895df7f1a72dc5c532365a13dbc60d1d0c5b77e8f153f88e892")
             throw new IOException("Anachronic 首次准备工具校验失败，请先修复安装。");
         string path = Path.Combine(dir, "launcher.json");
-        var config = AnachronicConfig(path);
+        JsonObject config;
+        try { config = AnachronicConfig(path); }
+        catch (InvalidSetupConfig) when (recoverInvalidConfig)
+        {
+            // Only an explicit recovery can replace malformed JSON. Keep the original
+            // in place until the new config is ready and preserve it in the same folder.
+            string unique = path + "." + Guid.NewGuid().ToString("N");
+            string temp = unique + ".tmp";
+            config = new JsonObject { ["game"] = Path.GetFullPath(game) };
+            LocalFiles.Save(temp, config);
+            try
+            {
+                LocalFiles.NoLinks(path);
+                File.Replace(temp, path, unique + ".invalid");
+            }
+            finally { File.Delete(temp); }
+        }
         if (!SameAnachronicGame(config, game))
         {
             config["game"] = Path.GetFullPath(game);

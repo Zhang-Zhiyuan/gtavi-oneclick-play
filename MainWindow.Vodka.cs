@@ -16,7 +16,7 @@ public partial class MainWindow
     bool VodkaSelected => EngineKey != "larp";
     string RuntimeKey => VodkaSelected ? EngineKey : "vodka";
     string EngineName => VodkaSelected ? VodkaRuntime.NameFor(RuntimeKey) : "LarpCity";
-    bool LocalPackageOnly => RuntimeKey is "tequila" or "emu";
+    bool LocalPackageOnly => VodkaRuntime.IsLocalOnly(RuntimeKey);
     bool UsesVodkaKeys => VodkaRuntime.UsesVodkaKeys(EngineKey);
     EnginePreferences EngineSettings => prefs.Profile(RuntimeKey);
     string previousEngine = "larp";
@@ -144,12 +144,18 @@ public partial class MainWindow
         finally { switchingEngines = false; }
     }
 
+    void ValidateVodkaLocation(VodkaRuntime runtime)
+    {
+        prefs.ValidateEngineRoot(runtime.Engine, runtime.Root);
+        runtime.ValidateLocation(RootBox.Text, GameBox.Text);
+    }
+
     void LoadVodkaFields()
     {
         settingsError = null;
         try
         {
-            Vodka.ValidateLocation(RootBox.Text, GameBox.Text);
+            ValidateVodkaLocation(Vodka);
             ShowPicture(VodkaProfile.Load(EngineRoot, EngineSettings, VodkaCard, RuntimeKey));
             savedPicture = loadedPicture;
             ShowDetails(EngineRoot);
@@ -240,7 +246,7 @@ public partial class MainWindow
         try
         {
             var runtime = Vodka;
-            runtime.ValidateLocation(RootBox.Text, GameBox.Text);
+            ValidateVodkaLocation(runtime);
             build = runtime.ReadInstalled(out damaged);
             ready = runtime.Ready(build);
             if (!prepared && ready && build != null && LocalFiles.GameExists(GameBox.Text))
@@ -252,7 +258,7 @@ public partial class MainWindow
         bool gameFound = LocalFiles.GameExists(GameBox.Text);
         bool olderRadeon = RuntimeKey == "vodka" && card?.Platform == GpuPlatform.Amd && build != null && ReleaseInfo.CompareVersions(build.Tag, "v0.7.1") < 0;
         string? frameIssue = ready && build != null && card != null
-            ? VodkaRuntime.FrameIssue(build, VodkaRuntime.FrameMode(VodkaProfile.FrameOption(PictureFromControls()), card)) : null;
+            ? Vodka.FrameIssue(build, VodkaRuntime.FrameMode(VodkaProfile.FrameOption(PictureFromControls()), card)) : null;
         int compare = offer != null && build != null ? ReleaseInfo.CompareVersions(offer.Tag, build.Tag) : 0;
         bool conflict = offer != null && build != null && VodkaRuntime.DifferentArchive(build, offer);
         LocalVersion.Text = build?.Tag ?? (damaged ? "待修复" : "未安装");
@@ -344,8 +350,8 @@ public partial class MainWindow
         if (VodkaRuntime.Unsupported(VodkaCard, RuntimeKey) is {} error) { Status(error, true); return; }
         // Pin the version displayed when clicked, even if a check is still running.
         var known = pinned ?? VodkaRuntime.Offer(RuntimeKey, vodkaOffer);
-        archive ??= VodkaRuntime.AdjacentArchive(RuntimeKey, known);
-        if (archive == null && LocalPackageOnly && !vodkaReady)
+        var adjacent = archive == null ? VodkaRuntime.AdjacentArchive(RuntimeKey, known) : null;
+        if (archive == null && adjacent == null && LocalPackageOnly && !vodkaReady)
         {
             await PickVodkaZip();
             return;
@@ -354,17 +360,18 @@ public partial class MainWindow
         {
             // A local ZIP is already pinned to the version shown when the picker opened.
             // Do not discard it when a background release check is still pending.
-            if (known == null || (archive == null && known != Releases.BundledVodka)) return;
+            if (known == null || (archive == null && adjacent == null && known != Releases.BundledVodka)) return;
             vodkaChecking = null;
             pending.Cancel();
         }
         await Work(async (progress, ct) => {
             var runtime = Vodka;
             string larp = RootBox.Text, game = GameBox.Text;
+            ValidateVodkaLocation(runtime);
             var selected = VodkaKeyboardRequest();
             var card = VodkaCard!;
             StorePreferences();
-            var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct, archive, prefs.VodkaAutoClean), ct);
+            var offer = await Task.Run(() => runtime.Install(known, larp, game, card, progress, ct, archive, prefs.VodkaAutoClean, adjacent), ct);
             if (known == null && offer != null) { vodkaOffer = offer; vodkaChecked = DateTimeOffset.UtcNow; vodkaError = null; }
             progress.Report(new("正在连接共享存档…"));
             await Task.Run(() => SharedSaves.Connect(larp, runtime, game, ct), ct);
@@ -381,14 +388,23 @@ public partial class MainWindow
         {
             var runtime = Vodka;
             string game = GameBox.Text;
-            runtime.ValidateLocation(RootBox.Text, game);
+            ValidateVodkaLocation(runtime);
             if (!LocalFiles.GameExists(game)) throw new IOException(VodkaMissingGame);
             if (VodkaRuntime.Unsupported(VodkaCard, RuntimeKey) is {} error) throw new IOException(error);
             using var guard = runtime.Lock();
             runtime.RequireStopped();
             var build = runtime.Installed() ?? throw new IOException("请先部署 Anachronic。");
             progress.Report(new("正在核对 Anachronic 首次准备工具…"));
-            var setup = await Task.Run(() => runtime.AnachronicSetup(build, game), ct);
+            System.Diagnostics.ProcessStartInfo setup;
+            try { setup = await Task.Run(() => runtime.AnachronicSetup(build, game), ct); }
+            catch (VodkaRuntime.InvalidSetupConfig ex)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (MessageBox.Show(this, ex.Message + "\n\n是否保留损坏文件并重新创建配置？原文件将以 .invalid 结尾保存在原目录。需要在 Get Ready 中重新确认许可和准备游戏。",
+                    "恢复 Anachronic 准备配置", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    throw;
+                setup = await Task.Run(() => runtime.AnachronicSetup(build, game, recoverInvalidConfig:true), ct);
+            }
             ct.ThrowIfCancellationRequested();
             using var child = System.Diagnostics.Process.Start(setup) ?? throw new IOException("未能打开 Anachronic。");
             progress.Report(new("请在 Get Ready 完成准备后关闭上游窗口，回到一键玩启动。取消等待不会关闭上游程序。"));
@@ -496,7 +512,7 @@ public partial class MainWindow
             if (Directory.Exists(VodkaRootBox.Text)) dialog.InitialDirectory = VodkaRootBox.Text;
             if (dialog.ShowDialog(this) != true) return;
             var runtime = new VodkaRuntime(dialog.FolderName, releases.Feed, RuntimeKey);
-            runtime.ValidateLocation(RootBox.Text, GameBox.Text);
+            ValidateVodkaLocation(runtime);
             VodkaRootBox.Text = runtime.Root; LoadVodkaFields(); StorePreferences(); Refresh();
         }
         catch (Exception ex) { Status(ex.Message, true); }

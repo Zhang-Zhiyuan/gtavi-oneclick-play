@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using LarpManager;
@@ -124,6 +125,39 @@ internal static partial class VodkaChecks
             UI<TextBlock>("OnlineVersion").Text == (Releases.BundledVodka?.Tag ?? "待检查"), "returning to VODKA restores both unsaved controls and source");
         win.Close();
         PortableInputFlags(Path.Combine(root, "key-tests"), service);
+        ContinuedArchiveSelection(Path.Combine(root,"continued-zip"), game);
+    }
+
+    static void ContinuedArchiveSelection(string home, string game)
+    {
+        var source = new Source { Restriction = System.Net.HttpStatusCode.UnavailableForLegalReasons };
+        using var http = new HttpClient(source);
+        var runtime = new VodkaRuntime(Path.Combine(home,"continued"),new GitHubReleases(http),"continued");
+        string larp = Path.Combine(home,"larp");
+        var pin = VodkaRuntime.Baseline("continued")!;
+        string file = Path.Combine(home,"optional",pin.Name);
+        LocalFiles.Text(file,"new");
+        var offer = pin with { Tag="v9.8.7", Bytes=3, Sha256=LocalFiles.Hash(file) };
+        Check(VodkaRuntime.AdjacentArchive("continued",offer,home)==file && VodkaRuntime.MatchesArchive(file,offer),
+            "a newer Continued package with the unchanged filename is reusable offline");
+        foreach (string stale in new[]{"old","truncated"})
+        {
+            LocalFiles.Text(file,stale);
+            Reject(()=>runtime.Install(offer,larp,game,Old,new Quiet(),default,file).GetAwaiter().GetResult(),
+                "an explicitly selected stale Continued archive is rejected");
+            Check(source.Requests==0 && runtime.Installed()==null,"manual import never falls back to downloading");
+            try
+            {
+                runtime.Install(offer,larp,game,Old,new Quiet(),default,adjacentArchive:file).GetAwaiter().GetResult();
+                throw new Exception("unexpected deployment from stale Continued archive");
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode==System.Net.HttpStatusCode.UnavailableForLegalReasons)
+            {
+                Check(source.Requests==1 && runtime.Installed()==null && File.ReadAllText(file)==stale,
+                    "unmatched optional Continued archive is ignored and preserved for length "+stale.Length);
+            }
+            source.Requests=0;
+        }
     }
 
     static void PortableInputFlags(string root, Releases service)
@@ -176,7 +210,7 @@ internal static partial class VodkaChecks
                 Check(VodkaRuntime.AdjacentArchive(key,pin,home)==adjacent,key+" detects an adjacent candidate");
                 Reject(()=>runtime.Install(pin,larp,game,Old,quiet,default,adjacent).GetAwaiter().GetResult(),
                     key+" invalid adjacent file cannot activate an installation");
-                runtime.Install(pin,larp,game,Old,quiet,default,archive).GetAwaiter().GetResult();
+                runtime.Install(pin,larp,game,Old,quiet,default,adjacentArchive:archive).GetAwaiter().GetResult();
                 var active = runtime.Installed()!;
                 Check(runtime.Ready(active) && LocalFiles.Hash(archive)==active.ArchiveHash, key+" deploys the real archive");
                 Check(!new VodkaRuntime(runtime.Root,service.Feed).Managed, key+" refuses another engine's marker");
@@ -228,6 +262,15 @@ internal static partial class VodkaChecks
                     LocalFiles.Text(Path.Combine(runtime.BuildPath(active),@"runner\controls.ini"),"move_left = N\n");
                 }
                 File.WriteAllText(runtime.Executable(active),"integrity-test");
+                if (key is "tequila" or "emu")
+                {
+                    var source=new Source { Offline=true };
+                    using var http=new HttpClient(source);
+                    var local=new VodkaRuntime(runtime.Root,new GitHubReleases(http),key);
+                    Reject(()=>local.Install(pin,larp,game,Old,quiet,default).GetAwaiter().GetResult(),
+                        key+" damaged files require a local archive");
+                    Check(source.Requests==0 && local.Installed()?.Id==active.Id,key+" offline repair never contacts a renamed project");
+                }
                 runtime.Install(pin,larp,game,Old,quiet,default,archive).GetAwaiter().GetResult();
                 Check(runtime.Installed()!.Id!=active.Id && runtime.Ready(runtime.Installed()),key+" repairs the damaged executable");
                 if (key is "tequila" or "emu")

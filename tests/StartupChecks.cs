@@ -9,8 +9,36 @@ internal static class StartupChecks
         Console.WriteLine("PASS " + name);
     }
 
+    static void EngineRootChecks(string home)
+    {
+        var prefs = new Preferences();
+        string parent = Path.Combine(home, "engines");
+        string[] engines = { "larp", "vodka", "continued", "anachronic", "clancy", "lmb", "tequila", "emu" };
+        bool Allowed(string engine, string path)
+        {
+            try { prefs.ValidateEngineRoot(engine, path); return true; }
+            catch (IOException) { return false; }
+        }
+        foreach (string owner in engines)
+        {
+            string root = Path.Combine(parent, owner);
+            if (owner == "larp") prefs.InstallRoot = root;
+            else prefs.Profile(owner).VodkaRoot = root;
+            Check(Allowed(owner, root) && Allowed(owner, Path.Combine(root, "new")) &&
+                  engines.Where(key => key != owner).All(key =>
+                      !Allowed(key, root.ToUpperInvariant() + Path.DirectorySeparatorChar) &&
+                      !Allowed(key, Path.Combine(root, "builds", "empty")) &&
+                      !Allowed(key, parent) && Allowed(key, root + "-other") && Allowed(key, "")),
+                $"{owner} reserves only its own directory tree against every other engine");
+            if (owner == "larp") prefs.InstallRoot = "";
+            else prefs.Profile(owner).VodkaRoot = "";
+            Check(engines.All(key => Allowed(key, root)), $"clearing {owner} releases its directory");
+        }
+    }
+
     internal static void Run(string home)
     {
+        EngineRootChecks(home);
         Check(GameWindow.IsInputIndicator("UAC_InputIndicatorOverlayWnd") &&
               GameWindow.IsInputIndicator("UAC Input Indicator") &&
               !GameWindow.IsInputIndicator("sgaWindowClass") &&

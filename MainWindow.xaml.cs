@@ -781,6 +781,8 @@ public partial class MainWindow : Window
     void StorePreferences(bool saveVodka=false)
     {
         var next = ReadPreferences(saveVodka:saveVodka);
+        // Switching engines can propose a default folder without opening the picker.
+        if (VodkaSelected) next.ValidateEngineRoot(EngineKey, VodkaRootBox.Text);
         next.Store(preferencesFolder);
         prefs=next;
     }
@@ -912,9 +914,7 @@ public partial class MainWindow : Window
             var path=LocalFiles.BasePath(dialog.FolderName);
             if(component)
             {
-                foreach (var other in new[] { VodkaRootBox.Text, prefs.VodkaRoot, prefs.Lmb.VodkaRoot, prefs.Tequila.VodkaRoot, prefs.Emu.VodkaRoot })
-                    if (!string.IsNullOrWhiteSpace(other) && VodkaRuntime.Overlap(path, other))
-                        throw new IOException("不同引擎需要各自独立的安装目录。");
+                prefs.ValidateEngineRoot("larp", path);
                 LocalFiles.ValidateInstallRoot(path);RootBox.Text=path;
                 GameBox.Text=LocalFiles.GameAt(path)??GameBox.Text;
                 LoadInstallation();LoadOffer();Refresh();if(networkOnLoad)_=CheckOnline();

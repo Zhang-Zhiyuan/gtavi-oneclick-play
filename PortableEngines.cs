@@ -11,6 +11,7 @@ internal sealed partial class VodkaRuntime
     internal static bool UsesVodkaKeys(string? engine) => engine is "vodka" or "continued" or "anachronic";
     internal bool UsesControlsIni => !UsesVodkaKeys(Engine);
     internal static bool IsPortable(string? engine) => engine is "lmb" or "tequila" or "emu" or "clancy" or "anachronic";
+    internal static bool IsLocalOnly(string engine) => engine is "tequila" or "emu";
     internal static bool IsAlternate(string? engine) => UsesVodkaKeys(engine) || IsPortable(engine);
     internal static bool IsWorker(string arg) => arg.StartsWith("--run-", StringComparison.Ordinal) && IsAlternate(arg[6..]);
     internal static bool SupportsLazy(string engine) => engine is "vodka" or "continued" or "lmb";
@@ -70,14 +71,18 @@ internal sealed partial class VodkaRuntime
     // The former TEQUILA repository has an unrelated tag sequence and binary layout.
     internal static bool NativeSetup(string engine, string tag) => engine == "lmb" && ReleaseInfo.CompareVersions(tag, "v0.9.0") >= 0;
 
-    // An adjacent ZIP is only a candidate. Install verifies the size and digest
-    // before staging and hashes the staged copy again before extraction.
+    // UI hint only. In particular, every Continued version has the same filename.
+    // The installation worker checks the bytes before preferring this over a download.
     internal static string? AdjacentArchive(string engine, GitHubAsset? offer, string? folder = null)
     {
         if (engine == "vodka" || !IsAlternate(engine) || offer == null || !ValidTag(offer.Tag) || offer.Name != Package(engine, offer.Tag)) return null;
         string path = Path.Combine(folder ?? AppContext.BaseDirectory, "optional", offer.Name);
         return File.Exists(path) ? path : null;
     }
+
+    internal static bool MatchesArchive(string path, GitHubAsset offer) =>
+        new FileInfo(path) is { Exists:true } file && file.Length == offer.Bytes &&
+        string.Equals(LocalFiles.Hash(path), offer.Sha256, StringComparison.OrdinalIgnoreCase);
 
     internal static GitHubAsset? Offer(string engine, GitHubAsset? online)
     {
@@ -88,7 +93,7 @@ internal sealed partial class VodkaRuntime
             !GitHubReleases.ValidHash(online.Sha256) || online.Bytes <= 0 || online.Bytes > GitHubReleases.MaxAsset ||
             online.Tag == pin.Tag && (online.Bytes != pin.Bytes || !pin.Sha256.Equals(online.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"{NameFor(engine)} 完整包与发布记录不匹配。");
-        if (NativeSetup(engine, online.Tag) || engine == "tequila") return pin;
+        if (NativeSetup(engine, online.Tag) || IsLocalOnly(engine)) return pin;
         return online;
     }
     static string RunnerFor(string engine) => engine switch

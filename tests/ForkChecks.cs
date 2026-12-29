@@ -121,6 +121,7 @@ internal static partial class VodkaChecks
                 var runtime=new VodkaRuntime(Path.Combine(home,id),service.Feed,id);
                 var pin=VodkaRuntime.Baseline(id)!;
                 string archive=Path.Combine(packages,id,pin.Name);
+                if (!File.Exists(archive)) archive=Path.Combine(packages,pin.Name);
                 void Install()=>runtime.Install(pin,root,game,Old,quiet,default,archive).GetAwaiter().GetResult();
                 Install();
                 var active=runtime.Installed()!;
@@ -141,6 +142,19 @@ internal static partial class VodkaChecks
                         !runtime.AnachronicPrepared(active,game) && !File.ReadAllText(Path.Combine(dir,"launcher.json")).Contains("accepted"),
                         "setup leaves the license decision to the user");
                     Reject(()=>runtime.Command(active,game,"series-x","1920x1080","off",Old),"blocked launch before preparation");
+                    string config=Path.Combine(dir,"launcher.json");
+                    foreach(string damaged in new[]{"{", "{\"accepted\":false,\"accepted\":true}", new string('x',1024*1024+1)})
+                    {
+                        LocalFiles.Text(config,damaged);
+                        Reject(()=>runtime.AnachronicSetup(active,game),"damaged setup config needs explicit recovery");
+                        Check(File.ReadAllText(config)==damaged && !runtime.AnachronicPrepared(active,game),
+                            "declining recovery leaves config unchanged");
+                        runtime.AnachronicSetup(active,game,recoverInvalidConfig:true);
+                        var fresh=LocalFiles.Read<Dictionary<string,string>>(config);
+                        Check(fresh.Count==1 && fresh["game"]==game &&
+                            Directory.EnumerateFiles(dir,"launcher.json.*.invalid").Any(f=>File.ReadAllText(f)==damaged),
+                            "setup recovery keeps the original and never grants consent");
+                    }
                     // Simulated result in the test directory. No third-party installer or game runs here.
                     LocalFiles.Save(Path.Combine(dir,"launcher.json"),new {game,accepted=true,made="1.0.3"});
                     foreach (string leaf in new[]{ "larp.exe","render.pack",@"D3D12\D3D12Core.dll",@"dlss\nvngx_dlss.dll",@"dlss\nvngx_dlssd.dll",
@@ -165,6 +179,38 @@ internal static partial class VodkaChecks
                 }
                 Install();
                 Check(runtime.Installed()?.Id==active.Id,id+" verifies without reinstalling");
+                if (id is "anachronic" or "clancy")
+                {
+                    runtime.Install(pin,root,game,Ada,quiet,default,archive).GetAwaiter().GetResult();
+                    Check(runtime.Installed()?.Id==active.Id && (id!="anachronic" || runtime.AnachronicPrepared(active,game)),
+                        id+" verification preserves prepared files when changing from RTX 20 to RTX 40");
+                    var prior=active with { LegacyFrames=false };
+                    LocalFiles.Save(Path.Combine(runtime.Root,"active.json"),prior);
+                    Install();
+                    Check(runtime.Installed()?.Id==active.Id && runtime.FrameIssue(prior,"community2")==null &&
+                        (id!="anachronic" || runtime.AnachronicPrepared(prior,game)),
+                        id+" previous official-only installation can resolve its external provider on RTX 20");
+                }
+                if (id=="clancy")
+                {
+                    string dir=runtime.BuildPath(active);
+                    string shaders=Path.Combine(dir,@"bin\shader-replace");
+                    Directory.Move(shaders,shaders+".test");
+                    Check(!runtime.Ready(active),"Clancy cannot launch when its shader directory is missing");
+                    string empty=Path.Combine(shaders,"empty.dxil");
+                    LocalFiles.Text(empty,"");
+                    Check(!runtime.Ready(active),"Clancy rejects an empty shader set");
+                    File.Delete(empty);
+                    Directory.Delete(shaders);
+                    Directory.Move(shaders+".test",shaders);
+                    string list=Path.Combine(dir,".oneclick-files.json");
+                    var files=LocalFiles.Read<Dictionary<string,string>>(list);
+                    LocalFiles.Save(list,files.Where(p=>!p.Key.EndsWith(".dxil",StringComparison.OrdinalIgnoreCase))
+                        .ToDictionary(p=>p.Key,p=>p.Value));
+                    Install();
+                    Check(runtime.Installed()?.Id!=active.Id && runtime.Ready(runtime.Installed()),
+                        "Clancy repairs a manifest without shader entries");
+                }
             }
         }
         finally

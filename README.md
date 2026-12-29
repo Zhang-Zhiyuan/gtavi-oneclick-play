@@ -19,6 +19,10 @@
 
 顶部选择引擎，再到「安装与恢复」查看可用版本。可选包与启动器分开存放，按需下载。可将表中原名 ZIP 放在启动器旁的 `optional` 文件夹，点击「校验并部署」，也可用「使用本地完整包」选择文件。启动器核对包类型、大小和 SHA-256，跳过预发布、增量补丁和安装器。
 
+各引擎请使用独立目录，避免共用同一路径或将一个引擎放进另一个引擎的子目录。切换引擎时游戏进度仍默认共享。
+
+Vodka Continued 不同版本的 ZIP 文件同名。自动部署时，如果 `optional` 里的包和所选版本不匹配，启动器会保留原文件并在线获取所选版本。手动导入时遇到不匹配的包会停止，不会自动下载。TEQUILA 和 EMU-XBOX 的部署与修复仅使用校验通过的本地包。
+
 | 引擎 | 首次部署的完整包 | 画面和操作 |
 | --- | --- | --- |
 | [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases) | `vodka-continued-win64.zip`，1.1.4 约 37 MiB | 使用 Legacy 渲染器。支持 F2 键位对照、按需编译、社区 2× 至 4×。暂不启动 Native 渲染器或联机模组。 |
@@ -31,6 +35,8 @@
 **Vodka Continued** 和 **Anachronic** 由不同的社区团队维护，两者都在独立目录部署。更新器分别核对项目、稳定版标签、文件名、大小与校验值。Continued 的 SDL3 与 MFG 组件按需要从已校验的本地文件或上游获取，离线部署可另备 `SDL3-3.4.20-win32-x64.zip` 和 `MFGUnlocker-v1.8.1.zip` 放在 `optional` 内。[Continued 1.1.4 发布说明](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.4) 提到 NVIDIA 621.47 驱动下有插帧崩溃反馈。建议先试 2×，如果遇到闪退，先关闭插帧排查。
 
 **Anachronic 首次准备**　建议使用 Windows 11 24H2 或更新版本，并预留约 25 GB。选好游戏目录后，点「一键部署」和「打开首次准备」。在 Get Ready 查看并自行决定是否接受许可，点 Start 完成准备。退出上游窗口，再回到一键玩点「保存并启动游戏」，以使用共享存档和修改器。若提示缺少 FSR 或 MFG-Unlocker，在「管理准备文件」里的 Runtimes 安装对应组件。切换游戏目录或更新版本后可能需要再次准备。一键玩不会自动接受许可或清除上游生成的本机数据。
+
+**Anachronic 准备配置损坏时**　点「打开首次准备」，确认恢复后原配置会以 `.invalid` 结尾保存在原目录。新配置只记录游戏路径，许可仍需在 Get Ready 中自行确认。更换显卡后校验同版本的完整安装会保留已生成的准备文件。
 
 **LMB 版本选择**　启动器支持 0.8.1 便携版。[0.9 系列](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.0) 需要使用上游原生安装向导转换游戏并准备纹理，首次约需 65 GB 可用空间。启动器会显示版本变化，保留现有便携版，不会自动转换文件。
 
@@ -289,7 +295,7 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
 准备好上述组件后，追加 `-- --runtimes` 可测试离线部署、平台切换、原生修改器加载、社区插帧、帧率设置和还原。
-追加 `-- --fork-live` 可核验三个新增项目的正式版元数据和下载包。追加 `-- --fork-packages <目录>` 会读取该目录下 `continued`、`anachronic`、`clancy` 三个子目录里的基准版本 ZIP，在临时目录测试部署与启动参数。Continued 的运行库可联网获取。测试仅模拟 Anachronic 本机准备结果，不运行游戏。
+追加 `-- --fork-live` 可核验三个新增项目的正式版元数据和下载包。追加 `-- --fork-packages <目录>` 可直接使用启动器旁的 `optional` 目录，也可以将基准版本 ZIP 放在 `continued`、`anachronic`、`clancy` 子目录中。测试会在临时目录验证部署、修复与启动参数。Continued 的运行库可联网获取。测试仅模拟 Anachronic 本机准备结果，不运行游戏。
 
 正式版不打包启动器的体感组件。相关源码和测试保留在项目中，详见[开发构建说明](gyro/README.md)和 [SDL 许可](gyro/NOTICE.txt)。
 
