@@ -113,6 +113,23 @@ internal static class TrainerSpawnChecks
         TrainerMenuKey.PrepareForLaunch(home, true);
         Check(TrainerMenuKey.Read(home, true).ExplicitF2 && !TrainerMenuKey.Read(home).ExplicitF2 &&
               File.ReadAllText(path).EndsWith("clean_key=0x71\n"), "manual F2 shows a warning only for the VODKA host");
+        var hook = Path.Combine(StoryTrainer.Folder(home), "mods", "ViceHook.ini");
+        File.WriteAllText(path, "menu_key=Insert\n");
+        Check(TrainerMenuKey.Effective(home) == "F4", "Insert is reserved for ViceHook reload by default");
+        File.WriteAllText(hook, "[keys]\nreload_key=Home\nconsole_key=0x73\n");
+        Check(TrainerMenuKey.Effective(home) == "Insert", "moving ViceHook reload frees a custom Insert shortcut");
+        File.WriteAllText(path, TrainerMenuKey.Defaults);
+        Check(TrainerMenuKey.Effective(home) == "F12" && TrainerMenuKey.Read(home, "clancy").Key == "F7",
+            "menu fallback skips both ViceHook keys and follows the active host");
+        File.WriteAllText(hook, "[keys]\nreload_key=F1\n");
+        TrainerMenuKey.PrepareForLaunch(home, true);
+        Check(File.ReadAllText(path).Contains("ghost_key=none\n"), "guide preparation leaves ViceHook's F1 alone");
+        File.WriteAllText(hook, "[keys]\nreload_key=0x71\n");
+        File.WriteAllText(path, TrainerMenuKey.Defaults);
+        TrainerMenuKey.PrepareForLaunch(home, true);
+        Check(TrainerMenuKey.Read(home, true).ExplicitF2 && File.ReadAllText(path) == TrainerMenuKey.Defaults,
+            "manual ViceHook F2 is reported without changing the automatic menu keys");
+        File.Delete(hook);
         File.WriteAllText(path, TrainerMenuKey.Defaults);
         Check(TrainerMenuKey.Read(home) is { PadCombo: "RB + 十字键左", PadWindow: 150, WeaponCount: 0 },
             "default controller hint includes the host's 150 ms window");
@@ -148,6 +165,12 @@ internal static class TrainerSpawnChecks
         var full = Enumerable.Range(1, 200).ToDictionary(n => "favthing." + n, n => $"weapon|{n:X8}|custom");
         try { TrainerFavorites.Missing(full).Lines(); throw new Exception("filled a full collection"); }
         catch (IOException) { Check(true, "manual fill refuses to hide items beyond the host limit"); }
+        full["favthing.201"] = "weapon|B46F4EFE|outside limit";
+        full["favthing.202"] = "vehicle|1|other kind";
+        File.WriteAllLines(path, full.Reverse().Select(row => row.Key + "=" + row.Value));
+        Check(TrainerMenuKey.Read(home).WeaponCount == 0, "favorites past the first 200 unique weapon slots are invisible even in a reordered file");
+        File.AppendAllText(path, "favthing.2=weapon|00000001|duplicate\n");
+        Check(TrainerMenuKey.Read(home).WeaponCount == 1, "duplicate IDs consume one weapon slot and free room for the next favorite");
         try { TrainerFavorites.Missing(new() { ["favthing.2147483647"]="vehicle|1|other" }).Lines(); throw new Exception("overflow"); }
         catch (IOException) { Check(true, "manual fill never wraps the last favorite ID"); }
         Check(File.ReadAllText(mailbox) == "foreign", "the retired developer mailbox is never touched");

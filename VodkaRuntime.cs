@@ -603,7 +603,8 @@ internal sealed partial class VodkaRuntime
     // Run under the installation lock. A saved fixed/dynamic plug-in preset
     // wins even over its environment multiplier. Route this child to a private
     // follow-game profile so VODKA can still step down on unsupported hardware.
-    internal static string? PrepareCommunityFrames(ProcessStartInfo start, string? trainerKey = null)
+    internal static string? PrepareCommunityFrames(ProcessStartInfo start, string? trainerKey = null,
+        IReadOnlySet<string>? hookKeys = null)
     {
         var env = start.Environment;
         if (!env.ContainsKey("LARP_MFG_UNLOCKER")) return null;
@@ -624,21 +625,22 @@ internal sealed partial class VodkaRuntime
         string runner = Path.GetFileName(start.FileName);
         if (runner.Equals(Path.GetFileName(ContinuedNativeRunner), StringComparison.OrdinalIgnoreCase)) return null;
         string folder = Path.GetDirectoryName(start.FileName) is { Length: > 0 } bin ? bin : start.WorkingDirectory;
-        return PrepareMfgMenu(folder, trainerKey, runner.Equals(RunnerFor("continued"), StringComparison.OrdinalIgnoreCase));
+        return PrepareMfgMenu(folder, trainerKey, runner.Equals(RunnerFor("continued"), StringComparison.OrdinalIgnoreCase), hookKeys);
     }
 
-    static bool KeepMfgKey(string value, string? trainerKey)
+    static bool KeepMfgKey(string value, string? trainerKey, IReadOnlySet<string>? hookKeys)
     {
         bool hex = value.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
         var style = hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer;
         if (!int.TryParse(value.AsSpan(hex ? 2 : 0), style, System.Globalization.CultureInfo.InvariantCulture, out int key) ||
             key is <= 0 or > 255 or 8) return false;
-        return trainerKey == null || (key != 0x2D && !TrainerMenuKey.MatchesVirtualKey(trainerKey, key));
+        return !TrainerMenuKey.MatchesVirtualKey(trainerKey, key) &&
+            !(hookKeys?.Any(name => TrainerMenuKey.MatchesVirtualKey(name, key)) ?? (trainerKey != null && key == 0x2D));
     }
 
     // The first-run panel reads its own INI beside the game runner, which
     // can differ from the working directory when a renderer is prepared.
-    static string? PrepareMfgMenu(string folder, string? trainerKey, bool useModFolder = false)
+    static string? PrepareMfgMenu(string folder, string? trainerKey, bool useModFolder, IReadOnlySet<string>? hookKeys)
     {
         string file = Path.Combine(folder, MfgMenu);
         LocalFiles.NoLinks(file);
@@ -664,15 +666,16 @@ internal sealed partial class VodkaRuntime
             // heading. Transcode marked Unicode files to its UTF-16LE format.
             bool transcode = encoding.GetPreamble().Length != 0 && encoding.CodePage != Encoding.Unicode.CodePage;
             if (transcode) encoding = Encoding.Unicode;
-            // ViceHook reloads plugins on Insert. Avoid that key when the
-            // story trainer is active, including profiles created by older launchers.
-            string toggle = trainerKey switch { null => "45", "Scroll Lock" => "19", _ => "145" };
+            // Insert, Scroll Lock, Pause, End, Page Down. The menu and the two
+            // configurable ViceHook actions can reserve three of these keys.
+            bool Available(string key) => KeepMfgKey(key, trainerKey, hookKeys);
+            string toggle = new[] { "45", "145", "19", "35", "34" }.First(Available);
             string updated = IniFile.UpdateWindowsProfile(prior, "Overlay", new(StringComparer.OrdinalIgnoreCase)
             {
                 ["FirstLaunchMenuShown"] = "1", ["ToggleKey"] = toggle
             }, (key, value) => key.Equals("FirstLaunchMenuShown", StringComparison.OrdinalIgnoreCase)
                 ? value == "1"
-                : KeepMfgKey(value, trainerKey));
+                : Available(value));
             if (updated == prior && !transcode) return null;
             LocalFiles.AtomicWrite(file, output =>
             {

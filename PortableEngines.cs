@@ -241,6 +241,6 @@ internal sealed partial class VodkaRuntime
         if (!Portable || !string.Equals(start.FileName, Executable(build), StringComparison.OrdinalIgnoreCase))
             throw new IOException("启动路径与安装记录不一致。");
         CommunityDlssg.PrepareForLaunch(Root, start);
-        return StoryTrainer.PreparePortable(root, start);
+        return SupportsTrainer(build, Engine) ? StoryTrainer.PreparePortable(root, start) : null;
     }
 }

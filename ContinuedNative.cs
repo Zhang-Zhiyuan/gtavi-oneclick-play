@@ -45,20 +45,58 @@ internal sealed partial class VodkaRuntime
 
     // MFG 1.8.1 derives its UI location from the game EXE. The hosted helper publishes
     // a new generation in 'current' only after it has finished preparing the shaders.
-    internal static string? PrepareContinuedNativeMenu(string nativeRoot, string? trainerKey)
+    static string? NativeGeneration(string nativeRoot)
+    {
+        string current = Path.Combine(nativeRoot, "current");
+        LocalFiles.NoLinks(current);
+        if (!File.Exists(current)) return null;
+        if (new FileInfo(current).Length > 1024) throw new InvalidDataException("Native 版本记录过大。");
+        string? id = File.ReadLines(current).FirstOrDefault();
+        if (id?.Length != 32 || !Guid.TryParseExact(id, "N", out _))
+            throw new InvalidDataException("Native 版本目录无效。");
+        string generation = LocalFiles.Inside(nativeRoot, id);
+        return HasBytes(Path.Combine(generation, "larp.exe")) ? generation : null;
+    }
+
+    // Capture this before the upstream helper can switch the current generation.
+    internal string? ContinuedMenuSource(VodkaBuild build)
+    {
+        if (Engine != "continued") return null;
+        try
+        {
+            var current = NativeGeneration(Path.Combine(CacheFor(build), "native"));
+            if (build.Rollback == null || current != null &&
+                (File.Exists(Path.Combine(current, "MFG-Unlocker", MfgMenu)) || File.Exists(Path.Combine(current, MfgMenu))))
+                return current;
+            return NativeGeneration(Path.Combine(CacheFor(build.Rollback), "native"));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        { return null; }
+    }
+
+    internal static string? PrepareContinuedNativeMenu(string nativeRoot, string? trainerKey, string? source = null,
+        IReadOnlySet<string>? hookKeys = null)
     {
         try
         {
-            string current = Path.Combine(nativeRoot, "current");
-            LocalFiles.NoLinks(current);
-            if (!File.Exists(current)) return null;
-            if (new FileInfo(current).Length > 1024) throw new InvalidDataException("Native 版本记录过大。");
-            string? id = File.ReadLines(current).FirstOrDefault();
-            if (id?.Length != 32 || !Guid.TryParseExact(id, "N", out _))
-                throw new InvalidDataException("Native 版本目录无效。");
-            string generation = LocalFiles.Inside(nativeRoot, id);
-            if (!HasBytes(Path.Combine(generation, "larp.exe"))) return null;
-            return PrepareMfgMenu(generation, trainerKey, useModFolder:true);
+            var generation = NativeGeneration(nativeRoot);
+            if (generation == null) return null;
+            if (source != null && !source.Equals(generation, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var name in new[] { MfgMenu, MfgLayout })
+                {
+                    string file = Path.Combine(generation, "MFG-Unlocker", name);
+                    LocalFiles.NoLinks(file);
+                    // A root INI is an import queued by MFG. Leave either existing form alone.
+                    if (File.Exists(file) || File.Exists(Path.Combine(generation, name))) continue;
+                    string prior = Path.Combine(source, "MFG-Unlocker", name);
+                    LocalFiles.NoLinks(prior);
+                    if (new FileInfo(prior) is not { Exists:true, Length: > 0 and <= 1048576 }) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.Copy(prior, file, overwrite:false);
+                }
+            }
+            return PrepareMfgMenu(generation, trainerKey, useModFolder:true, hookKeys);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {

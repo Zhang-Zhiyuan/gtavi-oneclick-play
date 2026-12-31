@@ -1,3 +1,4 @@
+using System.Net.Http;
 using LarpManager;
 
 internal static class ContinuedNativeChecks
@@ -16,7 +17,9 @@ internal static class ContinuedNativeChecks
         string game = Path.Combine(home, "游戏 目录");
         LocalFiles.Text(Path.Combine(larp, LocalFiles.PrivateFolder, "manager.json"), "{}");
         LocalFiles.Text(Path.Combine(game, LocalFiles.GameExe), "fixture");
-        var runtime = new VodkaRuntime(Path.Combine(home, "Continued"), new Releases(home).Feed, "continued");
+        using var http = new HttpClient(new OfflinePackageHandler(packages));
+        var service = new Releases(home, http);
+        var runtime = new VodkaRuntime(Path.Combine(home, "Continued"), service.Feed, "continued");
         var pin = VodkaRuntime.Baseline("continued")!;
         var archive = Path.Combine(packages, pin.Name);
         if (!File.Exists(archive)) archive = Path.Combine(packages, "continued", pin.Name);
@@ -42,7 +45,8 @@ internal static class ContinuedNativeChecks
         Check(env["LARP_FRAME_GENERATION"] == "2x" && env["LARP_MFG_UNLOCKER"] == Path.Combine(path, @"mfg\MFGUnlocker.dll") &&
             !env.ContainsKey("VODKA_PLAY_ONLINE") && !env.ContainsKey("SIXM_LAUNCH_JOIN") && !env.ContainsKey("VODKA_NATIVE_VISE"),
             "Native keeps Turing frame generation offline");
-        StoryTrainer.Install(larp, progress, default, vodka:runtime).GetAwaiter().GetResult();
+        using var trainerClient = OfflinePackageHandler.TrainerClient(packages);
+        StoryTrainer.Install(larp, progress, default, trainerClient, runtime).GetAwaiter().GetResult();
         string trainerIni=Path.Combine(StoryTrainer.Folder(larp),"mods","Kerosene","settings.ini");
         LocalFiles.Text(trainerIni,"menu_key=auto\nghost_key=auto\n");
         StoryTrainer.PrepareVodka(larp, runtime, build, native, reserveGuide:true);
@@ -53,7 +57,7 @@ internal static class ContinuedNativeChecks
         var app = new System.Windows.Application { ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown };
         var prefs = new Preferences { Engine="continued", InstallRoot=larp, GameDir=game };
         prefs.Profile("continued").VodkaRoot=runtime.Root;
-        var window = new MainWindow(prefs, new Releases(home), false, home, [gpu]);
+        var window = new MainWindow(prefs, service, false, home, [gpu]);
         var renderer = (System.Windows.Controls.ComboBox)window.FindName("RendererBox");
         var hint = (System.Windows.Controls.TextBlock)window.FindName("TrainerMenuHint");
         var key = (System.Windows.Controls.ComboBox)window.FindName("TrainerKeyBox");
@@ -84,6 +88,30 @@ internal static class ContinuedNativeChecks
         var overlay = IniFile.Read(menu, "Overlay");
         Check(warning == null && overlay["FirstLaunchMenuShown"] == "1" && overlay["Opacity"] == "0.8" &&
             overlay["ToggleKey"] == "145", "Native hides the first-run MFG panel in the generated game folder");
+        var nextBuild = build with { CacheId = Guid.NewGuid().ToString("N"), Id = Guid.NewGuid().ToString("N"), Rollback = build };
+        string nextRoot = Path.Combine(runtime.CacheFor(nextBuild),"native");
+        string? prior = runtime.ContinuedMenuSource(nextBuild);
+        string nextId = Guid.NewGuid().ToString("N");
+        string newMenu = Path.Combine(nextRoot,nextId,"MFG-Unlocker","RTX40MFG-UI.ini");
+        string newLayout = Path.Combine(Path.GetDirectoryName(newMenu)!,"RTX40MFG-UI-layout.ini");
+        LocalFiles.Text(menu,"[Overlay]\nToggleKey=119\nOpacity=0.65\n");
+        LocalFiles.Text(Path.Combine(Path.GetDirectoryName(menu)!,"RTX40MFG-UI-layout.ini"),"position=77");
+        Check(prior == Path.Combine(root,id) && VodkaRuntime.PrepareContinuedNativeMenu(nextRoot,"Home",prior)==null &&
+            !Directory.Exists(nextRoot),"pending Native updates leave the new cache untouched");
+        LocalFiles.Text(Path.Combine(nextRoot,"current"), nextId);
+        LocalFiles.Text(Path.Combine(nextRoot,nextId,"larp.exe"),"fixture");
+        Check(runtime.ContinuedMenuSource(nextBuild) == prior,
+            "an existing Native generation first used without MFG can still import the old menu");
+        Check(VodkaRuntime.PrepareContinuedNativeMenu(nextRoot,"Home",prior)==null &&
+            IniFile.Read(newMenu,"Overlay")["ToggleKey"]=="119" && IniFile.Read(newMenu,"Overlay")["Opacity"]=="0.65" &&
+            File.ReadAllText(newLayout)=="position=77" && !File.Exists(Path.Combine(nextRoot,nextId,"RTX40MFG-UI.ini")),
+            "new Native generations inherit only the previous overlay settings and layout");
+        LocalFiles.Text(newMenu,"[Overlay]\nToggleKey=118\n");
+        LocalFiles.Text(newLayout,"position=88");
+        Check(VodkaRuntime.PrepareContinuedNativeMenu(nextRoot,"Home",prior)==null &&
+            IniFile.Read(newMenu,"Overlay")["ToggleKey"]=="118" && File.ReadAllText(newLayout)=="position=88" &&
+            IniFile.Read(menu,"Overlay")["ToggleKey"]=="119" && runtime.ContinuedMenuSource(nextBuild)==Path.Combine(nextRoot,nextId),
+            "a second preparation keeps the new customization and the old generation independent");
         foreach (var model in new[] { "RTX 4080", "RTX 5070" })
         {
             var cmd = runtime.Command(build, game, "series-x", "auto", "community2", new(model, GpuPlatform.Nvidia),

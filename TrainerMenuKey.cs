@@ -72,6 +72,7 @@ internal static partial class TrainerMenuKey
     ];
     static readonly Dictionary<int,string> CustomKeys = new(Keys)
     {
+        [0x2d] = "Insert",
         [0x71] = "F2", [0x69] = "Num 9", [0x6e] = "Num .", [0xba] = ";", [0xde] = "'", [0xbc] = ",",
         [0xbe] = ".", [0xbf] = "/", [0xdb] = "[", [0xdd] = "]", [0xbb] = "="
     };
@@ -96,6 +97,20 @@ internal static partial class TrainerMenuKey
     }
     internal static bool MatchesVirtualKey(string? menuKey, int vk) =>
         menuKey != null && CustomKeys.TryGetValue(vk, out var key) && key.Equals(menuKey, StringComparison.OrdinalIgnoreCase);
+    // ViceHook consumes these keys before Kerosene sees them. Its own file
+    // lives beside ViceHook.dll, separate from the menu's settings.ini.
+    internal static HashSet<string> ViceHookKeys(string root)
+    {
+        string path = Path.Combine(StoryTrainer.Folder(root), "mods", "ViceHook.ini");
+        LocalFiles.NoLinks(path);
+        var cfg = IniFile.Read(path, "keys");
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (Normalize(cfg.GetValueOrDefault("console_key"), victory: true) is string console) keys.Add(console);
+        var reload = cfg.GetValueOrDefault("reload_key", "Insert");
+        if (!reload.Equals("none", StringComparison.OrdinalIgnoreCase))
+            keys.Add(Normalize(reload, victory: true) ?? "Insert");
+        return keys;
+    }
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
     // Kerosene 0.10.1's visual settings writer prepends this header directly to
     // the first assignment. Its INI implementation retains unknown keys in order.
@@ -189,7 +204,7 @@ internal static partial class TrainerMenuKey
         string path = Settings(root);
         var original = Contents(path, out bool bom, requireReadable: false);
         var repaired = RecoverVisualHeader(original, protect: true);
-        if (reserveGuide && !UnsupportedEncoding(repaired)) repaired = ReserveGuideKey(repaired);
+        if (reserveGuide && !UnsupportedEncoding(repaired)) repaired = ReserveGuideKey(repaired, ViceHookKeys(root));
         if (original != repaired) Write(path, repaired, bom);
         if (start != null)
         {
@@ -199,10 +214,9 @@ internal static partial class TrainerMenuKey
         }
     }
 
-    static string ReserveGuideKey(string text)
+    static string ReserveGuideKey(string text, HashSet<string> taken)
     {
         var cfg = Values(text);
-        var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (string name in Other.Prepend("menu_key"))
             if (Normalize(cfg.GetValueOrDefault(name)) is string key && key is not ("[" or "]")) taken.Add(key);
         if (taken.Contains("F2")) return text; // A manual choice takes precedence. The UI explains the conflict.
@@ -257,20 +271,23 @@ internal static partial class TrainerMenuKey
         bool vodka = UsesVodkaHotkeys(engine, nativeRenderer);
         bool victory = engine is "clancy" or "emu";
         string path = Settings(root);
-        var cfg = Values(RecoverVisualHeader(Contents(path, out _), protect: false));
-        if (!File.Exists(path)) return new(Default, true, WeaponCount: TrainerFavorites.Total);
+        var text = Contents(path, out _);
+        var cfg = Values(File.Exists(path) ? RecoverVisualHeader(text, protect: false) : FreshSettings);
+        var reserved = ViceHookKeys(root);
         var key = Normalize(cfg.GetValueOrDefault("menu_key"), victory);
-        if ((!vodka && !victory && key == "F2") || (vodka && key is "[" or "]")) key = null;
+        if ((!vodka && !victory && key == "F2") || (vodka && key is "[" or "]") ||
+            (key != null && reserved.Contains(key))) key = null;
         var candidates = victory ? VictoryAutomatic : Automatic;
         key ??= candidates.FirstOrDefault(candidate => (vodka || victory || candidate != "F2") &&
-            !Other.Any(id => Normalize(cfg.GetValueOrDefault(id), victory) == candidate)) ?? candidates[0];
+            !reserved.Contains(candidate) && !Other.Any(id => Normalize(cfg.GetValueOrDefault(id), victory) == candidate)) ?? candidates[0];
         bool enabled = Number(cfg.GetValueOrDefault("addons_enabled", ""), 1) != 0;
         var disabled = cfg.GetValueOrDefault("addon_disabled", "").Split(',');
         string? pad = Number(cfg.GetValueOrDefault("pad_input", ""), 1) == 0 ? null : PadCombo(cfg.GetValueOrDefault("menu_pad", ""));
         return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"),
             pad, Math.Max(0, Number(cfg.GetValueOrDefault("pad_combo_window", ""), 150)),
             TrainerFavorites.Total - TrainerFavorites.Missing(cfg).Count,
-            vodka && VodkaRuntime.UsesVodkaKeys(engine) && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
+            VodkaRuntime.UsesVodkaKeys(engine) && (reserved.Contains("F2") ||
+                vodka && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2")), ReadAim(cfg));
     }
     internal static string Effective(string root) => Read(root).Key;
 
@@ -309,7 +326,7 @@ internal static partial class TrainerMenuKey
         // settings file. An existing empty collection, however, is intentional.
         string repaired = File.Exists(path) ? RecoverVisualHeader(original, protect: false) : FreshSettings;
         var cfg = Values(repaired);
-        if (Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == key))
+        if (ViceHookKeys(root).Contains(key) || Other.Any(id => Normalize(cfg.GetValueOrDefault(id)) == key))
             throw new IOException(key + " 已被修改器中的其他操作使用，请另选呼出键。");
         if (cfg.GetValueOrDefault("menu_key") != key) repaired = WithSetting(repaired, "menu_key", key);
         if (original != repaired) Write(path, repaired, bom);

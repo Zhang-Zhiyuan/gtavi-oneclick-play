@@ -55,7 +55,7 @@ Clancy、LMB、TEQUILA 和 EMU-XBOX 在部署及启动时按选项同步 LarpCit
 
 **使用 VODKA**　顶部选择「VODKA」，指定游戏本体目录和单独的 VODKA 目录，点「一键部署」。在「画面设置」调节预设、光追、插帧和帧率，再到「启动与监控 · 修改器」选择输入、语言和性能面板，点「保存并启动游戏」。[VODKA 官方稳定版](https://git.vodka.build/skuza/vodka/releases/latest)
 
-**VODKA 社区插帧**　RTX 20 / 30 系选择社区 DLSS-G 2× 后，启动器自动传入倍率、超分和 Reflex，并跳过 [MFG Unlocker 首次菜单](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/launcher/src-tauri/src/process/runtimes.rs)。插件默认跟随游戏，无需另选倍率。退格键用于返回。插帧菜单默认用 **Insert**。启用修改器后，Insert 用于重载插件，插帧菜单改用 **Scroll Lock**。若修改器已占用 Scroll Lock，则改用 **Pause**。其他不冲突的自定义键会保留。[账号选择和加载画面可能暂时关闭插帧](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-gpu/src/dlssfg.rs)，进入剧情后可按 **F9** 查看统计。切到后台也可能暂停插帧。
+**VODKA 社区插帧**　RTX 20 / 30 系选择社区 DLSS-G 2× 后，启动器自动传入倍率、超分和 Reflex，并跳过 [MFG Unlocker 首次菜单](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/launcher/src-tauri/src/process/runtimes.rs)。插件默认跟随游戏，无需另选倍率。退格键用于返回。插帧菜单默认用 **Insert**。启动器会保留不冲突的自定义键。若默认键或自定义键与修改器菜单、ViceHook 重载键或控制台键冲突，启动器会依次尝试 **Insert、Scroll Lock、Pause、End、Page Down**，选用第一个空闲键。[账号选择和加载画面可能暂时关闭插帧](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-gpu/src/dlssfg.rs)，进入剧情后可按 **F9** 查看统计。切到后台也可能暂停插帧。
 
 从启动器 1.17.2 起，插帧列表按当前引擎和显卡显示可用倍率。[VODKA 0.9.2 最高支持 4×](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/crates/larp-gpu/src/dlssfg.rs)。启用插帧时，启动器会保留兼容的超分和 Reflex 设置，并隐藏冲突选项。关闭插帧后可以再次选择这些选项。旧版插件配置里有重复的菜单项时，启动器只修正 Windows 实际读取的第一项。
 
@@ -94,9 +94,13 @@ LARP 默认检查稳定版。需要测试版本时，在「安装与恢复」切
 - **LMB 按需编译**　在同一位置可单独勾选「LMB 按需编译图形管线」。该选项使用 LMB 的 `LARP_PREWARM_TIER=off`，缩短启动等待，但遇到新场景时可能卡顿。取消勾选后，下次启动恢复上游默认预编译。TEQUILA 和 EMU-XBOX 不提供这个开关。
 - **VODKA 缓存与回退**　从 v0.7.2 到 [v0.7.6](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.6) 可复用兼容缓存。[v0.7.7](https://git.vodka.build/skuza/vodka/releases/tag/v0.7.7) 调整了缓存格式，跨过该版本时要重新编译一次。从 v0.7.7 升至 [v0.8.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.0) 或 [v0.8.1](https://git.vodka.build/skuza/vodka/releases/tag/v0.8.1) 可复用兼容部分，v0.8.0 升至 v0.8.1 也可复用。从 v0.8.1 升至 [v0.9.0](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.0) 时可沿用已验证的缓存。根据 [v0.9.1 发布说明](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.1)，从 v0.9.0 升级也可以保留缓存，首次启动只需补编发生变化的部分。v0.9.1 升至 [v0.9.2](https://git.vodka.build/skuza/vodka/releases/tag/v0.9.2) 时也会保留同一缓存目录。启动器会核对新旧版本号及官方 ZIP 的 SHA-256，无法确认兼容时使用独立缓存。更新保留上一版，回退前会重新校验文件。自动清理会跳过当前版和回退版，只处理已登记的旧缓存中可识别的文件，也可以先预览再清理。
 
+VODKA、Continued 等引擎回退后再更新到原版本时，启动器会先检查上次保留的运行文件。版本、包校验值、显卡配置和文件清单都匹配时，可直接切回并继续使用原缓存。
+
 下载启动器或引擎发布包时，连接中断后会在本次操作内自动重试。服务器支持续传时会从中断位置继续。写入目标文件前会核对完整长度与 SHA-256。
 
 ## 画面、操作与语言
+
+LARP 自 v1.4-rc.3 起支持 1280×800、1920×1200、2560×1600、2880×1800 四档 16∶10 分辨率。切回旧版时，启动器会隐藏不支持的选项。
 
 「画面设置」集中管理显卡预设、分辨率、超分、插帧、基础帧率和主机画面配置。展开「光追与画面细节」可调太阳和局部光追阴影、光追加速结构、动态与远处阴影、全局光照、反射、体积、纹理及流送预算。光追、光照、反射和体积为 LARP 实验项。[上游画面设置](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/crates/larp-game/src/settings.rs)
 
@@ -278,7 +282,7 @@ LarpCity v1.4.0 至 v1.4.2 和 v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、Vodka
 - **删除进度备份**　退出游戏，在「存档管理 → 进度备份」选择时间，点「删除备份…」。可以逐份勾选、全选，或点「只选旧备份」保留最新一份。核对数量和大小后点「永久删除」。删除不会经过回收站。当前游戏进度、手动导出的 ZIP、导入和合并前的备份会保留。若仍开启自动备份，清空后下次启动会重新备份。
 - **找回之前的进度**　在「存档管理」按时间选择备份，点「预览与恢复」。默认只勾选剧情槽位。可再勾选玩家资料或游戏语言，确认后才写入。恢复前另存同名槽位，预览后若本机存档有变化会停止恢复。
 - **修复不完整的槽位**　当某个槽位缺少数据文件或清单损坏，且界面提示可以修复时，选择含同名槽位的完整备份。每次只修复一个槽位，原文件保留在原处，恢复的进度作为新版本写入。各引擎都能读取恢复后的进度。
-- **长期保留进度**　用「导出全部」另存到其他位置。手动导出、首次合并和导入前的备份不计入上述 5 份。轮换只清理登记过且内容仍与校验值一致的普通文件。索引不可读时，可从「打开自动备份」的 `play` 文件夹手动选择 ZIP 导入。
+- **长期保留进度**　用「导出全部」另存到其他位置。手动导出遇到已登记的备份文件名时，启动器会提示另选文件名。手动导出、首次合并和导入前的备份不计入上述 5 份。轮换只清理登记过且内容仍与校验值一致的普通文件。索引不可读时，可从「打开自动备份」的 `play` 文件夹手动选择 ZIP 导入。
 
 ### 导入、导出与迁移
 
@@ -302,7 +306,9 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
 准备好上述组件后，追加 `-- --runtimes` 可测试离线部署、平台切换、原生修改器加载、社区插帧、帧率设置和还原。
-追加 `-- --fork-live` 可核验 Continued、Reborn、Anachronic 和 Clancy 的正式版元数据与下载包。`-- --fork-packages <目录>` 使用 Continued、Anachronic、Clancy 的正式包验证部署、修复和启动参数。另可分别追加 `-- --continued-native <目录>`、`-- --reborn <目录>`、`-- --lmb-native <目录>`，目录可指向启动器旁的 `optional`。缺少的运行库可能会联网获取。测试模拟 Anachronic 和 LMB 本机准备结果，不运行游戏。
+追加 `-- --fork-live` 可核验 Continued、Reborn、Anachronic 和 Clancy 的正式版元数据与下载包。`-- --fork-packages <目录>` 使用 Continued、Anachronic、Clancy 的正式包验证部署、修复和启动参数。另可分别追加 `-- --continued-native <目录>`、`-- --reborn <目录>`、`-- --lmb-native <目录>`，目录可指向启动器旁的 `optional`。这些本地包测试从指定目录或已有组件中读取依赖，缺少必要文件时会报错。测试模拟 Anachronic 和 LMB 本机准备结果，不运行游戏。
+
+测试 Continued、Reborn 和 LMB 时，若构建未内嵌修改器，请将 `Kerosene-0.15.0-alpha-larp.zip` 放入测试目录。也可以用环境变量 `LARP_MANAGER_TEST_TRAINER_ZIP` 指定本地原包，优先于内嵌包。
 
 正式版不打包启动器的体感组件。相关源码和测试保留在项目中，详见[开发构建说明](gyro/README.md)和 [SDL 许可](gyro/NOTICE.txt)。
 

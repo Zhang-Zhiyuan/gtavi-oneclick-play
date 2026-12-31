@@ -139,6 +139,14 @@ internal static partial class VodkaChecks
             "MFG avoids a Scroll Lock trainer shortcut");
         Check(VodkaRuntime.PrepareCommunityFrames(first, "Pause") == null && Read("ToggleKey") == 145,
             "MFG moves off Pause when the trainer claims the fallback key");
+        string trainerRoot = Path.Combine(home,"custom-hooks");
+        string hook = Path.Combine(StoryTrainer.Folder(trainerRoot),"mods","ViceHook.ini");
+        LocalFiles.Text(hook,"[keys]\nreload_key=Insert\nconsole_key=Scroll Lock\n");
+        Check(VodkaRuntime.PrepareCommunityFrames(first,"Pause",TrainerMenuKey.ViceHookKeys(trainerRoot)) == null &&
+            Read("ToggleKey")==35, "MFG avoids both ViceHook actions and the trainer shortcut");
+        LocalFiles.Text(hook,"[keys]\nreload_key=none\nconsole_key=End\n");
+        Check(VodkaRuntime.PrepareCommunityFrames(first,"Home",TrainerMenuKey.ViceHookKeys(trainerRoot)) == null &&
+            Read("ToggleKey")==45, "MFG can use Insert when ViceHook reload is explicitly disabled");
         foreach (var (trainerKey, code) in new[]{("Home","36"),("Home","0x24"),("F4","115"),("Page Down","0X22"),("Num +","107")})
         {
             LocalFiles.Text(file, $"[Overlay]\r\nToggleKey={code} ; retain note\r\n");

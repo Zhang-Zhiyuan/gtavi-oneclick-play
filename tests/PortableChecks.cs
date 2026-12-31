@@ -75,6 +75,13 @@ internal static partial class VodkaChecks
                     runtime.BindingsVariable=="XBOX_CONTROLS_INI" && cmd.Environment["XBOX_LOG"]!.Contains("xbox_gpu::host") &&
                     VodkaRuntime.SupportsTrainer(sample,key) && !VodkaRuntime.SupportsTrainer(sample),
                     "EMU-XBOX has its own host, log and trainer version checks");
+                string trainerRoot = Path.Combine(root,"old-emu");
+                LocalFiles.Text(Path.Combine(StoryTrainer.Folder(trainerRoot),"enabled"),"1");
+                var unsupported = sample with { Tag="v0.0.3" };
+                var oldCommand = runtime.Command(unsupported,game,"series-s","auto","off",Old);
+                using var mount = runtime.PreparePortable(trainerRoot,unsupported,oldCommand);
+                Check(mount == null && !oldCommand.Environment.ContainsKey(StoryTrainer.LaunchVariable),
+                    "an unsupported portable runner skips an enabled trainer even if the plugin needs repair");
                 var amd=runtime.Command(sample,game,"series-s","auto","fsr2",new GraphicsCard("AMD Radeon RX 7900 XT",GpuPlatform.Amd)).Environment;
                 Check(amd["XBOX_FRAME_GENERATOR"]=="fsr" && amd["XBOX_REFLEX"]=="off","EMU-XBOX Radeon launch is independent of VODKA minimum version");
             }
@@ -198,7 +205,8 @@ internal static partial class VodkaChecks
     // including the shared profile junctions, are confined to the test root.
     internal static void Packages(string home, string packages)
     {
-        var service = new Releases(home);
+        using var offline = new HttpClient(new OfflinePackageHandler(packages));
+        var service = new Releases(home, offline);
         var quiet = new Quiet();
         string larp = Path.Combine(home,"Larp"), game = Path.Combine(home,"Game");
         Directory.CreateDirectory(larp);

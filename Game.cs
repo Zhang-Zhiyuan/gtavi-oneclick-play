@@ -218,7 +218,9 @@ public static class Game
         bool hudOnLeft = args.Length >= 8 && args[7] == "left";
         bool pending = args.Length >= 9;
         string? nativeRoot = null;
+        string? nativeMenuSource = null;
         string? trainerKey = null;
+        IReadOnlySet<string>? hookKeys = null;
         void Reply(int pid, string? error, string? logName = null)
         {
             if (!pending) return;
@@ -280,12 +282,19 @@ public static class Game
                         args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");
                     if (!vodka.UsesControlsIni && start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
                     {
-                        try { trainerKey = TrainerMenuKey.Read(root, vodka.Engine, native).Key; }
+                        try
+                        {
+                            hookKeys = TrainerMenuKey.ViceHookKeys(root);
+                            trainerKey = TrainerMenuKey.Read(root, vodka.Engine, native).Key;
+                        }
                         catch (InvalidDataException) { trainerKey = TrainerMenuKey.Default; } // Leave unsupported settings encodings intact.
                     }
-                    if (!vodka.UsesControlsIni) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
+                    if (!vodka.UsesControlsIni) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey, hookKeys);
                     if (nativeRoot != null && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
-                        menuWarning ??= VodkaRuntime.PrepareContinuedNativeMenu(nativeRoot, trainerKey);
+                    {
+                        nativeMenuSource = vodka.ContinuedMenuSource(build);
+                        menuWarning ??= VodkaRuntime.PrepareContinuedNativeMenu(nativeRoot, trainerKey, nativeMenuSource, hookKeys);
+                    }
                     engineVersion = vodka.Name + " " + build.Tag + (vodka.Engine == "continued" ? native ? " Native" : " Legacy" : "");
                     platform = card!.Platform;
                 }
@@ -349,7 +358,7 @@ public static class Game
                             community ? CommunityDlssg.RuntimeNotice(line) : null;
                         if (nativeRoot != null && vodkaCommunity && line.Trim() == "Starting the game.")
                         {
-                            try { notice = VodkaRuntime.PrepareContinuedNativeMenu(nativeRoot, trainerKey); }
+                            try { notice = VodkaRuntime.PrepareContinuedNativeMenu(nativeRoot, trainerKey, nativeMenuSource, hookKeys); }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
                             { notice = "未能设置 Native 插帧菜单快捷键。" + ex.Message; }
                         }
