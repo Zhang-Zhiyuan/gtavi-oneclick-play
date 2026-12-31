@@ -5,6 +5,9 @@ using LarpManager;
 
 internal static partial class VodkaChecks
 {
+    // Keep exercising existing portable installs even after LMB switched to a setup wizard.
+    static GitHubAsset PortableFixture(string key) => key == "lmb" ? VodkaRuntime.LmbPortable : VodkaRuntime.Baseline(key)!;
+
     static void EngineChoices(string home, string game, Releases service)
     {
         var root = Path.Combine(home, "multi");
@@ -23,7 +26,7 @@ internal static partial class VodkaChecks
         var win = new MainWindow(prefs, service, false, root, [Old]);
         T UI<T>(string name) where T:class => (T)win.FindName(name);
         var engines = UI<ComboBox>("EngineBox");
-        Check(engines.Items.Count == 8 && engines.SelectedIndex == 1, "eight choices retain the saved VODKA selection");
+        Check(engines.Items.Count == 9 && engines.SelectedIndex == 1, "nine choices retain the saved VODKA selection");
         var lazy = UI<CheckBox>("VodkaLazy");
         lazy.IsChecked = true;
         lazy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -31,7 +34,7 @@ internal static partial class VodkaChecks
             "VODKA selective warmup is opt-in and persists");
         UI<CheckBox>("FollowLarpKeys").IsChecked = false;
         UI<CheckBox>("VodkaGuide").IsChecked = false;
-        foreach (var (index,key,leaf) in new[]{(5,"lmb","LMB"), (6,"tequila","TEQUILA"), (7,"emu","EMU-XBOX"), (5,"lmb","LMB")})
+        foreach (var (index,key,leaf) in new[]{(6,"lmb","LMB"), (7,"tequila","TEQUILA"), (8,"emu","EMU-XBOX"), (6,"lmb","LMB")})
         {
             engines.SelectedIndex = index;
             var saved = Preferences.Load(root);
@@ -47,8 +50,13 @@ internal static partial class VodkaChecks
                 key + " UI has the correct fallback, ZIP, deployment and launch state");
             Check(UI<ComboBox>("Resolution").Text.Contains(key == "lmb" ? "1280" : "2560"),
                 key + " draft restores the correct resolution");
+            var setup = UI<Button>("AnachronicSetupButton");
+            Check((setup.Visibility==Visibility.Visible)==(key=="lmb") && !setup.IsEnabled &&
+                (key!="lmb" || UI<TextBlock>("RuntimeSummary").Text.Contains("65 GB")),
+                key + " preparation and disk requirement are only shown for the native setup");
             var runtime = new VodkaRuntime(saved.Profile(key).VodkaRoot, service.Feed, key);
-            var sample = new VodkaBuild(pin.Tag,Guid.NewGuid().ToString("N"),pin.Sha256,key=="lmb");
+            var fixture = PortableFixture(key);
+            var sample = new VodkaBuild(fixture.Tag,Guid.NewGuid().ToString("N"),fixture.Sha256,key=="lmb");
             string prefix = key=="lmb" ? "LARP_" : key=="emu" ? "XBOX_" : "TEQUILA_";
             var cmd = runtime.Command(sample,game,"series-x","1920x1080",key=="lmb"?"community2":"fsr2",Old,"mnk",lazyPipelines:true);
             Check(!cmd.Environment.ContainsKey(prefix+"LAZY_PIPELINES") &&
@@ -203,7 +211,7 @@ internal static partial class VodkaChecks
             foreach (string key in new[] { "lmb","tequila","emu" })
             {
                 var runtime = new VodkaRuntime(Path.Combine(home,key),service.Feed,key);
-                var pin = VodkaRuntime.Baseline(key)!;
+                var pin = PortableFixture(key);
                 var archive = Path.Combine(packages,pin.Name);
                 var adjacent = Path.Combine(home,"optional",pin.Name);
                 LocalFiles.Text(adjacent,"not a package");

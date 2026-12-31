@@ -490,6 +490,9 @@ internal static partial class Program
         {
             if(args is ["--updates"]){UpdateChecks.Run(home);return;}
             if(args is ["--fork-packages", var forks]){VodkaChecks.ForkPackages(home,forks);return;}
+            if(args is ["--continued-native", var nativePackages]){ContinuedNativeChecks.Run(home,nativePackages);return;}
+            if(args is ["--reborn", var rebornPackages]){RebornChecks.Run(home,rebornPackages);return;}
+            if(args is ["--lmb-native", var lmbPackages]){LmbNativeChecks.Run(home,lmbPackages);return;}
             if(args is ["--fork-live"]){VodkaChecks.ForkLive(home).GetAwaiter().GetResult();return;}
             if(args is ["--packages", var packages]){VodkaChecks.Packages(home,packages);return;}
             if(args is ["--vodka"]){VodkaChecks.Run(home);return;}

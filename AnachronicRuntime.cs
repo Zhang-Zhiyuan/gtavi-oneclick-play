@@ -71,8 +71,13 @@ internal sealed partial class VodkaRuntime
             throw new IOException("请确认游戏本体目录，并与 Anachronic 组件目录分开放置。");
         string dir = BuildPath(build);
         string launcher = Path.Combine(dir, "Anachronic.exe");
-        if (build.Tag == "v1.0.3" && LocalFiles.Hash(launcher) !=
-            "fdfbf1de519aa895df7f1a72dc5c532365a13dbc60d1d0c5b77e8f153f88e892")
+        string? knownLauncher = build.Tag switch
+        {
+            "v1.0.4" => "9b41ca7ccc1a751d835b133d0a2a7f57e9947f0b1c14947252ade764da6f50d3",
+            "v1.0.3" => "fdfbf1de519aa895df7f1a72dc5c532365a13dbc60d1d0c5b77e8f153f88e892",
+            _ => null
+        };
+        if (knownLauncher != null && LocalFiles.Hash(launcher) != knownLauncher)
             throw new IOException("Anachronic 首次准备工具校验失败，请先修复安装。");
         string path = Path.Combine(dir, "launcher.json");
         JsonObject config;
@@ -101,7 +106,7 @@ internal sealed partial class VodkaRuntime
         return new ProcessStartInfo(launcher) { WorkingDirectory = dir, UseShellExecute = false };
     }
 
-    // These optional libraries have the exact same pins in Anachronic 1.0.3's
+    // These optional libraries have the exact same pins in Anachronic 1.0.3 and 1.0.4's
     // shadermaker and VODKA 0.9.2. Never trust a sibling DLL based on its name.
     static readonly (string File, string Digest)[] AnachronicMfg = [
         ("MFGUnlocker.dll", "ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c")

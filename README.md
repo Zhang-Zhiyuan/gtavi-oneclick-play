@@ -1,6 +1,6 @@
 # GTAVI 一键玩
 
-在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity、VODKA 原版、Vodka Continued、Anachronic、Clancy、LMB、TEQUILA 或 EMU-XBOX。首次打开默认使用 LarpCity，之后记住上次选择。
+在 Windows 上用键鼠或手柄游玩 GTA VI。顶部的「运行引擎」可选择 LarpCity、VODKA 原版、Vodka Continued、Vodka Reborn、Anachronic、Clancy、LMB、TEQUILA 或 EMU-XBOX。首次打开默认使用 LarpCity，之后记住上次选择。
 
 **[下载 Windows x64 启动器](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases/latest/download/GTAVI-OneClick-Play-win-x64.exe)** · [版本记录](https://github.com/Zhang-Zhiyuan/gtavi-oneclick-play/releases)
 
@@ -25,28 +25,31 @@ Vodka Continued 不同版本的 ZIP 文件同名。自动部署时，如果 `opt
 
 | 引擎 | 首次部署的完整包 | 画面和操作 |
 | --- | --- | --- |
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases) | `vodka-continued-win64.zip`，1.1.4 约 37 MiB | 使用 Legacy 渲染器。支持 F2 键位对照、按需编译、社区 2× 至 4×。暂不启动 Native 渲染器或联机模组。 |
-| [Anachronic](https://git.gtahub.st/LITH/anachronic/releases) | `Anachronic-1.0.3.zip`，约 16 MiB | 仅 GeForce RTX。手柄可按场景改键。首次需在上游工具准备本机运行文件。 |
-| [Clancy](https://github.com/ka1qux/clancy-larp/releases) | `Clancy-3.1.6.zip`，约 49 MiB | 经典模式。输入和提示均选自动时可随设备切换。RTX 20 / 30 系社区插帧为实验选项，也可选择 FSR 2×。 |
-| [LMB（Larp More Better）](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.8.1) | `LarpMoreBetter-0.8.1.zip`，约 217 MiB | 可在 F10 中调整更多图形选项。RTX 20 / 30 系可选社区插帧或 FSR。 |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases) | `vodka-continued-win64.zip`，1.1.5 约 38 MiB | 在「画面设置」选择 Legacy 或 Native，默认 Legacy。支持 F2 键位对照、按需编译和社区 2× 至 4×。 |
+| [Vodka Reborn](https://github.com/leoH967/VodkaReborn/releases/tag/v1.1.0) | `vodka-reborn-win64.zip`，1.1.0 约 39 MiB | 暂停游戏后打开 Vodka Reborn 调整分支专属设置。支持 F2 键位对照、按需编译和社区插帧。 |
+| [Anachronic](https://git.gtahub.st/LITH/anachronic/releases) | `Anachronic-1.0.4.zip`，约 17 MiB | 仅 GeForce RTX。手柄可按场景改键。首次需在上游工具准备本机运行文件。 |
+| [Clancy](https://github.com/ka1qux/clancy-larp/releases) | `Clancy-3.1.14.zip`，约 49 MiB | 经典模式。输入和提示均选自动时可随设备切换。RTX 20 / 30 系社区插帧为实验选项，也可选择 FSR 2×。 |
+| [LMB（Larp More Better）](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.1) | `LarpMoreBetter-0.9.1.zip`，约 232 MiB | 使用 Native。首次需在上游窗口转换文件并准备纹理。可在 F10 中调整图形选项。 |
 | TEQUILA | `TEQUILA-v3.2.1-portable-windows-x64.zip`，约 185 MiB | 原下载地址已失效。已有安装可继续使用，重装可导入对应的本地包。 |
 | EMU-XBOX | `EMU-XBOX-v0.0.4-portable-windows-x64.zip`，约 186 MiB | 使用独立目录。RTX 20 / 30 系可用 FSR 2× 插帧配合 DLSS 超分。 |
 
-**Vodka Continued** 和 **Anachronic** 由不同的社区团队维护，两者都在独立目录部署。更新器分别核对项目、稳定版标签、文件名、大小与校验值。Continued 的 SDL3 与 MFG 组件按需要从已校验的本地文件或上游获取，离线部署可另备 `SDL3-3.4.20-win32-x64.zip` 和 `MFGUnlocker-v1.8.1.zip` 放在 `optional` 内。[Continued 1.1.4 发布说明](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.4) 提到 NVIDIA 621.47 驱动下有插帧崩溃反馈。建议先试 2×，如果遇到闪退，先关闭插帧排查。
+**Vodka Continued**　选好渲染器，点「保存设置」或「保存并启动游戏」。切换后沿用同一份游戏进度和键位，Native 首次启动需要准备着色器。Native 需要 GeForce RTX 或 Radeon RX 9000 系列，其他显卡请用 Legacy。[1.1.5 发布说明](https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.5) 提到 Native 长时间运行可能崩溃。使用 NVIDIA 621.47 驱动时如遇闪退，可先关闭插帧，再试 Legacy。
+
+**Continued 和 Reborn 的离线组件**　两个分支独立安装，启动器按需从本地或上游获取并校验组件。可在 `optional` 内放置 `SDL3-3.4.20-win32-x64.zip`。RTX 20 / 30 系使用社区插帧时，Continued 需要 `MFGUnlocker-v1.8.1.zip`，Reborn 需要 `MFGUnlocker-v1.7.3.zip`。
 
 **Anachronic 首次准备**　建议使用 Windows 11 24H2 或更新版本，并预留约 25 GB。选好游戏目录后，点「一键部署」和「打开首次准备」。在 Get Ready 查看并自行决定是否接受许可，点 Start 完成准备。退出上游窗口，再回到一键玩点「保存并启动游戏」，以使用共享存档和修改器。若提示缺少 FSR 或 MFG-Unlocker，在「管理准备文件」里的 Runtimes 安装对应组件。切换游戏目录或更新版本后可能需要再次准备。一键玩不会自动接受许可或清除上游生成的本机数据。
 
 **Anachronic 准备配置损坏时**　点「打开首次准备」，确认恢复后原配置会以 `.invalid` 结尾保存在原目录。新配置只记录游戏路径，许可仍需在 Get Ready 中自行确认。更换显卡后校验同版本的完整安装会保留已生成的准备文件。
 
-**LMB 版本选择**　启动器支持 0.8.1 便携版。[0.9 系列](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.0) 需要使用上游原生安装向导转换游戏并准备纹理，首次约需 65 GB 可用空间。启动器会显示版本变化，保留现有便携版，不会自动转换文件。
+**LMB 首次准备**　[0.9.1](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.1) 需要约 65 GB 可用空间。在「安装与恢复」中点「打开首次准备」，在上游窗口点 Choose Source Folder，选择与一键玩相同的游戏本体目录。保留默认输出目录，点 Prepare to Play，等待转换和纹理准备结束。关闭上游窗口，回到一键玩启动。启动器会校验游戏来源和转换结果。原来的 0.8.1 便携安装仍可使用。
 
 **旧版引擎**　原 TEQUILA 和 EMU-XBOX 的发布地址现指向 [MERLIN](https://github.com/neon-agi/merlin/releases)。版本号与文件结构已改变。一键玩保留这两套旧版的本地验证、导入和启动功能，不会用 MERLIN 覆盖旧版。
 
-上述引擎在 RTX 40 / 50 系上都只使用 NVIDIA 官方帧生成。Clancy 3.1.6、LMB 0.8.1 和 TEQUILA 3.2.1 建议 NVIDIA 着色器堆为 2048 MiB。启动器不会修改驱动配置。首次运行可能需要较长时间编译着色器。
+上述引擎在 RTX 40 / 50 系上都只使用 NVIDIA 官方帧生成。启动器不会修改驱动配置。首次运行可能需要较长时间编译着色器。
 
-分辨率列表随引擎切换。LMB 支持 5120×2160、3840×1600、2560×1080 等尺寸，TEQUILA 和 EMU-XBOX 支持 3840×1200，三者均可选择 5120×1440。旧配置中的尺寸不适用时，启动器会显示「沿用游戏设置」。VODKA 原版和 Continued 可选择原生超宽屏。
+分辨率列表随引擎切换。LMB 支持 5120×2160、3840×1600、2560×1080 等尺寸，TEQUILA 和 EMU-XBOX 支持 3840×1200，三者均可选择 5120×1440。旧配置中的尺寸不适用时，启动器会显示「沿用游戏设置」。VODKA 原版、Continued 和 Reborn 可选择原生超宽屏。Reborn 另提供 24 种固定分辨率。
 
-Clancy、LMB、TEQUILA 和 EMU-XBOX 在部署及启动时按选项同步 LarpCity 的 `controls.ini`，不改原文件。关闭「跟随 LARP 键位」后可在游戏内独立改键。TEQUILA 和 EMU-XBOX 会优先使用各自数据目录的键位文件。若该文件不存在，启动器会沿用旧版运行目录中的键位，避免更新或修复时丢失 F10 改动。个别动作取决于引擎本身，F2 键位对照适用于 VODKA 原版、Continued 和 Anachronic。
+Clancy、LMB、TEQUILA 和 EMU-XBOX 在部署及启动时按选项同步 LarpCity 的 `controls.ini`，不改原文件。关闭「跟随 LARP 键位」后可在游戏内独立改键。TEQUILA 和 EMU-XBOX 会优先使用各自数据目录的键位文件。若该文件不存在，启动器会沿用旧版运行目录中的键位，避免更新或修复时丢失 F10 改动。个别动作取决于引擎本身，F2 键位对照适用于 VODKA 原版、Continued、Reborn 和 Anachronic。
 
 各引擎共用游戏本体、剧情进度、游戏语言和修改器。在一边保存并退出游戏，到顶部选择另一套引擎即可继续。VODKA 默认跟随 LARP 键位，也可切回独立键位。每个引擎各自保留画面设置和缓存，首次使用另一套引擎时会单独编译着色器。[LarpCity 发布页](https://git.larpcity.xyz/larpcity/larp/releases) · [VODKA 功能与硬件要求](https://git.vodka.build/skuza/vodka/src/tag/v0.9.2/README.md)
 
@@ -216,9 +219,9 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 ### 故事模式修改器
 
-LarpCity v1.4.0 至 v1.4.2 和 v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、Vodka Continued、Anachronic、Clancy、LMB、TEQUILA 与 EMU-XBOX 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
+LarpCity v1.4.0 至 v1.4.2 和 v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、Vodka Continued、Vodka Reborn、Anachronic、Clancy、LMB、TEQUILA 与 EMU-XBOX 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
 
-各引擎均使用原生插件加载功能。VODKA、Continued 和 Anachronic 直接读取共享插件目录。Clancy、LMB、TEQUILA 和 EMU-XBOX 在运行期间临时连接共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/apps/larp/src/mods.rs#L441-L455)
+各引擎均使用原生插件加载功能。VODKA、Continued、Reborn 和 Anachronic 直接读取共享插件目录。Clancy、LMB、TEQUILA 和 EMU-XBOX 在运行期间临时连接共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/apps/larp/src/mods.rs#L441-L455)
 
 在「启动与监控 · 修改器 → 故事模式修改器」点「安装并启用」。启动器内置 [Kerosene 0.15.0-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.15.0-alpha) 和 ViceHook 0.33.0，安装前核对 SHA-256。已启用且文件完整的 0.10.1-alpha 和 0.14.5-alpha 会在下次启动游戏时离线升级，也可点「更新修改器」。已停用的修改器更新后仍保持停用。
 
@@ -295,7 +298,7 @@ dotnet publish .\LarpManager.csproj -c Release -r win-x64 --self-contained true 
 
 运行 `dotnet run --project tests/SaveChecks.csproj -c Release` 可在临时安装目录测试存档导入、导出与中断恢复。
 准备好上述组件后，追加 `-- --runtimes` 可测试离线部署、平台切换、原生修改器加载、社区插帧、帧率设置和还原。
-追加 `-- --fork-live` 可核验三个新增项目的正式版元数据和下载包。追加 `-- --fork-packages <目录>` 可直接使用启动器旁的 `optional` 目录，也可以将基准版本 ZIP 放在 `continued`、`anachronic`、`clancy` 子目录中。测试会在临时目录验证部署、修复与启动参数。Continued 的运行库可联网获取。测试仅模拟 Anachronic 本机准备结果，不运行游戏。
+追加 `-- --fork-live` 可核验 Continued、Reborn、Anachronic 和 Clancy 的正式版元数据与下载包。`-- --fork-packages <目录>` 使用 Continued、Anachronic、Clancy 的正式包验证部署、修复和启动参数。另可分别追加 `-- --continued-native <目录>`、`-- --reborn <目录>`、`-- --lmb-native <目录>`，目录可指向启动器旁的 `optional`。缺少的运行库可能会联网获取。测试模拟 Anachronic 和 LMB 本机准备结果，不运行游戏。
 
 正式版不打包启动器的体感组件。相关源码和测试保留在项目中，详见[开发构建说明](gyro/README.md)和 [SDL 许可](gyro/NOTICE.txt)。
 

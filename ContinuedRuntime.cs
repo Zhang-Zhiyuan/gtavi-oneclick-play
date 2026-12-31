@@ -6,7 +6,7 @@ namespace LarpManager;
 
 internal sealed partial class VodkaRuntime
 {
-    // Continued 1.1.4 Legacy has the same D3D12, DLSS, FSR and Streamline
+    // Continued 1.1.4 / 1.1.5 use the same D3D12, DLSS, FSR and Streamline
     // pins as the embedded LarpCity / Streamline distributions. Do not run
     // the PowerShell installer from the downloaded release.
     static async Task InstallContinuedGraphics(string stage, CancellationToken ct)
@@ -96,57 +96,65 @@ internal sealed partial class VodkaRuntime
         progress.Report(new("正在校验 Vodka Continued 的图形运行库…"));
         await InstallContinuedGraphics(stage, ct).ConfigureAwait(false);
         var sources = ContinuedSources(old, larp).ToArray();
-        await Install("libsdl-org/SDL", new("release-3.4.20", false, default, "SDL3-3.4.20-win32-x64.zip", 0, 1166032,
-            "368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752", ""),
-            new("SDL3.dll", "SDL3.dll", "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40"),
-            new("LICENSE.txt", "sdl3-license.txt", "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd")).ConfigureAwait(false);
+        await InstallContinuedSdl(stage, sources, progress, ct).ConfigureAwait(false);
         if (legacy)
-            await Install("dashdogy/MFG-Unlocker", new("v1.8.1", false, default, "MFGUnlocker-v1.8.1.zip", 0, 6731253,
-                "76c935760981f9870f63d5d0295ae75d4eeb69c97ccc6bdfc32fcdfab414fd1a", ""),
+            await InstallContinuedFile(stage, sources, "dashdogy/MFG-Unlocker", new("v1.8.1", false, default, "MFGUnlocker-v1.8.1.zip", 0, 6731253,
+                "76c935760981f9870f63d5d0295ae75d4eeb69c97ccc6bdfc32fcdfab414fd1a", ""), progress, ct,
                 new ContinuedFile("MFGUnlocker.dll", LegacyLibrary, "9e2173a119684b0352f3390cd762905239ffcc23ad52b1011949700c5d1e8fa7")).ConfigureAwait(false);
-
-        async Task Install(string repo, GitHubAsset asset, params ContinuedFile[] files)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (sources.Any(source => ReuseContinued(source, stage, files))) return;
-            string local = Path.Combine(AppContext.BaseDirectory, "optional", asset.Name);
-            string archive = Path.Combine(stage, Guid.NewGuid().ToString("N") + ".zip");
-            try
-            {
-                if (File.Exists(local))
-                {
-                    LocalFiles.NoLinks(local);
-                    if (new FileInfo(local).Length != asset.Bytes) throw new InvalidDataException("运行库包大小不符：" + asset.Name);
-                    File.Copy(local, archive);
-                    if (LocalFiles.Hash(archive) != asset.Sha256) throw new InvalidDataException("运行库包校验失败：" + asset.Name);
-                }
-                else
-                    await feed.Download(repo, asset, archive, progress, ct).ConfigureAwait(false);
-                using var zip = ZipFile.OpenRead(archive);
-                foreach (var file in files)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    string path = LocalFiles.Inside(stage, file.Relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    (zip.GetEntry(file.Member) ?? throw new InvalidDataException("运行库缺少 " + file.Member)).ExtractToFile(path);
-                    if (LocalFiles.Hash(path) != file.Digest) throw new InvalidDataException("运行库校验失败：" + file.Member);
-                }
-            }
-            finally { if (File.Exists(archive)) File.Delete(archive); }
-        }
     }
 
-    // The Legacy runner accepts VODKA's run/--execute, save, cache, key map and
-    // DLSS contracts. Native and FasterMP require different startup protocols.
-    void ConfigureContinued(ProcessStartInfo start, VodkaBuild build, string input, GraphicsCard card)
+    Task InstallContinuedSdl(string stage, string[] sources, IProgress<WorkProgress> progress, CancellationToken ct) =>
+        InstallContinuedFile(stage, sources, "libsdl-org/SDL", new("release-3.4.20", false, default, "SDL3-3.4.20-win32-x64.zip", 0, 1166032,
+            "368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752", ""),
+            progress, ct,
+            new("SDL3.dll", "SDL3.dll", "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40"),
+            new("LICENSE.txt", "sdl3-license.txt", "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd"));
+
+    async Task InstallContinuedFile(string stage, string[] sources, string repo, GitHubAsset asset,
+        IProgress<WorkProgress> progress, CancellationToken ct, params ContinuedFile[] files)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (sources.Any(source => ReuseContinued(source, stage, files))) return;
+        string local = Path.Combine(AppContext.BaseDirectory, "optional", asset.Name);
+        string archive = Path.Combine(stage, Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            if (File.Exists(local))
+            {
+                LocalFiles.NoLinks(local);
+                if (new FileInfo(local).Length != asset.Bytes) throw new InvalidDataException("运行库包大小不符：" + asset.Name);
+                File.Copy(local, archive);
+                if (LocalFiles.Hash(archive) != asset.Sha256) throw new InvalidDataException("运行库包校验失败：" + asset.Name);
+            }
+            else
+                await feed.Download(repo, asset, archive, progress, ct).ConfigureAwait(false);
+            using var zip = ZipFile.OpenRead(archive);
+            foreach (var file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                string path = LocalFiles.Inside(stage, file.Relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                (zip.GetEntry(file.Member) ?? throw new InvalidDataException("运行库缺少 " + file.Member)).ExtractToFile(path);
+                if (LocalFiles.Hash(path) != file.Digest) throw new InvalidDataException("运行库校验失败：" + file.Member);
+            }
+        }
+        finally { if (File.Exists(archive)) File.Delete(archive); }
+    }
+
+    void ConfigureContinued(ProcessStartInfo start, VodkaBuild build, string input, GraphicsCard card,
+        bool nativeRenderer, string game, string console, string budget)
     {
         var env = start.Environment;
-        foreach (var key in new[] { "VODKA_PLAY_ONLINE", "SIXM_LAUNCH_JOIN", "VODKA_NATIVE_VISE",
-            "VODKA_NATIVE_ROOT", "VODKA_PT_FULL", "VODKA_PT_OUT", "RTX_MFG_CONFIG_PATH", "RTX_MFG_ACTIVE_MULTIPLIER" })
+        foreach (var key in env.Keys.Where(key => key.StartsWith("VODKA_NATIVE_", StringComparison.OrdinalIgnoreCase) ||
+            key.StartsWith("HUSTLER_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            env.Remove(key);
+        foreach (var key in new[] { "VODKA_PLAY_ONLINE", "SIXM_LAUNCH_JOIN", "VODKA_PT_FULL", "VODKA_PT_OUT",
+            "RTX_MFG_CONFIG_PATH", "RTX_MFG_ACTIVE_MULTIPLIER" })
             env.Remove(key);
         env["LARP_MODS_DIR_ONLY"] = "1";
         if (env.ContainsKey("LARP_MFG_UNLOCKER") &&
             (!build.LegacyFrames || !Hardware.SupportsCommunityDlssFg(card.Name)))
             throw new InvalidDataException("Vodka Continued 社区插帧只适用于 RTX 20 / 30 系列。");
+        if (nativeRenderer) ConfigureContinuedNative(start, build, input, card, game, console, budget);
     }
 }

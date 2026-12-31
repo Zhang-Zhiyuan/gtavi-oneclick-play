@@ -56,7 +56,7 @@ internal static partial class UpdateChecks
             catch (InvalidOperationException ex)
             { Check(ex.Message.Contains(pin.Name) && stub.Requests.Count==0,key+" directs users to local import without contacting the old feed"); }
         }
-        foreach (string key in new[] { "lmb", "clancy" })
+        foreach (string key in new[] { "lmb", "clancy", "reborn" })
         {
             string repo=VodkaRuntime.Source(key), tag="v9.8.7", file=VodkaRuntime.Package(key,tag);
             string prefix=$"/{repo}/releases/";
@@ -70,6 +70,8 @@ internal static partial class UpdateChecks
                         Asset("update-patch.zip",50,"sha256:"+Hash), Asset(file,123,"sha256:"+Hash))));
                 }
                 if (u.Host!="github.com") throw new Exception("unexpected engine source");
+                if (key=="reborn" && u.AbsolutePath==prefix+"download/"+tag+"/SHA256SUMS.txt")
+                    return Body(Hash+"  "+file+"\n");
                 if (u.AbsolutePath==prefix+"latest")
                     return new HttpResponseMessage(HttpStatusCode.Found){Headers={Location=new Uri("https://github.com"+prefix+"tag/"+tag)}};
                 if (u.AbsolutePath==prefix+"tag/"+tag) return Body("");
@@ -87,9 +89,7 @@ internal static partial class UpdateChecks
             var runtime=new VodkaRuntime(Path.Combine(home,key),new GitHubReleases(http),key);
             var api=await runtime.Latest(default);
             Check(api.Id==22 && api.Name==file && api.Tag==tag,key+" update skips patch attachments and selects the full build");
-            if (key=="lmb")
-                Check(VodkaRuntime.Offer(key,api)==VodkaRuntime.Baseline(key),"LMB native release is reported without offering an incompatible ZIP");
-            else Check(VodkaRuntime.Offer(key,api)==api,key+" portable updates remain selectable");
+            Check(VodkaRuntime.Offer(key,api)==api,key+" full stable updates remain selectable");
             limited=true;
             var web=await runtime.Latest(default);
             Check(web.Id==0 && web.Tag==api.Tag && web.Bytes==api.Bytes && web.Sha256==api.Sha256 && web.Name==file,

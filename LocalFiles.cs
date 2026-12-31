@@ -199,18 +199,21 @@ public sealed class Preferences : EnginePreferences
     public EnginePreferences Tequila { get; set; } = new();
     public EnginePreferences Emu { get; set; } = new();
     public EnginePreferences Continued { get; set; } = new();
+    public bool ContinuedNative { get; set; }
+    public EnginePreferences Reborn { get; set; } = new();
     public EnginePreferences Anachronic { get; set; } = new();
     public EnginePreferences Clancy { get; set; } = new();
     internal EnginePreferences Profile(string engine) => engine switch
     {
         "lmb" => Lmb ??= new(), "tequila" => Tequila ??= new(), "emu" => Emu ??= new(),
-        "continued" => Continued ??= new(), "anachronic" => Anachronic ??= new(), "clancy" => Clancy ??= new(), _ => this
+        "continued" => Continued ??= new(), "reborn" => Reborn ??= new(),
+        "anachronic" => Anachronic ??= new(), "clancy" => Clancy ??= new(), _ => this
     };
     internal void ValidateEngineRoot(string engine, string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         // Only configured paths reserve a directory. An unselected engine's suggested path does not.
-        foreach (var key in new[] { "larp", "vodka", "continued", "anachronic", "clancy", "lmb", "tequila", "emu" })
+        foreach (var key in new[] { "larp", "vodka", "continued", "reborn", "anachronic", "clancy", "lmb", "tequila", "emu" })
         {
             if (key == engine) continue;
             string other = key == "larp" ? InstallRoot : Profile(key).VodkaRoot;
@@ -226,6 +229,7 @@ public sealed class Preferences : EnginePreferences
         next.Tequila = Profile("tequila").Copy();
         next.Emu = Profile("emu").Copy();
         next.Continued = Profile("continued").Copy();
+        next.Reborn = Profile("reborn").Copy();
         next.Anachronic = Profile("anachronic").Copy();
         next.Clancy = Profile("clancy").Copy();
         return next;

@@ -11,7 +11,7 @@ internal sealed partial class VodkaRuntime
     static readonly string[] ClancySizes = ["3840x2160","2560x1440","1920x1080","1664x936","1600x900","1280x720",
         "5120x2160","3840x1600","3440x1440","2560x1080","5120x1440","3840x1080"];
 
-    // Clancy 3.1.6 ships no third-party DLLs. All fourteen SHA-256 pins in its
+    // Clancy 3.1.6 and 3.1.14 ship no vendor SDKs. All fourteen SHA-256 pins in
     // apps/clancy-launcher/src/deps.rs for these SDKs match the verified 1.4.0 bundle.
     static readonly string[] ClancyDependencies = [
         @"D3D12\D3D12Core.dll", @"D3D12\d3d12SDKLayers.dll", @"D3D12\LICENSE-Microsoft-Agility-SDK.txt",
@@ -70,6 +70,7 @@ internal sealed partial class VodkaRuntime
         env["LARP_TRAINER"] = "1";
         env["LARP_SHADER_REPLACE"] = Path.Combine(bin, "shader-replace");
         env["LARP_FSR_PATH"] = Path.Combine(bin, "fsr");
+        env["LARP_SDL_PATH"] = Path.Combine(bin, "sdl");
         env["LARP_CONTROLS_INI"] = VodkaBindings.PathFor(this, false);
         env.Remove("LARP_MNK_BINDINGS");
         if (input != "pad") env["LARP_MOUSE_CAMERA"] = "direct";

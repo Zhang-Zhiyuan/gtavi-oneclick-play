@@ -14,6 +14,7 @@ internal sealed partial class GitHubReleases
 {
     internal const string Larp = "larpcity/larp";
     internal const string Vodka = "skuza/vodka";
+    internal const string Reborn = "leoH967/VodkaReborn";
     internal const string Launcher = "Zhang-Zhiyuan/gtavi-oneclick-play";
     internal const long MaxAsset = 2L * 1024 * 1024 * 1024;
     static readonly HttpClient Shared = new(new HttpClientHandler
@@ -261,8 +262,8 @@ internal sealed partial class GitHubReleases
             if (repo == Vodka && found != null)
                 return await VerifyManifest(Vodka, found with { Id = 0 }, web.Token).ConfigureAwait(false);
             found ??= await FromWeb(repo, preview, supportsTag, matches, web.Token).ConfigureAwait(false);
-            if (repo == Larp && found != null)
-                found = await VerifyManifest(Larp, found, web.Token).ConfigureAwait(false);
+            if (repo is Larp or Reborn && found != null)
+                found = await VerifyManifest(repo, found, web.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { throw new IOException(repo switch { Larp => "连接 LarpCity 发布站超时，请稍后重试。",

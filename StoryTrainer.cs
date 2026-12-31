@@ -122,7 +122,7 @@ internal static class StoryTrainer
     {
         var bin = Path.GetDirectoryName(engine)!;
         bool vodka = usesVodkaMods || Path.GetFileName(engine).ToLowerInvariant() is "vodka.exe" or "vodka-continued.exe";
-        if (File.Exists(Path.Combine(bin, "xinput1_4.dll")))
+        if (File.Exists(Path.Combine(bin, "xinput1_4.dll")) && !(usesVodkaMods && VodkaRuntime.IsVerifiedRebornLoader(engine)))
             throw new IOException("运行目录已有其他加载器，请先核对 xinput1_4.dll 或停用启动器修改器。");
         string host = Path.GetFileName(engine).ToLowerInvariant() switch
         {
@@ -136,7 +136,26 @@ internal static class StoryTrainer
             foreach (var name in new[] { "ViceHook.dll", "Kerosene.asi", TrainerQuickTools.FileName })
                 if (File.Exists(Path.Combine(dir, name)))
                     throw new IOException("检测到另一份 " + Path.Combine(dir, name) + "。同名组件只能加载一份，可停用启动器里的修改器。");
-        if (!vodka) _ = FreeModPath(runner);
+        if (!vodka) _ = PortableModPath(engine);
+    }
+
+    static string PortableModPath(string engine)
+    {
+        string bin = Path.GetDirectoryName(engine)!;
+        string runner = Path.GetDirectoryName(bin)!;
+        // LMB Native runs builds/<id>/larp.exe directly. Its parent "builds"
+        // is shared with rollback versions, so mount only beside the current EXE.
+        if (Path.GetFileName(engine).Equals("larp.exe", StringComparison.OrdinalIgnoreCase) &&
+            Path.GetFileName(runner).Equals("builds", StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParseExact(Path.GetFileName(bin), "N", out _))
+        {
+            string path = Path.Combine(bin, "mods");
+            try { _ = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return path; }
+            catch (DirectoryNotFoundException) { return path; }
+            throw new IOException("当前 LMB 原生版的 mods 目录已被占用，请先移开已有目录或停用修改器。");
+        }
+        return FreeModPath(runner);
     }
 
     // Stock LARP scans these two paths. Never repurpose even an empty user directory.
@@ -176,7 +195,8 @@ internal static class StoryTrainer
     internal static void PrepareVodka(string root, VodkaRuntime vodka, VodkaBuild build, System.Diagnostics.ProcessStartInfo start, bool reserveGuide = false)
     {
         if (!Enabled(root) || !VodkaRuntime.SupportsTrainer(build, vodka.Engine)) return;
-        if (!string.Equals(start.FileName, vodka.Executable(build), StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(start.FileName, vodka.Executable(build), StringComparison.OrdinalIgnoreCase) &&
+            !vodka.IsContinuedNativeCommand(build, start))
             throw new IOException($"{vodka.Name} 启动路径与安装记录不一致。");
         CheckLaunch(root, start, usesVodkaMods:true);
         start.Environment["LARP_MODS_DIR"] = PrepareMods(root, start, reserveGuide);
@@ -186,12 +206,11 @@ internal static class StoryTrainer
     {
         if (!Enabled(root)) return null;
         CheckLaunch(root, start);
-        string runner = Path.GetDirectoryName(Path.GetDirectoryName(start.FileName))!;
         string mods = PrepareMods(root, start);
         // Portable runners can scan .asi before ViceHook.dll. Resolve it
         // only in this child process and only from the checked private folder.
         if (!mods.Contains(';')) start.Environment["PATH"] = mods + ";" + start.Environment["PATH"];
-        return DirectoryJunction.Temporary(FreeModPath(runner), mods);
+        return DirectoryJunction.Temporary(PortableModPath(start.FileName), mods);
     }
 
     static string PrepareMods(string root, System.Diagnostics.ProcessStartInfo start, bool reserveGuide = false)

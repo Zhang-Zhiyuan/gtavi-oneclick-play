@@ -201,16 +201,30 @@ internal static class SharedSaves
 
     internal static void RequireVodkaStopped(string root)
     {
-        foreach (string engine in new[] { "vodka", "vodka-continued", "clancy", "larp", "tequila", "emu-xbox" })
+        foreach (string engine in new[] { "vodka", "vodka-continued", "vodka-native", "vodka-reborn", "clancy", "larp", "tequila", "emu-xbox" })
         foreach (var process in Process.GetProcessesByName(engine))
         using (process)
         {
             try
             {
                 if (LocalFiles.ProcessImagePath(process) is not {} file || Directory.GetParent(file) is not {} bin) continue;
-                var build = engine switch { "larp" or "clancy" => bin.Parent, "tequila" or "emu-xbox" => bin.Parent?.Parent, _ => bin };
-                if (build == null || !Guid.TryParseExact(build.Name, "N", out _) || build.Parent is not {} builds ||
-                    !Same(builds.Name, "builds") || builds.Parent is not {} install) continue;
+                var build = engine switch
+                {
+                    "larp" when Same(bin.Parent?.Name ?? "", "builds") => bin,
+                    "larp" or "clancy" or "vodka-native" => bin.Parent,
+                    "tequila" or "emu-xbox" => bin.Parent?.Parent, _ => bin
+                };
+                DirectoryInfo? install = null;
+                if (build?.Parent is {} builds && Same(builds.Name, "builds") && Guid.TryParseExact(build.Name, "N", out _))
+                    install = builds.Parent;
+                else if (engine == "larp" && bin.Parent is { Parent: {} cache } native &&
+                    Same(native.Name, "native") && Guid.TryParseExact(bin.Name, "N", out _))
+                {
+                    if (Same(cache.Name, "cache")) install = cache.Parent;
+                    else if (Guid.TryParseExact(cache.Name, "N", out _) && Same(cache.Parent?.Name, "version-cache"))
+                        install = cache.Parent?.Parent;
+                }
+                if (install == null) continue;
                 if (Same(Target(NativeSaves.Profile(install.FullName)), NativeSaves.Profile(root)))
                     throw new IOException("另一个引擎正在使用这份共享存档，请先正常退出游戏。");
             }

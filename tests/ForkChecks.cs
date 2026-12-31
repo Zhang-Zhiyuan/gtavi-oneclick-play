@@ -12,7 +12,7 @@ internal static partial class UpdateChecks
         foreach (var key in new[]{"continued","anachronic"})
         {
             var pin=VodkaRuntime.Baseline(key)!;
-            string repo=VodkaRuntime.Source(key), tag=key=="continued"?"vodka-continued-1.1.4":"v1.0.3";
+            string repo=VodkaRuntime.Source(key), tag=key=="continued"?"vodka-continued-"+pin.Tag[1..]:pin.Tag;
             string release=$"https://git.gtahub.st/{repo}/releases", api=$"https://git.gtahub.st/api/v1/repos/{repo}/releases/latest";
             string zip=$"{release}/download/{tag}/{pin.Name}", sums=$"{release}/download/{tag}/SHA256SUMS.txt";
             string mirror=$"https://lucia.st/git/{repo}/{tag}/22/SHA256SUMS.txt";
@@ -49,7 +49,7 @@ internal static partial class UpdateChecks
             file=zip; pre=true;await Denied("preview"); pre=false;
             draft=true;await Denied("draft"); draft=false;
             raw=tag+"-rc.1";await Denied("an unmarked RC");
-            raw=pin.Tag=="v1.1.4"?pin.Tag:"vodka-continued-1.0.3";await Denied("mixed fork tags");
+            raw=key=="continued"?pin.Tag:"vodka-continued-"+pin.Tag[1..];await Denied("mixed fork tags");
             raw=tag; sha=Hash;await Denied("a repacked known release");
         }
     }
@@ -64,10 +64,10 @@ internal static partial class VodkaChecks
         T UI<T>(string name) where T:class => (T)window.FindName(name);
         var defaults=Preferences.Load(home);
         var copy=defaults.WithProfiles();
-        foreach (var id in ForkIds)
+        foreach (var id in ForkIds.Append("reborn"))
         {
             string name=VodkaRuntime.NameFor(id);
-            engines.SelectedIndex=2+Array.IndexOf(ForkIds,id);
+            engines.SelectedItem=engines.Items.Cast<object>().Single(item=>item.ToString()==name);
             var saved=Preferences.Load(home);
             var profile=saved.Profile(id);
             Check(engines.SelectedItem!.ToString()==name && saved.Engine==id &&
@@ -80,13 +80,31 @@ internal static partial class VodkaChecks
                 UI<Button>("VodkaZipButton").IsEnabled && UI<Button>("InstallButton").IsEnabled &&
                 !UI<Button>("PlayButton").IsEnabled,id+" independent ZIP and deploy actions");
             Check((UI<CheckBox>("VodkaGuide").Visibility==Visibility.Visible)==(id!="clancy") &&
-                (UI<StackPanel>("VodkaLazyPanel").Visibility==Visibility.Visible)==(id=="continued") &&
+                (UI<StackPanel>("VodkaLazyPanel").Visibility==Visibility.Visible)==(id is "continued" or "reborn") &&
+                (UI<Grid>("RendererPanel").Visibility==Visibility.Visible)==(id=="continued") &&
                 (UI<Button>("AnachronicSetupButton").Visibility==Visibility.Visible)==(id=="anachronic") &&
                 (UI<ComboBox>("StreamBudget").Items.Cast<object>().Any(i=>i.ToString()!.Contains("1500")))==(id!="clancy"),
                 id+" only shows supported controls");
             Check(VodkaRuntime.IsWorker("--run-"+id) && !VodkaRuntime.IsWorker("--run-"+id+".exe"),
                 id+" dispatches only known launch requests");
+            if (id=="continued")
+            {
+                var box=UI<ComboBox>("RendererBox");
+                Check(box.SelectedIndex==0 && UI<TextBlock>("RendererHint").Text.Contains("经典"), "Legacy is the default for Continued");
+                box.SelectedIndex=1;
+                Check(UI<TextBlock>("RendererHint").Text.Contains("着色器"), "Native selection explains first-run preparation");
+            }
         }
+        Check(!Preferences.Load(home).ContinuedNative,"switching to another engine does not commit an unsaved Native selection");
+        engines.SelectedItem=engines.Items.Cast<object>().Single(item=>item.ToString()==VodkaRuntime.NameFor("continued"));
+        Check(UI<ComboBox>("RendererBox").SelectedIndex==1,"Continued retains its own renderer draft after an engine switch");
+        var store=typeof(MainWindow).GetMethod("StorePreferences",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        store.Invoke(window,[true]);
+        Check(Preferences.Load(home).ContinuedNative,"saving Continued persists the Native renderer");
+        UI<ComboBox>("RendererBox").SelectedIndex=0;
+        store.Invoke(window,[true]);
+        Check(!Preferences.Load(home).ContinuedNative,"saving Legacy clears the Native renderer");
         Check(VodkaRuntime.Unsupported(Radeon,"anachronic")!=null &&
             VodkaRuntime.Unsupported(Radeon,"clancy")==null && VodkaRuntime.Unsupported(Radeon,"continued")==null,
             "RTX-only Anachronic cannot start on Radeon");
@@ -95,7 +113,7 @@ internal static partial class VodkaChecks
     internal static async Task ForkLive(string home)
     {
         var service=new Releases(home);
-        foreach(string id in ForkIds)
+        foreach(string id in ForkIds.Append("reborn"))
         {
             var runtime=new VodkaRuntime(Path.Combine(home,id),service.Feed,id);
             var latest=await runtime.Latest(default);
@@ -156,7 +174,7 @@ internal static partial class VodkaChecks
                             "setup recovery keeps the original and never grants consent");
                     }
                     // Simulated result in the test directory. No third-party installer or game runs here.
-                    LocalFiles.Save(Path.Combine(dir,"launcher.json"),new {game,accepted=true,made="1.0.3"});
+                    LocalFiles.Save(Path.Combine(dir,"launcher.json"),new {game,accepted=true,made=pin.Tag[1..]});
                     foreach (string leaf in new[]{ "larp.exe","render.pack",@"D3D12\D3D12Core.dll",@"dlss\nvngx_dlss.dll",@"dlss\nvngx_dlssd.dll",
                         @"streamline\sl.interposer.dll",@"streamline\sl.common.dll",@"streamline\sl.dlss.dll",@"streamline\sl.dlss_g.dll",
                         @"streamline\sl.reflex.dll",@"streamline\sl.pcl.dll",@"streamline\nvngx_dlss.dll",@"streamline\nvngx_dlssg.dll" })
@@ -166,6 +184,9 @@ internal static partial class VodkaChecks
                 }
                 var cmd=runtime.Command(active,game,"series-x","1920x1080",id=="anachronic"?"off":"community2",Old,"auto");
                 var prefix=id=="clancy"?"CLANCY_":"LARP_";
+                if (id=="clancy")
+                    Check(cmd.Environment.TryGetValue("CLANCY_SDL_PATH",out var sdl) && sdl!=null &&
+                        File.Exists(Path.Combine(sdl,"SDL3.dll")),"Clancy loads SDL from the installed controller runtime directory");
                 Check(cmd.FileName==runtime.Executable(active) && cmd.Environment[prefix+"DATA_DIR"]==runtime.Data &&
                     cmd.Environment[prefix+"CACHE_DIR"]==runtime.CacheFor(active),id+" uses separate cache and data paths");
                 if(id!="anachronic") Check(cmd.Environment[prefix+"FRAME_GENERATION"]=="2x" &&

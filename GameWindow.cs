@@ -30,17 +30,21 @@ internal static class GameWindow
 
     // Called on the launcher's dispatcher, which delivers out-of-context window events.
     internal static async Task<bool> WaitForGame(Process process, CancellationToken ct = default, TimeSpan? timeout = null,
-        bool vodka = true, string? crashRoot = null, DateTimeOffset started = default, string? engine = null, string? frameLog = null)
+        bool vodka = true, string? crashRoot = null, DateTimeOffset started = default, string? engine = null, string? frameLog = null,
+        string? nativeRoot = null)
     {
         uint pid = (uint)process.Id;
+        using var native = nativeRoot == null ? null : new NativeGameProcess(nativeRoot);
         var frames = frameLog == null ? null : new HostFrameLog(frameLog);
         bool presented = false;
         void Inspect(nint hwnd)
         {
-            if (hwnd == 0 || GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != pid || !IsWindowVisible(hwnd)) return;
+            if (hwnd == 0 || GetWindowThreadProcessId(hwnd, out uint owner) == 0 ||
+                native == null && owner != pid || !IsWindowVisible(hwnd)) return;
             var name = new StringBuilder(128);
             GetClassName(hwnd, name, name.Capacity);
             string windowClass = name.ToString();
+            if (native != null && (windowClass != "sgaWindowClass" && !IsInputIndicator(windowClass) || !native.Owns((int)owner))) return;
             if (IsInputIndicator(windowClass))
             {
                 ShowWindowAsync(hwnd, 0);

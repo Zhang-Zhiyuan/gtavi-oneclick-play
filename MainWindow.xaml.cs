@@ -761,6 +761,7 @@ public partial class MainWindow : Window
         if (VodkaSelected) profile.VodkaRoot = VodkaRootBox.Text;
         if (saveVodka)
         {
+            if (EngineKey == "continued") next.ContinuedNative = Value(RendererBox) == "native";
             profile.VodkaConsole = Value(ConsoleMode);
             profile.VodkaResolution = Value(Resolution);
             profile.VodkaFrames = VodkaProfile.FrameOption(PictureFromControls());
@@ -991,7 +992,8 @@ public partial class MainWindow : Window
                 Value(MonitorSide) == "left", watch.Token, Observe,
                 (pid, log) => _ = ObservePipelines(pid, log, watch.Token), useVodka ? prefs : null, prefs.Gyro, prefs.ButtonPrompts, prefs.Gameplay);
             if (VodkaSelected == useVodka && (!useVodka || EngineName == engine))
-                Status(rendered ? $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。" :
+                Status(rendered ? (EngineKey == "reborn" ? "游戏主窗口已出画面。暂停游戏后打开 Vodka Reborn，F9 切换性能面板。" :
+                    $"{engine} 游戏主窗口已出画面。F10 打开画面与键位设置，F9 切换性能面板。") :
                     $"{engine} 仍在运行，尚未检测到主窗口出画面。可打开运行日志查看着色器编译进度。");
         }
         catch(OperationCanceledException) when(watch.IsCancellationRequested)

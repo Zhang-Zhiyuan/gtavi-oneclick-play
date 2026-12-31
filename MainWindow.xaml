@@ -166,6 +166,14 @@
                         <Border Style="{StaticResource Card}" Margin="0,8,0,0">
                             <StackPanel>
                                 <TextBlock Text="显示与渲染" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <Grid x:Name="RendererPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Continued 渲染器" Style="{StaticResource Label}"/>
+                                        <ComboBox x:Name="RendererBox" AutomationProperties.Name="Vodka Continued 渲染器"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" x:Name="RendererHint" VerticalAlignment="Center" Style="{StaticResource Help}"/>
+                                </Grid>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/>

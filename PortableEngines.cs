@@ -8,18 +8,19 @@ namespace LarpManager;
 internal sealed partial class VodkaRuntime
 {
     internal string Engine { get; }
-    internal static bool UsesVodkaKeys(string? engine) => engine is "vodka" or "continued" or "anachronic";
+    internal static bool UsesVodkaKeys(string? engine) => engine is "vodka" or "continued" or "reborn" or "anachronic";
     internal bool UsesControlsIni => !UsesVodkaKeys(Engine);
     internal static bool IsPortable(string? engine) => engine is "lmb" or "tequila" or "emu" or "clancy" or "anachronic";
     internal static bool IsLocalOnly(string engine) => engine is "tequila" or "emu";
     internal static bool IsAlternate(string? engine) => UsesVodkaKeys(engine) || IsPortable(engine);
     internal static bool IsWorker(string arg) => arg.StartsWith("--run-", StringComparison.Ordinal) && IsAlternate(arg[6..]);
-    internal static bool SupportsLazy(string engine) => engine is "vodka" or "continued" or "lmb";
+    internal static bool SupportsLazy(string engine) => engine is "vodka" or "continued" or "reborn" or "lmb";
     internal bool Portable => IsPortable(Engine);
     internal static string NameFor(string engine) => engine switch
     {
         "lmb" => "LMB", "tequila" => "TEQUILA", "emu" => "EMU-XBOX", "vodka" => "VODKA",
         "continued" => "Vodka Continued", "anachronic" => "Anachronic", "clancy" => "Clancy",
+        "reborn" => "Vodka Reborn",
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
     internal string Name => NameFor(Engine);
@@ -30,6 +31,7 @@ internal sealed partial class VodkaRuntime
         "emu" => "neon-agi/emu-xbox",
         "vodka" => GitHubReleases.Vodka,
         "continued" => GitHubReleases.Continued,
+        "reborn" => GitHubReleases.Reborn,
         "anachronic" => GitHubReleases.Anachronic,
         "clancy" => "ka1qux/clancy-larp",
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
@@ -43,27 +45,35 @@ internal sealed partial class VodkaRuntime
         "emu" => $"EMU-XBOX-{tag}-portable-windows-x64.zip",
         "vodka" => AssetName,
         "continued" => "vodka-continued-win64.zip",
+        "reborn" => "vodka-reborn-win64.zip",
         "anachronic" => $"Anachronic-{tag.TrimStart('v')}.zip",
         "clancy" => $"Clancy-{tag.TrimStart('v')}.zip",
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
 
+    // Manual repair of the last portable LMB only. Never choose this for
+    // automatic installs or fall back to a network download of this version.
+    internal static readonly GitHubAsset LmbPortable = new("v0.8.1", false, new(2026,12,21,8,28,33,TimeSpan.Zero),
+        Package("lmb", "v0.8.1"), 0, 227701264, "4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724", "");
+
     // Fallback release metadata only. The extra packages are optional
     // downloads, not hundreds of megabytes added to every launcher update.
     internal static GitHubAsset? Baseline(string engine) => engine switch
     {
-        "lmb" => new("v0.8.1", false, new(2026,12,21,8,28,33,TimeSpan.Zero), Package(engine, "v0.8.1"), 0, 227701264,
-            "4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724", ""),
+        "lmb" => new("v0.9.1", false, new(2026,12,26,16,25,13,TimeSpan.Zero), Package(engine, "v0.9.1"), 947392578, 243012536,
+            "a44db6623a56bd8c9e6d87cfacc866fbc35ff859baed8e57d44129235f164867", ""),
         "tequila" => new("v3.2.1", false, new(2026,12,23,10,6,40,TimeSpan.Zero), Package(engine, "v3.2.1"), 0, 194142342,
             "9fe0a770c5ac0e96ae6939fab71ce5835578d27124476d298adb841cc861b76d", ""),
         "emu" => new("v0.0.4", false, new(2026,12,26,17,2,43,TimeSpan.Zero), Package(engine, "v0.0.4"), 0, 194712764,
             "e9c5f95f8b0acb81819ae8c64afc4bd76f580efa097ba7e42ba3bf3b3a7ba98a", ""),
-        "continued" => new("v1.1.4", false, new(2026,12,29,17,29,41,TimeSpan.Zero), Package(engine, "v1.1.4"), 26753, 39148343,
-            "53bab274f4f54d1a3e7fbef260e9fb7196be7a64b2b1ca7b32d7426ed1c6f892", ""),
-        "anachronic" => new("v1.0.3", false, new(2026,12,28,7,18,43,TimeSpan.Zero), Package(engine, "v1.0.3"), 25059, 16936635,
-            "4b5b30dda40865f6eaf9131948458a06ac76b0c4433bfd9930c520a8f356f509", ""),
-        "clancy" => new("v3.1.6", false, new(2026,12,29,19,19,24,TimeSpan.Zero), Package(engine, "v3.1.6"), 967001111, 50960016,
-            "20280762a56b055e9f8efa656118c722e7d463dd205dd71ea463d9f127dfbf4c", ""),
+        "continued" => new("v1.1.5", false, new(2026,12,30,16,30,55,TimeSpan.Zero), Package(engine, "v1.1.5"), 27995, 39556599,
+            "4326affaeb2796c209f64518490b2c024860bda5dbb43def6421dcdac7e570be", ""),
+        "reborn" => new("v1.1.0", false, new(2026,12,29,20,46,23,TimeSpan.Zero), Package(engine, "v1.1.0"), 967397994, 41244186,
+            "37c38517c590bbff6939aca9703a5964d4cdc1cce5210b56feaa8373b0c9206d", ""),
+        "anachronic" => new("v1.0.4", false, new(2026,12,30,0,54,44,TimeSpan.Zero), Package(engine, "v1.0.4"), 27268, 17996430,
+            "084456e0c9d00a44196cb4b2c7ab7bc10154c56f3968f08528cf07c594ba1bd1", ""),
+        "clancy" => new("v3.1.14", false, new(2026,12,30,21,56,23,TimeSpan.Zero), Package(engine, "v3.1.14"), 974295661, 51080329,
+            "478b3aa74a3de2b69c93e275e373158f0116f5aa56e42e6dcabdc3d56430c63f", ""),
         "vodka" => Releases.BundledVodka,
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
@@ -71,7 +81,7 @@ internal sealed partial class VodkaRuntime
     // The former TEQUILA repository has an unrelated tag sequence and binary layout.
     internal static bool NativeSetup(string engine, string tag) => engine == "lmb" && ReleaseInfo.CompareVersions(tag, "v0.9.0") >= 0;
 
-    // UI hint only. In particular, every Continued version has the same filename.
+    // UI hint only. Continued and Reborn use version-independent filenames.
     // The installation worker checks the bytes before preferring this over a download.
     internal static string? AdjacentArchive(string engine, GitHubAsset? offer, string? folder = null)
     {
@@ -93,20 +103,21 @@ internal sealed partial class VodkaRuntime
             !GitHubReleases.ValidHash(online.Sha256) || online.Bytes <= 0 || online.Bytes > GitHubReleases.MaxAsset ||
             online.Tag == pin.Tag && (online.Bytes != pin.Bytes || !pin.Sha256.Equals(online.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"{NameFor(engine)} 完整包与发布记录不匹配。");
-        if (NativeSetup(engine, online.Tag) || IsLocalOnly(engine)) return pin;
+        if (IsLocalOnly(engine)) return pin;
         return online;
     }
     static string RunnerFor(string engine) => engine switch
     {
         "lmb" or "anachronic" => @"bin\larp.exe", "tequila" => @"runner\bin\tequila.exe",
         "emu" => @"runner\bin\emu-xbox.exe", "clancy" => ClancyRunner,
-        "continued" => "vodka-continued.exe", "vodka" => "vodka.exe",
+        "continued" => "vodka-continued.exe", "reborn" => "vodka-reborn.exe", "vodka" => "vodka.exe",
         _ => throw new ArgumentOutOfRangeException(nameof(engine))
     };
     string Runner => RunnerFor(Engine);
-    internal string Executable(VodkaBuild build) => Path.Combine(BuildPath(build), Runner);
-    string[] PortableFiles()
+    internal string Executable(VodkaBuild build) => Path.Combine(BuildPath(build), NativeSetup(Engine, build.Tag) ? LmbNativeRunner : Runner);
+    string[] PortableFiles(VodkaBuild build)
     {
+        if (NativeSetup(Engine, build.Tag)) return LmbNativeFiles;
         if (Engine == "clancy") return ClancyFiles();
         if (Engine == "anachronic") return AnachronicFiles;
         string bin = Path.GetDirectoryName(Runner)!;
@@ -166,6 +177,7 @@ internal sealed partial class VodkaRuntime
     // receives the engine-specific variables.
     void ConfigurePortable(ProcessStartInfo start, VodkaBuild build, string input, GraphicsCard card)
     {
+        if (NativeSetup(Engine, build.Tag)) { ConfigureNativeLmb(start, build, input, card); return; }
         if (Engine == "clancy") { ConfigureClancy(start, build, input, card); return; }
         if (Engine == "anachronic") { ConfigureAnachronic(start, build, input, card); return; }
         var env = start.Environment;

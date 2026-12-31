@@ -18,6 +18,7 @@ public partial class MainWindow
     string EngineName => VodkaSelected ? VodkaRuntime.NameFor(RuntimeKey) : "LarpCity";
     bool LocalPackageOnly => VodkaRuntime.IsLocalOnly(RuntimeKey);
     bool UsesVodkaKeys => VodkaRuntime.UsesVodkaKeys(EngineKey);
+    bool ContinuedNative => EngineKey == "continued" && Value(RendererBox) == "native";
     EnginePreferences EngineSettings => prefs.Profile(RuntimeKey);
     string previousEngine = "larp";
     readonly Dictionary<string, (GitHubAsset? Offer, DateTimeOffset Time, string? Error)> releaseChecks = new();
@@ -28,9 +29,12 @@ public partial class MainWindow
     void SetupEngines()
     {
         Set(EngineBox, ("larp","LarpCity"), ("vodka","VODKA · 原版"), ("continued","Vodka Continued"),
-            ("anachronic","Anachronic"), ("clancy","Clancy"), ("lmb","LMB"),
+            ("reborn","Vodka Reborn"), ("anachronic","Anachronic"), ("clancy","Clancy"), ("lmb","LMB"),
             ("tequila","TEQUILA · 旧版"), ("emu","EMU-XBOX · 旧版"));
         Choose(EngineBox, "larp");
+        Set(RendererBox, ("legacy","Legacy · 经典"), ("native","Native · 原生"));
+        Choose(RendererBox, prefs.ContinuedNative ? "native" : "legacy");
+        RendererBox.SelectionChanged += (_, _) => { if (initialized && EngineKey == "continued" && !switchingEngines) Refresh(); };
         SetEngineRoot();
     }
     void SetEngineRoot()
@@ -90,6 +94,7 @@ public partial class MainWindow
                 : "使用独立 controls.ini，可在游戏内按 F10 调整。")
             : FollowLarpKeys.IsChecked == true
                 ? $"跟随 LARP 键位，保留 {EngineName} 鼠标灵敏度。同一个游戏图标可能对应不同操作。展开下方对照，按场景查看当前按键。"
+                : EngineKey == "reborn" ? "使用 Vodka Reborn 独立键位。暂停游戏后打开 Vodka Reborn 调整设置。"
                 : $"使用 {EngineName} 独立键位。F10 → Key bindings（旧版为 Controls）可改键，F6 锁定或释放鼠标。";
     }
 
@@ -108,6 +113,7 @@ public partial class MainWindow
             vodkaChecking = null;
             (vodkaOffer, vodkaChecked, vodkaError) = releaseChecks.GetValueOrDefault(RuntimeKey);
             previousEngine = EngineKey;
+            RendererPanel.Visibility = EngineKey == "continued" ? Visibility.Visible : Visibility.Collapsed;
             SetEngineRoot();
             Fps.ItemsSource = target
                 ? new[] { VodkaProfile.DefaultFps, "20" }.Concat(FrameRates.Presets).ToArray()
@@ -214,7 +220,6 @@ public partial class MainWindow
         EngineCaption.Text = "本机 " + EngineName;
         bool localOnly = LocalPackageOnly;
         bool adjacent = VodkaRuntime.AdjacentArchive(RuntimeKey, offer) != null;
-        bool nativeSetup = vodkaOffer != null && VodkaRuntime.NativeSetup(RuntimeKey, vodkaOffer.Tag);
         RuntimeHeading.Text = EngineName + (localOnly ? " · 本地便携包" : " · 正式版");
         RuntimeDirectory.Text = EngineName + " 组件目录";
         RuntimePage.Content = EngineName + " 发布页";
@@ -224,35 +229,45 @@ public partial class MainWindow
         if (!localOnly) RuntimeProject.Inlines.Add(EngineName + " 项目说明");
         RuntimeSummary.Text = RuntimeKey switch
         {
-            "continued" => "独立社区分支，使用 Legacy 渲染器。支持载具手柄改键。RTX 20 / 30 系可先试社区 2×，若 621.47 驱动下闪退，先关闭插帧排查。",
+            "continued" => "在「画面设置」切换 Legacy 和 Native。RTX 20 / 30 系可先试社区 2×，若 621.47 驱动下闪退，先关闭插帧排查。",
+            "reborn" => "基于 VODKA 0.9.2 的独立分支。暂停游戏后打开 Vodka Reborn，可调整自适应神经渲染等选项。按 F2 查看键位对照。",
             "anachronic" => "仅限 GeForce RTX。先部署，再点「打开首次准备」，在 Get Ready 中确认许可并开始准备，需约 25 GB。完成后关闭上游窗口，回到一键玩启动以共享进度。",
             "clancy" => "自动模式下，载具和限时操作提示随键鼠或手柄切换。RTX 20 / 30 系社区插帧为实验选项，也可选择 FSR 2×。启动器不会修改显卡驱动设置。",
-            "lmb" => "一键部署使用 0.8.1 便携版（约 217 MiB）。0.9 系列需使用上游安装向导另行转换和准备纹理，首次约需 65 GB。",
+            "lmb" => "0.9 系列使用 Native，首次准备需约 65 GB。部署后点「打开首次准备」，在 Choose Source Folder 选择游戏本体目录，保留默认输出位置，再点 Prepare to Play。完成后关闭上游窗口，回到一键玩启动。",
             "tequila" => "旧版官方文件已下架，可继续使用现有安装或导入 3.2.1 便携 ZIP。与 recompdev 的同名项目分别维护。",
             "emu" => "上游已改名为 MERLIN。保留旧版安装，可导入 0.0.4 便携 ZIP。RTX 20 / 30 系可选 FSR 2×，40 / 50 系使用官方插帧。",
             _ => "支持 GeForce RTX，Radeon RDNA 2 及更新显卡为实验性支持。初次部署或缺少运行库时需要联网。"
         } + " 引擎共享进度和修改器，画面、操作和缓存各自保留。";
         VodkaOfflineButton.Visibility = RuntimeKey == "vodka" ? Visibility.Visible : Visibility.Collapsed;
-        AnachronicSetupButton.Visibility = RuntimeKey == "anachronic" ? Visibility.Visible : Visibility.Collapsed;
         VodkaLazyPanel.Visibility = VodkaRuntime.SupportsLazy(EngineKey) ? Visibility.Visible : Visibility.Collapsed;
         VodkaLazy.Content = EngineName + " 按需编译图形管线";
         VodkaLazy.IsChecked = EngineSettings.VodkaLazyPipelines;
-        ChannelCaption.Text = localOnly ? "可导入版本" : nativeSetup ? "兼容便携版" : bundled && !confirmedBundle ? "内置稳定版" : RuntimeKey != "vodka" && vodkaOffer == null ? "已核验版本" : "官方稳定版";
+        ChannelCaption.Text = localOnly ? "可导入版本" : bundled && !confirmedBundle ? "内置稳定版" : RuntimeKey != "vodka" && vodkaOffer == null ? "已核验版本" : "官方稳定版";
         OnlineVersion.Text = offer?.Tag ?? (vodkaChecking != null ? "检查中…" : vodkaError != null ? "不可用" : "待检查");
         CheckButton.ToolTip = localOnly ? $"仅检查启动器更新，{EngineName} 仍可导入本地 ZIP" : $"检查启动器和 {EngineName} 官方稳定版";
         string? issue = null;
         VodkaBuild? build = null;
-        bool ready = false, damaged = false, prepared = RuntimeKey != "anachronic";
+        bool ready = false, damaged = false, prepared = true;
+        bool needsSetup = RuntimeKey == "anachronic";
+        string? rendererIssue = null;
         try
         {
             var runtime = Vodka;
             ValidateVodkaLocation(runtime);
             build = runtime.ReadInstalled(out damaged);
             ready = runtime.Ready(build);
-            if (!prepared && ready && build != null && LocalFiles.GameExists(GameBox.Text))
-                prepared = runtime.AnachronicPrepared(build, GameBox.Text);
+            needsSetup |= (build?.Tag ?? offer?.Tag) is {} tag && VodkaRuntime.NativeSetup(RuntimeKey, tag);
+            if (needsSetup)
+                prepared = ready && build != null && LocalFiles.GameExists(GameBox.Text) &&
+                    (RuntimeKey == "lmb" ? runtime.LmbPrepared(build, GameBox.Text) : runtime.AnachronicPrepared(build, GameBox.Text));
+            if (ContinuedNative && ready)
+                rendererIssue = runtime.ContinuedNativeIssue(build, VodkaCard);
         }
         catch (Exception ex) { issue = ex.Message; }
+        if (EngineKey == "continued")
+            RendererHint.Text = rendererIssue ?? (ContinuedNative
+                ? "首次使用需准备着色器。部分 NVIDIA 显卡长时间运行会闪退，遇到问题可切回 Legacy。"
+                : "默认使用经典渲染器。若想比较性能，可切换到 Native，保存后下次启动生效。");
         var card = VodkaCard;
         var unsupported = VodkaRuntime.Unsupported(card, RuntimeKey);
         bool gameFound = LocalFiles.GameExists(GameBox.Text);
@@ -276,20 +291,20 @@ public partial class MainWindow
             !ready ? "运行文件不完整，请先校验并修复。" : "";
         if (frameIssue != null)
             note += frameIssue + (conflict || compare < 0 ? "" : $"也可点击「{InstallButton.Content}」补齐组件。");
-        if ((RuntimeKey is "vodka" or "continued") && !conflict && compare >= 0 && (!ready || compare > 0 || frameIssue != null)) note += "缺少的运行库需联网下载。";
+        if ((RuntimeKey is "vodka" or "continued" or "reborn") && !conflict && compare >= 0 && (!ready || compare > 0 || frameIssue != null)) note += "缺少的运行库需联网下载。";
         if (ready && !prepared && gameFound) note += "安装包已就绪，请在「安装与恢复」打开首次准备。";
         if (olderRadeon) note += $"Radeon 请先更新至 {EngineName} v0.7.1 或更高版本。";
         if (!gameFound) note += VodkaMissingGame;
         if (note.Length == 0) note = "已就绪。使用此引擎可继续共享存档中的进度。";
         string? checkStatus = vodkaChecking != null ? $"正在检查 {EngineName} 官方发布。" : vodkaError;
-        if (checkStatus == null && nativeSetup) checkStatus = $"上游 {vodkaOffer!.Tag} 改用原生安装向导，已保留兼容便携版。";
         if (checkStatus == null && confirmedBundle) checkStatus = $"{EngineName} 官方稳定版与内置包一致。";
         vodkaReady = ready && prepared;
         vodkaTrainerSupported = vodkaReady && build != null && VodkaRuntime.SupportsTrainer(build, RuntimeKey);
-        ReleaseNote.Text = checkStatus + (issue ?? unsupported ?? settingsError ?? note);
+        ReleaseNote.Text = checkStatus + (issue ?? unsupported ?? settingsError ?? rendererIssue ?? note);
         VodkaOfflineButton.Content = "部署内置 " + (Releases.BundledVodka?.Tag ?? "稳定版");
-        AnachronicSetupButton.IsEnabled = RuntimeKey == "anachronic" && !busy && ready && gameFound && unsupported == null && issue == null && !conflict;
-        AnachronicSetupButton.Content = prepared ? "管理准备文件…" : "打开首次准备…";
+        AnachronicSetupButton.Visibility = needsSetup ? Visibility.Visible : Visibility.Collapsed;
+        AnachronicSetupButton.IsEnabled = needsSetup && !busy && ready && gameFound && unsupported == null && issue == null && !conflict;
+        AnachronicSetupButton.Content = needsSetup && prepared ? "管理准备文件…" : "打开首次准备…";
         VodkaOfflineButton.IsEnabled = RuntimeKey == "vodka" && issue == null && unsupported == null && Releases.BundledVodka is {} pin &&
             (build == null || (ReleaseInfo.CompareVersions(build.Tag, pin.Tag) <= 0 && !VodkaRuntime.DifferentArchive(build, pin)));
         VodkaZipButton.IsEnabled = issue == null && unsupported == null && offer != null && !conflict && compare >= 0;
@@ -302,7 +317,7 @@ public partial class MainWindow
         CheckButton.IsEnabled = !busy && vodkaChecking == null && launcherChecking == null;
         InstallButton.IsEnabled = !busy && (vodkaChecking == null || bundled) && issue == null && unsupported == null && compare >= 0 && !conflict;
         SaveButton.IsEnabled = !busy && unsupported == null && issue == null && settingsError == null && build != null;
-        PlayButton.IsEnabled = SaveButton.IsEnabled && issue == null && frameIssue == null && vodkaReady && gameFound && !olderRadeon;
+        PlayButton.IsEnabled = SaveButton.IsEnabled && issue == null && frameIssue == null && rendererIssue == null && vodkaReady && gameFound && !olderRadeon;
         RefreshLauncher();
     }
     async Task CheckVodka(bool automatic)
@@ -378,12 +393,13 @@ public partial class MainWindow
             await Task.Run(() => VodkaBindings.Refresh(selected, runtime), ct);
             if (settingsError != null) LoadVodkaFields();
             else RefreshGameSettings(EngineRoot);
-        }, "", true, () => RuntimeKey == "anachronic" ? "Anachronic 安装包已校验。如尚未准备，请在「安装与恢复」打开首次准备。" :
+        }, "", true, () => RuntimeKey == "anachronic" || RuntimeKey == "lmb" && Vodka.Installed() is {} b && VodkaRuntime.NativeSetup(RuntimeKey,b.Tag)
+            ? $"{EngineName} 安装包已校验。如尚未准备，请在「安装与恢复」打开首次准备。" :
             $"{EngineName} 和所需运行库已通过校验。" + (LocalFiles.GameExists(GameBox.Text) ? "可以启动游戏。" : VodkaMissingGame));
     }
     async void AnachronicSetup_Click(object sender, RoutedEventArgs e)
     {
-        if (RuntimeKey != "anachronic" || busy) return;
+        if (RuntimeKey is not ("anachronic" or "lmb") || busy) return;
         await Work(async (progress, ct) =>
         {
             var runtime = Vodka;
@@ -393,8 +409,19 @@ public partial class MainWindow
             if (VodkaRuntime.Unsupported(VodkaCard, RuntimeKey) is {} error) throw new IOException(error);
             using var guard = runtime.Lock();
             runtime.RequireStopped();
-            var build = runtime.Installed() ?? throw new IOException("请先部署 Anachronic。");
-            progress.Report(new("正在核对 Anachronic 首次准备工具…"));
+            var build = runtime.Installed() ?? throw new IOException($"请先部署 {runtime.Name}。");
+            progress.Report(new($"正在核对 {runtime.Name} 首次准备工具…"));
+            if (runtime.Engine == "lmb")
+            {
+                if (!VodkaRuntime.NativeSetup(runtime.Engine,build.Tag)) throw new IOException("此版本无需首次准备。");
+                var wizard = await Task.Run(() => runtime.LmbSetup(build, game), ct);
+                ct.ThrowIfCancellationRequested();
+                using var window = System.Diagnostics.Process.Start(wizard) ?? throw new IOException("未能打开 LMB。");
+                progress.Report(new("在 LMB 中选择与一键玩相同的游戏本体目录，保留默认输出位置，点 Prepare to Play。完成后退出上游窗口。取消等待不会关闭上游程序。"));
+                await window.WaitForExitAsync(ct);
+                if (!runtime.LmbPrepared(build,game)) throw new IOException("LMB 准备尚未完成，可重新打开首次准备。");
+                return;
+            }
             System.Diagnostics.ProcessStartInfo setup;
             try { setup = await Task.Run(() => runtime.AnachronicSetup(build, game), ct); }
             catch (VodkaRuntime.InvalidSetupConfig ex)
@@ -411,7 +438,7 @@ public partial class MainWindow
             await child.WaitForExitAsync(ct);
             if (!runtime.AnachronicPrepared(build, game))
                 throw new IOException("准备尚未完成。下次可重新打开 Get Ready。");
-        }, "Anachronic 准备完成，可在一键玩启动。", true);
+        }, $"{EngineName} 准备完成，可在一键玩启动。", true);
     }
 
     async void VodkaOffline_Click(object sender, RoutedEventArgs e)
@@ -426,7 +453,10 @@ public partial class MainWindow
         var offer = VodkaRuntime.Offer(RuntimeKey, vodkaOffer);
         if (offer == null) return;
         var dialog = new OpenFileDialog { Filter = $"{EngineName} 完整包|*.zip", Title = $"选择官方 {EngineName} {offer.Tag} 完整包", FileName = offer.Name };
-        if (dialog.ShowDialog(this) == true) await DeployVodka(offer, dialog.FileName);
+        if (dialog.ShowDialog(this) != true) return;
+        if (RuntimeKey == "lmb" && Path.GetFileName(dialog.FileName).Equals(VodkaRuntime.LmbPortable.Name, StringComparison.OrdinalIgnoreCase))
+            offer = VodkaRuntime.LmbPortable;
+        await DeployVodka(offer, dialog.FileName);
     }
 
     void VodkaPage_Click(object sender, RoutedEventArgs e) => OpenWebsite(VodkaRuntime.Project(RuntimeKey) + "/releases");

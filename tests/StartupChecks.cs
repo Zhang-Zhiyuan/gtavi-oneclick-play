@@ -13,7 +13,7 @@ internal static class StartupChecks
     {
         var prefs = new Preferences();
         string parent = Path.Combine(home, "engines");
-        string[] engines = { "larp", "vodka", "continued", "anachronic", "clancy", "lmb", "tequila", "emu" };
+        string[] engines = { "larp", "vodka", "continued", "reborn", "anachronic", "clancy", "lmb", "tequila", "emu" };
         bool Allowed(string engine, string path)
         {
             try { prefs.ValidateEngineRoot(engine, path); return true; }
@@ -39,6 +39,12 @@ internal static class StartupChecks
     internal static void Run(string home)
     {
         EngineRootChecks(home);
+        string native = Path.Combine(home, "native"), generation = Guid.NewGuid().ToString("N");
+        Check(NativeGameProcess.Matches(native,Path.Combine(native,generation,"larp.exe")) &&
+            !NativeGameProcess.Matches(native,Path.Combine(native+"-other",generation,"larp.exe")) &&
+            !NativeGameProcess.Matches(native,Path.Combine(native,"tools","larp.exe")) &&
+            !NativeGameProcess.Matches(native,Path.Combine(native,generation,"hustler.exe")),
+            "only the renderer from the selected native generation can own the game window");
         Check(GameWindow.IsInputIndicator("UAC_InputIndicatorOverlayWnd") &&
               GameWindow.IsInputIndicator("UAC Input Indicator") &&
               !GameWindow.IsInputIndicator("sgaWindowClass") &&
@@ -155,8 +161,14 @@ internal static class StartupChecks
         string session=$"{now.AddMinutes(-2):O}  VODKA v0.7.6  series-x  pad  PID 8864\r\n";
         string final=$"{now.AddMinutes(-1):O}  exit -1073740791\r\n";
         LocalFiles.Text(EngineCrash.Log(probe),"");
+        foreach (var renderer in new[] { "Native", "Legacy" })
+        {
+            LocalFiles.Text(probeLog,session.Replace("VODKA v0.7.6","Vodka Continued v1.1.5 "+renderer)+final);
+            Check(EngineCrash.LatestReport(probe,"Vodka Continued").Contains("0xC0000409"),
+                "Continued exit code includes renderer "+renderer);
+        }
         LocalFiles.Text(probeLog,session+"private detail "+new string('x',9000)+"\r\n"+final);
-        foreach (string name in new[]{"LMB","TEQUILA","EMU-XBOX","Vodka Continued","Anachronic","Clancy"})
+        foreach (string name in new[]{"LMB","TEQUILA","EMU-XBOX","Vodka Continued","Vodka Reborn","Anachronic","Clancy"})
         {
             LocalFiles.Text(probeLog,session.Replace("VODKA",name)+final);
             Check(EngineCrash.LatestReport(probe,name).Contains("0xC0000409") &&

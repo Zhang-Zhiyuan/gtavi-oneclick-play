@@ -90,17 +90,28 @@ sealed class HardwareHud : Window
     }
 
     public static void RunWhile(int gamePid, Task gameFinished, Action<string> log, GpuPlatform? platform, bool onLeft,
-        bool hardware=true, string? bindings=null, string? frameLog=null)
+        bool hardware=true, string? bindings=null, string? frameLog=null, string? nativeRoot=null)
     {
         if (gameFinished.IsCompleted || (!hardware && bindings==null)) return;
         using var sensors = hardware ? new HardwareSensors(platform) : null;
+        using var native = nativeRoot == null ? null : new NativeGameProcess(nativeRoot);
         var hud = new HardwareHud(bindings) { hostFrames = frameLog == null ? null : new(frameLog) };
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(bindings==null ? 250 : 32) };
         timer.Tick += (_, _) =>
         {
             if (gameFinished.IsCompleted) { frame.Continue = false; return; }
-            try { hud.Update(GetForegroundWindow(), gamePid, sensors, onLeft, bindings, log); }
+            try
+            {
+                nint foreground = GetForegroundWindow();
+                int pid = gamePid;
+                if (native != null)
+                {
+                    GetWindowThreadProcessId(foreground, out uint owner);
+                    pid = native.Owns((int)owner) ? (int)owner : -1;
+                }
+                hud.Update(foreground, pid, sensors, onLeft, bindings, log);
+            }
             catch (Exception ex) { log("游戏面板已结束。"+ex.Message); frame.Continue = false; }
         };
         try { timer.Start(); Dispatcher.PushFrame(frame); }

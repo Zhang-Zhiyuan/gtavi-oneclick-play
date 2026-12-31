@@ -120,7 +120,7 @@ public static class Game
 
     // The worker owns the engine and the log for the entire game session. Only
     // the launch reply goes to the UI, so closing it never closes the game log.
-    sealed record LaunchReply(int ProcessId, string? Error, string? LogName);
+    sealed record LaunchReply(int ProcessId, string? Error, string? LogName, string? NativeRoot);
 
     public static async Task<bool> Start(string root, string game, string console, string input, string monitorMode = "hardware",
         bool hudOnLeft = false, CancellationToken ct = default, Action? onStarted = null,
@@ -135,6 +135,7 @@ public static class Game
         (gameplay ?? vodka?.Gameplay ?? new GameplayOptions()).SetSprintRequest(start);
         var kind = vodka?.Engine ?? "vodka";
         var profile = vodka?.Profile(kind);
+        start.Environment["LARP_MANAGER_NATIVE_RENDERER"] = kind == "continued" && vodka?.ContinuedNative == true ? "1" : "0";
         start.Environment["LARP_MANAGER_LAZY_PIPELINES"] = VodkaRuntime.SupportsLazy(kind) && profile?.VodkaLazyPipelines == true ? "1" : "0";
         start.Environment["LARP_MANAGER_VODKA_GUIDE"] = VodkaRuntime.UsesVodkaKeys(kind) && profile?.VodkaKeyGuideEnabled == true ? "1" : "0";
         if (vodka != null) game = Path.GetFullPath(game);
@@ -169,9 +170,10 @@ public static class Game
             {
                 string path = Path.Combine(engineRoot, "logs", logName);
                 onLog?.Invoke(engine.Id, path);
-                if (VodkaRuntime.IsPortable(kind)) frameLog = path;
+                if (VodkaRuntime.IsPortable(kind) || reply.NativeRoot != null) frameLog = path;
             }
-            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && VodkaRuntime.UsesVodkaKeys(kind), crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog);
+            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && VodkaRuntime.UsesVodkaKeys(kind),
+                crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog, nativeRoot: reply.NativeRoot);
         }
     }
 
@@ -192,11 +194,13 @@ public static class Game
         string monitorMode = args.Length >= 7 ? PerformanceMode.Normalize(args[6]) : "off";
         bool hudOnLeft = args.Length >= 8 && args[7] == "left";
         bool pending = args.Length >= 9;
+        string? nativeRoot = null;
+        string? trainerKey = null;
         void Reply(int pid, string? error, string? logName = null)
         {
             if (!pending) return;
             pending = false;
-            try { Console.WriteLine(JsonSerializer.Serialize(new LaunchReply(pid, error, logName))); }
+            try { Console.WriteLine(JsonSerializer.Serialize(new LaunchReply(pid, error, logName, nativeRoot))); }
             catch (IOException) { /* The launcher closed while the runtime was preparing. */ }
         }
         IDisposable? trainerMount = null;
@@ -233,9 +237,14 @@ public static class Game
                     if (!vodka.Ready(build)) throw new IOException($"{vodka.Name} 运行文件不完整，请先校验并修复。");
                     if (vodka.Engine == "anachronic" && !vodka.AnachronicPrepared(build, game))
                         throw new IOException("请先在「安装与恢复」中完成 Anachronic 首次准备。");
+                    if (VodkaRuntime.NativeSetup(vodka.Engine,build.Tag) && !vodka.LmbPrepared(build,game))
+                        throw new IOException("请先在「安装与恢复」完成 LMB 的首次准备。");
+                    bool native = vodka.Engine == "continued" && Environment.GetEnvironmentVariable("LARP_MANAGER_NATIVE_RENDERER") == "1";
+                    if (native && vodka.ContinuedNativeIssue(build,card) is {} reason) throw new IOException(reason);
                     SharedSaves.ConnectLocked(root, vodka, default);
                     start = vodka.Command(build, game, args[3], args[10], args[11], card!, args[4], monitorMode, args[12], args[13], prompts,
-                        lazyPipelines: Environment.GetEnvironmentVariable("LARP_MANAGER_LAZY_PIPELINES") == "1");
+                        lazyPipelines: Environment.GetEnvironmentVariable("LARP_MANAGER_LAZY_PIPELINES") == "1", nativeRenderer:native);
+                    if (native) nativeRoot = start.Environment["VODKA_NATIVE_ROOT"] ?? throw new IOException("无法确定 Native 运行目录。");
                     bool follow = args.Length == 15 ? args[14] == "larp" : Preferences.Load().Profile(vodka.Engine).VodkaFollowLarpKeys;
                     if (args[4] != "pad")
                         start.Environment[vodka.BindingsVariable] = VodkaBindings.ApplyLocked(root, vodka, args[4], follow);
@@ -246,14 +255,15 @@ public static class Game
                     if (vodka.UsesControlsIni) trainerMount = vodka.PreparePortable(root, build, start);
                     else StoryTrainer.PrepareVodka(root, vodka, build, start,
                         args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");
-                    string? trainerKey = null;
                     if (!vodka.UsesControlsIni && start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
                     {
                         try { trainerKey = TrainerMenuKey.Read(root, true).Key; }
                         catch (InvalidDataException) { trainerKey = TrainerMenuKey.Default; } // Leave unsupported settings encodings intact.
                     }
                     if (!vodka.UsesControlsIni) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);
-                    engineVersion = vodka.Name + " " + build.Tag;
+                    if (nativeRoot != null && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
+                        menuWarning ??= VodkaRuntime.PrepareContinuedNativeMenu(nativeRoot, trainerKey);
+                    engineVersion = vodka.Name + " " + build.Tag + (vodka.Engine == "continued" ? native ? " Native" : " Legacy" : "");
                     platform = card!.Platform;
                 }
                 else
@@ -314,6 +324,12 @@ public static class Game
                     {
                         string? notice = vodkaCommunity ? VodkaRuntime.FrameNotice(line) :
                             community ? CommunityDlssg.RuntimeNotice(line) : null;
+                        if (nativeRoot != null && vodkaCommunity && line.Trim() == "Starting the game.")
+                        {
+                            try { notice = VodkaRuntime.PrepareContinuedNativeMenu(nativeRoot, trainerKey); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+                            { notice = "未能设置 Native 插帧菜单快捷键。" + ex.Message; }
+                        }
                         lock (gate)
                         {
                             writer.WriteLine(line);
@@ -332,7 +348,8 @@ public static class Game
                 if (bindings!=null) WriteLine($"{vodka!.Name} 键位对照 · F2 打开或收起，重新打开时读取本次启动的键位文件。");
                 if (hardware || bindings!=null)
                 {
-                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft, hardware, bindings, vodka is { Portable: true } ? log : null); }
+                    try { HardwareHud.RunWhile(engine.Id, finished, WriteLine, platform, hudOnLeft, hardware, bindings,
+                        vodka is { Portable: true } || nativeRoot != null ? log : null, nativeRoot); }
                     catch (Exception ex) { WriteLine("无法启动游戏面板。"+ex.Message); }
                 }
                 finished.GetAwaiter().GetResult();
