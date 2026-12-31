@@ -260,6 +260,16 @@ internal static class LauncherSettingsChecks
             Switch("v1.3.1");
             Check(size.Text=="3840 × 1200" && rate.Text=="165" && LocalFiles.Hash(path)==wideHash,
                 "returning to stable restores the saved wide resolution without rewriting settings");
+            bool HasSize(string label) => size.Items.Cast<object>().Any(item => item.ToString() == label);
+            string[] sixteenTen = ["1280 × 800","1920 × 1200","2560 × 1600","2880 × 1800"];
+            Check(!sixteenTen.Any(HasSize), "the older build hides the newer 16:10 resolutions");
+            Switch("v1.4.2");
+            Check(sixteenTen.All(HasSize) && ((TextBlock)newer.FindName("FrameRateNote")).Text.Contains("原生支持"),
+                "1.4 patches expose all supported 16:10 resolutions and native high frame rates");
+            size.SelectedItem=size.Items.Cast<object>().Single(o=>o.ToString()=="2560 × 1600");
+            Switch("v1.3.1");
+            Check(!sixteenTen.Any(HasSize) && size.Text=="3840 × 1200" && rate.Text=="165" && LocalFiles.Hash(path)==wideHash,
+                "changing builds discards only unavailable unsaved resolutions and leaves the saved settings intact");
             File.WriteAllBytes(path,original);
             newer.Close();
             string menu = Path.Combine(folder, "mods", "Kerosene", "settings.ini");

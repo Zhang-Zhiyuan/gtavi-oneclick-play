@@ -295,7 +295,6 @@ public partial class MainWindow : Window
 
     // F10 can save new values while the launcher is open. Only overlay the
     // player's unsaved edits on the latest settings, including on a direct launch.
-    bool WideResolutionSupported => currentVersion != null && ReleaseInfo.CompareVersions(currentVersion, "v1.3.1") >= 0;
     void RefreshGameSettings(string root, bool versionChanged = false)
     {
         if (savedPicture is not { } before) return;
@@ -303,7 +302,7 @@ public partial class MainWindow : Window
         if (disk != before || versionChanged)
         {
             var merged = MergePicture(before, ReadPicture(false), disk);
-            if (!VodkaSelected && !WideResolutionSupported && merged.Resolution == "3840x1200")
+            if (!VodkaSelected && !Picture.SupportsResolution(currentVersion, merged.Resolution))
                 merged = merged with { Resolution = disk.Resolution };
             ShowPicture(merged);
             savedPicture = disk;
@@ -370,7 +369,7 @@ public partial class MainWindow : Window
         else Set(Resolution, ("default","游戏默认"));
         foreach (var res in VodkaSelected ? VodkaRuntime.ResolutionsFor(RuntimeKey) : Picture.Resolutions)
         {
-            if (!VodkaSelected && res == "3840x1200" && !WideResolutionSupported) continue;
+            if (!VodkaSelected && !Picture.SupportsResolution(currentVersion, res)) continue;
             Set(Resolution,(res,res.Replace("x"," × ")));
         }
         FrameGen.Items.Clear();
@@ -484,7 +483,7 @@ public partial class MainWindow : Window
         }
         FrameRateNote.Text=high
             ? $"基础渲染目标为 {rate} FPS。"
-                +(currentVersion is "v1.4.0" or "v1.4.0-amd" or "v1.3.1" or "v1.3.1-amd" ? "当前 LARP 版本原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
+                +(currentVersion != null && ReleaseInfo.CompareVersions(currentVersion,"v1.3.1") >= 0 ? "当前 LARP 版本原生支持高帧率。" : "实际高帧率支持取决于所用运行版。")
             : "可选择常用帧率，或输入 61–1000 FPS。此上限用于插帧前的基础渲染。";
     }
 

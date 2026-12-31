@@ -132,12 +132,16 @@ sealed class HardwareHud : Window
             if (window == 0) return null;
             GetWindowThreadProcessId(window, out uint owner);
             if (owner != gamePid) return null;
-            var title = new StringBuilder(512);
+            var title = new StringBuilder(GameWindow.CaptionCapacity);
             if (GetWindowTextW(window, title, title.Capacity) == 0) return null;
             string caption = title.ToString();
-            if (window != game && !caption.Contains("LarpCity", StringComparison.OrdinalIgnoreCase)) return null;
             var match = FrameTitle.Match(caption);
-            return match.Success ? $"基础帧率  {match.Groups[1].Value} FPS   {match.Groups[2].Value} ms" : null;
+            if (!match.Success) return null;
+            // VODKA and the portable engines use other names, or none, but
+            // append the same draw counter to the game's window title.
+            if (window != game && !caption.Contains("LarpCity", StringComparison.OrdinalIgnoreCase) &&
+                (!caption.Contains('|') || !GameWindow.HasRenderedFrame(caption))) return null;
+            return $"基础帧率  {match.Groups[1].Value} FPS   {match.Groups[2].Value} ms";
         }
 
         if (From(game) is string primary) { previous = game; return primary; }

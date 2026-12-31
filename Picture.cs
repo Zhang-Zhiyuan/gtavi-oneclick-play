@@ -7,7 +7,16 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
     string Generator, string Sharpening, string Reflex, string Blur, string Fps, string StreamBudget = "default")
 {
     internal static readonly string[] Resolutions =
-        ["1280x720", "1664x936", "1920x1080", "2560x1440", "3440x1440", "3840x1200", "3840x2160", "5120x1440"];
+        ["1280x720", "1280x800", "1664x936", "1920x1080", "1920x1200", "2560x1440",
+         "2560x1600", "2880x1800", "3440x1440", "3840x1200", "3840x2160", "5120x1440"];
+
+    internal static bool SupportsResolution(string? version, string resolution) => resolution switch
+    {
+        "3840x1200" => version != null && ReleaseInfo.CompareVersions(version, "v1.3.1") >= 0,
+        "1280x800" or "1920x1200" or "2560x1600" or "2880x1800" =>
+            version != null && ReleaseInfo.CompareVersions(version, "v1.4-rc.3") >= 0,
+        _ => true
+    };
 
     // In settings.ini LARP accepts either the menu text or the engine value.
     // For frame generation that number counts *additional* frames, unlike the
@@ -37,8 +46,8 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
 
     static bool IgnoreFileValue(string root, string key, string raw, string? parsed)
     {
-        if (key == "resolution" && parsed == "3840x1200")
-            return LocalFiles.BuildVersion(root) is string version && ReleaseInfo.CompareVersions(version, "v1.3.1") < 0;
+        if (key == "resolution" && parsed != null && LocalFiles.BuildVersion(root) is string version)
+            return !SupportsResolution(version, parsed);
         if (parsed != null || !Choices.ContainsKey(key)) return false;
         // A malformed file entry must not become a valid command-line
         // multiplier or enable the launcher's private community provider.
@@ -61,7 +70,7 @@ public sealed record Picture(string Resolution, string Upscaler, string Quality,
             // Keep unknown choices from newer versions visible, without
             // overriding an earlier recognized entry.
             if (value != null) settings[key] = value;
-            else settings.TryAdd(key, raw);
+            else if (!settings.TryAdd(key, raw)) ignored?.Add(key);
         }
         return settings;
     }

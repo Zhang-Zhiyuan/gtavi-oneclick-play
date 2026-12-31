@@ -89,6 +89,7 @@ internal static class RuntimeChecks
         var status=Field<TextBlock>("StatusText").Text;
         Check(status.Contains("已部署") && LocalFiles.VersionAt(root)=="v1.4.0-amd" && Picture.Load(root).Upscaler=="fsr" &&
             Field<Button>("PlayButton").IsEnabled,"stable button deploys the offline AMD build and saves FSR defaults ("+status+")");
+        Check(Has(Field<ComboBox>("Resolution"), "2560 × 1600"), "the stable Radeon build offers 16:10 resolutions");
         Check(Field<Button>("TrainerInstall").IsEnabled && Field<Button>("TrainerInstall").Content.ToString() == "安装并启用",
             "the AMD install exposes the optional story trainer through the launch tab");
         if (Releases.Packaged || Environment.GetEnvironmentVariable("LARP_MANAGER_TEST_TRAINER_ZIP") != null)
@@ -413,6 +414,33 @@ internal static class RuntimeChecks
         LocalFiles.Text(build, "LarpCity v1.3.1 - Windows NVIDIA");
         Check(Picture.Load(root) is { Resolution:"3840x1200", Fps:"120" },
             "after upgrading, the same file enables the newly supported resolution");
+
+        foreach (var size in new[] { "1280x800", "1920x1200", "2560x1600", "2880x1800" })
+        {
+            string last = $"resolution = {size} ; F10";
+            File.WriteAllText(path, "[picture]\nresolution = 1080p\n" + last + "\n");
+            LocalFiles.Text(build, "LarpCity v1.3.1 - Windows NVIDIA");
+            var downgraded = Picture.Load(root);
+            (downgraded with { Fps = "165" }).Store(root);
+            Check(downgraded.Resolution == "1920x1080" && File.ReadAllText(path).Contains(last),
+                $"downgrading preserves the later {size} setting while using the earlier supported resolution");
+            foreach (var tag in new[] { "v1.4-rc.3", "v1.4.0", "v1.4.2-amd" })
+            {
+                LocalFiles.Text(build, "LarpCity " + tag);
+                var current = Picture.Load(root);
+                current.Store(root);
+                Check(current.Resolution == size && Picture.Load(root) == current && File.ReadAllText(path).Contains(last),
+                    $"{tag} honors the last 16:10 setting {size} across saves");
+            }
+        }
+        File.WriteAllText(path, "[picture]\nupscaler = fsr\nupscaler = future-mode ; F10\n");
+        var compatible = Picture.Load(root);
+        (compatible with { Fps = "120" }).Store(root);
+        Check(compatible.Upscaler == "fsr" && File.ReadAllText(path).Contains("upscaler = future-mode ; F10"),
+            "saving an unrelated option preserves an unrecognized later F10 override");
+        (compatible with { Upscaler = "dlss" }).Store(root);
+        Check(Picture.Load(root).Upscaler == "dlss" && File.ReadAllText(path).Contains("upscaler = dlss ; F10"),
+            "an explicit edit replaces the last unknown option and retains its comment");
 
         const string custom = "upscaler =  ; empty\nupscaler_mode = \"\" # empty\nreflex = \"x#y\" ; unknown\n" +
             "upscaler_sharpening = future-mode\nfuture_setting = \"a#b;c\" # preserve\n";
@@ -940,13 +968,19 @@ internal static class RuntimeChecks
             auxiliary.Title = " | LarpCity v1.3.0 25 fps 40,0 ms/frame 6400 draws/frame";
             Check(HardwareHud.ReadFrameRate(main, pid, ref source)?.Contains("40,0 ms") == true && source == other,
                 "hardware HUD refreshes the cached caption including a decimal comma");
+            foreach (string engine in new[] { "VODKA ", "Vodka Reborn ", "larp ", "Clancy v3.1.14 ", "" })
+            {
+                auxiliary.Title = new string('A', 500) + $" | {engine}40 fps 25.0 ms/frame 6100 draws/frame";
+                Check(HardwareHud.ReadFrameRate(main, pid, ref source)?.Contains("40 FPS") == true && source == other,
+                    $"the HUD accepts a long auxiliary engine caption with a draw count ({engine.Trim()})");
+            }
             game.Title = "Americas | LarpCity v1.3.0 30 fps 33.3 ms/frame 6200 draws/frame";
             Check(HardwareHud.ReadFrameRate(main, pid, ref source)?.Contains("30 FPS") == true && source == main,
                 "the real game window wins when it provides frame timing");
             Check(HardwareHud.ReadFrameRate(main, int.MaxValue, ref source) == null && source == 0,
                 "a previous caption from another process cannot supply FPS");
             game.Title = "Americas";
-            auxiliary.Title = "Unrelated statistics 90 fps 11.1 ms/frame";
+            auxiliary.Title = "Unrelated statistics | 90 fps 11.1 ms/frame";
             Check(HardwareHud.ReadFrameRate(main, pid, ref source) == null,
                 "the HUD ignores unrelated auxiliary captions");
         }

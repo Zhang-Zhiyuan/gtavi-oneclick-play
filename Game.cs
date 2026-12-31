@@ -129,8 +129,10 @@ public static class Game
     {
         ct.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
+        // The actual engine gets its own working directory. The observer shouldn't
+        // keep the installation directory open while it drains the final log.
         var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法找到管理器。"))
-            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true };
+            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory, RedirectStandardOutput = true };
         GyroRuntime.SetRequest(start, gyro ?? vodka?.Gyro);
         (gameplay ?? vodka?.Gameplay ?? new GameplayOptions()).SetSprintRequest(start);
         var kind = vodka?.Engine ?? "vodka";
@@ -154,11 +156,24 @@ public static class Game
         string? line = await output.ReadLineAsync(ct);
         if (line == null) throw new IOException($"{name} 启动进程未返回结果，请检查运行日志。");
         var reply = JsonSerializer.Deserialize<LaunchReply>(line) ?? throw new IOException($"未能读取 {name} 启动状态。");
-        if (reply.Error != null) throw new IOException(reply.Error);
+        async Task FinishFailedStart()
+        {
+            // A failed start or early exit can be observed before the worker
+            // finishes logging and releases the temporary mod mount.
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try { await worker.WaitForExitAsync(cleanup.Token); }
+            catch (OperationCanceledException) when (cleanup.IsCancellationRequested) { }
+        }
+        if (reply.Error != null)
+        {
+            await FinishFailedStart();
+            throw new IOException(reply.Error);
+        }
         Process engine;
         try { engine = Process.GetProcessById(reply.ProcessId); }
         catch (ArgumentException)
         {
+            await FinishFailedStart();
             throw EngineCrash.Exit($"{name} 在显示画面前已退出，请查看运行日志。", engineRoot, reply.ProcessId, started, vodka != null);
         }
         using (engine)
@@ -172,8 +187,16 @@ public static class Game
                 onLog?.Invoke(engine.Id, path);
                 if (VodkaRuntime.IsPortable(kind) || reply.NativeRoot != null) frameLog = path;
             }
-            return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && VodkaRuntime.UsesVodkaKeys(kind),
-                crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog, nativeRoot: reply.NativeRoot);
+            try
+            {
+                return await GameWindow.WaitForGame(engine, ct, vodka: vodka != null && VodkaRuntime.UsesVodkaKeys(kind),
+                    crashRoot: engineRoot, started: started, engine: name, frameLog: frameLog, nativeRoot: reply.NativeRoot);
+            }
+            catch (IOException) when (engine.HasExited)
+            {
+                await FinishFailedStart();
+                throw;
+            }
         }
     }
 

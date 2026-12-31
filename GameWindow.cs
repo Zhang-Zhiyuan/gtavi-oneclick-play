@@ -7,6 +7,8 @@ namespace LarpManager;
 
 internal static class GameWindow
 {
+    // The runtime appends frame statistics after up to 512 original title characters.
+    internal const int CaptionCapacity = 768;
     // LarpCity 1.3.1 and VODKA 0.7.0 both use the first visible top-level
     // window owned by the game when they bind the swap chain.
     // A Chinese IME can create two visible 50×50 helpers before the first present.
@@ -51,7 +53,7 @@ internal static class GameWindow
                 return;
             }
             if (windowClass != "sgaWindowClass") return;
-            var title = new StringBuilder(256);
+            var title = new StringBuilder(CaptionCapacity);
             GetWindowText(hwnd, title, title.Capacity);
             presented |= HasRenderedFrame(title.ToString()) || frames?.Read() != null;
         }

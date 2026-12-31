@@ -239,6 +239,9 @@ internal static class StartupChecks
         try { Game.Start(root, game, "bad-console", "mnk", "off").GetAwaiter().GetResult(); }
         catch (IOException ex) { error = ex.Message; }
         Check(error == "启动选项无效。", "the worker preserves localized validation errors before process creation");
+        Directory.Move(root,root+".released");
+        Directory.Move(root+".released",root);
+        Check(Directory.Exists(root),"a failed worker releases the installation directory before reporting failure");
         using var process = Process.GetCurrentProcess();
         LocalFiles.Text(crash, exception.Replace("process 12345", "process " + process.Id));
         try
