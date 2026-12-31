@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
@@ -944,6 +945,49 @@ internal static class RuntimeChecks
         finally { auxiliary.Close(); game.Close(); }
     }
 
+    // Accept original upstream FULL ZIPs without requiring them to be bundled in the launcher.
+    internal static void TrainerBuilds(string home, string folder)
+    {
+        foreach (var version in new[] { "v1.4.1", "v1.4.2" })
+        foreach (var platform in new[] { GpuPlatform.Nvidia, GpuPlatform.Amd })
+        {
+            var tag = ReleaseInfo.PlatformTag(version, platform);
+            var suffix = platform == GpuPlatform.Amd ? "amd-windows-amd" : "windows";
+            using var archive = ZipFile.OpenRead(Path.Combine(folder, $"larp-{version}-{suffix}-FULL.zip"));
+            var root = Path.Combine(home, tag);
+            var bin = Directory.CreateDirectory(Path.Combine(root,"bin")).FullName;
+            var exe = Path.Combine(bin,"larp.exe");
+            var header = Path.Combine(root,"BUILD.txt");
+            archive.GetEntry("Larp/bin/larp.exe")!.ExtractToFile(exe);
+            archive.GetEntry("Larp/BUILD.txt")!.ExtractToFile(header);
+            Check(LocalFiles.VersionAt(root)==tag && StoryTrainer.Supports(tag), $"{tag} official build detected");
+            StoryTrainer.Install(root,Progress,Token).GetAwaiter().GetResult();
+            ProcessStartInfo Launch()
+            {
+                var start = new ProcessStartInfo(exe) { UseShellExecute=false };
+                StoryTrainer.ConfigureLaunch(root,start);
+                return start;
+            }
+            var mods = Path.Combine(bin,"mods");
+            var settings = Path.Combine(StoryTrainer.Folder(root),"mods","Kerosene","settings.ini");
+            var original = LocalFiles.Hash(settings);
+            using (var session = StoryTrainer.PrepareForLaunch(root,Launch()))
+                Check(session!=null && new[]{"ViceHook.dll","Kerosene.asi",TrainerQuickTools.FileName}
+                    .All(name=>File.Exists(Path.Combine(mods,name))), $"{tag} exposes the host, trainer and addon");
+            Check(!Directory.Exists(mods) && LocalFiles.Hash(settings)==original, $"{tag} removes only the temporary link");
+            StoryTrainer.SetEnabled(root,false);
+            Check(!Launch().Environment.ContainsKey(StoryTrainer.LaunchVariable), $"{tag} honors disabled state");
+            StoryTrainer.SetEnabled(root,true);
+            var other = version=="v1.4.1" ? "v1.4.2" : "v1.4.1";
+            LocalFiles.Text(header, File.ReadAllText(header).Replace(version,other));
+            Check(LocalFiles.VersionAt(root)==ReleaseInfo.PlatformTag(other,platform), $"{tag} alternate header parsed");
+            try { Launch(); throw new Exception("Accepted mismatched LARP binary"); }
+            catch (IOException ex) when (ex.Message.Contains("主程序与官方文件不一致")) { }
+            Check(!Directory.Exists(mods) && StoryTrainer.Enabled(root) && LocalFiles.Hash(settings)==original,
+                $"{tag} rejects a mismatched executable without losing settings");
+        }
+    }
+
     static void StableTrainer(Installer installer, string game, ReleaseInfo stable, string zip)
     {
         string root = installer.Root;
@@ -954,6 +998,9 @@ internal static class RuntimeChecks
         var preview = platform == GpuPlatform.Nvidia ? "v1.5-rc.1" : "v1.5-amd-rc.1";
         var previous = ReleaseInfo.PlatformTag("v1.3.1", platform);
         var rc = ReleaseInfo.PlatformTag("v1.4-rc.4", platform);
+        Check(new[] { "v1.4.1", "v1.4.2" }.All(tag=>StoryTrainer.Supports(ReleaseInfo.PlatformTag(tag,platform))) &&
+            !StoryTrainer.Supports(ReleaseInfo.PlatformTag("v1.4.99", platform)),
+            $"{platform} accepts verified 1.4 patches only");
         Check(StoryTrainer.Supports(previous) && !StoryTrainer.Supports(rc) &&
             stable.SeparateCache(previous) && stable.SeparateCache(rc) && !stable.SeparateCache(stable.BuildTag),
             $"{platform} preserves trainer support on rollback and isolates incompatible 1.3.1 and 1.4 RC caches");

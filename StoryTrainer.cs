@@ -23,9 +23,14 @@ internal static class StoryTrainer
         internal bool CanAutoUpgrade => Enabled && UpdateAvailable && ToolsRecoverable && Releases.Packaged;
     }
     internal static string Folder(string root) => Path.Combine(root, LocalFiles.PrivateFolder, "kerosene");
-    // SHA-256 of the stock engines in the two official Windows FULL archives.
+    // SHA-256 of bin/larp.exe in each verified Windows FULL archive.
+    // BUILD.txt alone is not proof of compatibility. Keep unknown and preview builds out.
     static string? EngineHash(string? version) => version switch
     {
+        "v1.4.2" => "24f4dd01209765adc128ffeebdc8c31e7cdb9062165dd139c4eb1bd48124cf48",
+        "v1.4.2-amd" => "c785838fabf75e0d7e2dd42bc04497aaca410997b23e3887e884125593613c52",
+        "v1.4.1" => "c6642a50f54cf694019374d5f3a89dd9070134a1a62c6d2fd81de8509096aaa9",
+        "v1.4.1-amd" => "cda17579092e9f05bf4876e61289a60526202fbf16cd71af3d1559c1d6d0e2d7",
         "v1.4.0" => "5dc49bd563150bbe888fc5e08e84b9439b739bd7183afa852c890738f92b0508",
         "v1.4.0-amd" => "fe2c34f72ec3fd503a39defac9cd96c9c8e68bc5a7f9c625356881ec7d8a8c10",
         // Existing installations and rollbacks still use the previous stable.
@@ -105,8 +110,11 @@ internal static class StoryTrainer
         }
         var engine = Path.Combine(root, "bin", "larp.exe");
         LocalFiles.NoLinks(engine);
-        if (EngineHash(LocalFiles.VersionAt(root)) is not {} expected || LocalFiles.Hash(engine) != expected)
-            throw new IOException("请校验并修复 LARP v1.4.0 或 v1.3.1 正式版（NVIDIA 或 AMD），或先停用修改器。");
+        var version = LocalFiles.VersionAt(root);
+        if (EngineHash(version) is not {} expected)
+            throw new IOException("请先部署支持故事模式修改器的 LARP 正式版，或更新启动器。");
+        if (LocalFiles.Hash(engine) != expected)
+            throw new IOException($"LARP {version} 主程序与官方文件不一致。请校验并修复当前版本，或先停用修改器。");
         return engine;
     }
 

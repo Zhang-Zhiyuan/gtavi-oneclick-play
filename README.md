@@ -13,7 +13,7 @@
 | 画面与操作 | 启动器提供显卡预设、光追、游戏语言、键鼠配置和硬件监控 | 同样提供显卡预设、光追和游戏语言，支持键鼠、自动识别、仅手柄、16:10 和超宽屏 |
 | RTX 40 / 50 系插帧 | NVIDIA 官方，40 系 2×，50 系可请求至 6× | NVIDIA 官方 Streamline，40 系 2×，50 系可请求至 4×。实际倍率由显卡和驱动决定 |
 | RTX 20 / 30 系插帧 | 可选内置的 DLSSG for SM86 或 FSR | 可选上游 MFG-Unlocker 的社区 DLSS 2× 至 4×，或 FSR 2× |
-| 存档与工具 | 共享存档管理、硬件监控，v1.4.0 和 v1.3.1 支持故事模式修改器 | 共享存档管理、硬件监控、运行日志，v0.7.1 起可用故事模式修改器 |
+| 存档与工具 | 共享存档管理、硬件监控，v1.4.0 至 v1.4.2 和 v1.3.1 支持故事模式修改器 | 共享存档管理、硬件监控、运行日志，v0.7.1 起可用故事模式修改器 |
 
 ### 可选引擎
 
@@ -216,7 +216,7 @@ LARP 和 VODKA 共用以下游戏设置。点「保存设置」或「保存并�
 
 ### 故事模式修改器
 
-LarpCity v1.4.0 和 v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、Vodka Continued、Anachronic、Clancy、LMB、TEQUILA 与 EMU-XBOX 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
+LarpCity v1.4.0 至 v1.4.2 和 v1.3.1（NVIDIA 和 AMD）、VODKA v0.9.2、Vodka Continued、Anachronic、Clancy、LMB、TEQUILA 与 EMU-XBOX 共用修改器、启用状态、快捷工具和菜单呼出键。选好引擎后，在「启动与监控 · 修改器」中点「修改器设置」。已有用户保持原来的启用状态即可。只装 VODKA 也能使用。
 
 各引擎均使用原生插件加载功能。VODKA、Continued 和 Anachronic 直接读取共享插件目录。Clancy、LMB、TEQUILA 和 EMU-XBOX 在运行期间临时连接共享插件目录。LARP 启动前会检查官方程序的 SHA-256，随后临时连接空闲的 `bin\mods` 或 `mods` 路径。退出后 Windows 自动移除本次连接。已有目录、存档和修改器设置都会保留。检测到重复的插件、其他加载器或两个路径都被占用时，启动器会提示处理冲突或停用修改器。[LARP 插件目录说明](https://git.larpcity.xyz/larpcity/larp/src/tag/v1.4.0/apps/larp/src/mods.rs#L441-L455)
 

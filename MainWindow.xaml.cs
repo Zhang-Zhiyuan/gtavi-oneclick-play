@@ -642,6 +642,16 @@ public partial class MainWindow : Window
     }
     bool TrainerSupported => VodkaSelected ? vodkaTrainerSupported : StoryTrainer.Supports(currentVersion);
 
+    string UnsupportedTrainerNote()
+    {
+        if (VodkaSelected) return $"请先部署支持原生插件的 {EngineName} 正式版。";
+        if (release != null && packageSource != PackageSource.Missing && StoryTrainer.Supports(release.BuildTag) &&
+            (currentVersion == null || ReleaseInfo.CompareVersions(release.BuildTag,currentVersion) > 0))
+            return $"请在「安装与恢复」部署支持修改器的 LARP 正式版 {release.BuildTag}。";
+        return currentVersion == null ? "请先部署支持修改器的 LARP 正式版。" :
+            $"暂未验证 LARP {currentVersion} 的修改器兼容性。请检查启动器更新，或还原到受支持的正式版。";
+    }
+
     void RefreshTrainer()
     {
         bool trainerSupported = TrainerSupported;
@@ -649,8 +659,7 @@ public partial class MainWindow : Window
         DescribeAim();
         bool available = VodkaSelected ? vodkaReady : !recovery && !needsRepair && !Switching;
         bool toolsOnly = trainer.HostHealthy && trainer.QuickTools != TrainerQuickTools.Status.Current;
-        TrainerNote.Text = trainerError ?? (!trainerSupported ? (VodkaSelected ? $"请先部署支持原生插件的 {EngineName} 正式版。" :
-            "请在「安装与恢复」部署 LARP 正式版 v1.4.0，支持 NVIDIA 和 AMD。") :
+        TrainerNote.Text = trainerError ?? (!trainerSupported ? UnsupportedTrainerNote() :
             !trainer.Installed ? $"Kerosene {StoryTrainer.Version} · " + (Releases.Packaged ? "内置，可离线安装。" : "首次安装需从作者发布页下载。") :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "快捷工具目录存在同名文件冲突，请移开同名文件后重试。" :
             trainer.UpdateAvailable ? $"可更新至 Kerosene {StoryTrainer.Version}。" +

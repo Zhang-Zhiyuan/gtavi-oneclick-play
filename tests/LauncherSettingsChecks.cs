@@ -217,6 +217,16 @@ internal static class LauncherSettingsChecks
                 ((TextBlock)upgrade.FindName("OnlineVersion")).Text == "v1.4.0",
                 "an older cached release cannot mask the new built-in stable with trainer support");
             upgrade.Close();
+            foreach (var patch in new[] { "v1.4.1", "v1.4.2", "v1.4.99" })
+            {
+                LocalFiles.Text(Path.Combine(root, "BUILD.txt"), $"LarpCity {patch} - Windows NVIDIA (FULL)");
+                var patched = Reopen();
+                var note = ((TextBlock)patched.FindName("TrainerNote")).Text;
+                var repair = ((Button)patched.FindName("TrainerInstall")).IsEnabled;
+                Check(patch == "v1.4.99" ? !repair && note.Contains(patch) && !note.Contains("v1.4.0") :
+                    repair && note.Contains("待修复"), $"{patch} trainer UI distinguishes verified builds from unknown updates");
+                patched.Close();
+            }
             LocalFiles.Text(Path.Combine(root, "BUILD.txt"), "LarpCity v1.3.1 Windows NVIDIA");
             var newer = Reopen();
             var sprintChoice = (ComboBox)newer.FindName("SprintTrigger");

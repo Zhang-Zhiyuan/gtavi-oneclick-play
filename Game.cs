@@ -289,7 +289,9 @@ public static class Game
                 if (isVodka && args[4] != "pad")
                     writer.WriteLine(vodka!.Name + " 键位文件 · " + engine.StartInfo.Environment[vodka.BindingsVariable]);
                 if (trainerMount != null || vodka != null && engine.StartInfo.Environment.ContainsKey("LARP_MODS_DIR"))
-                    writer.WriteLine($"已通过 {(vodka?.Name ?? "LARP")} 原生插件目录启用故事模式修改器。");
+                    writer.WriteLine($"已通过 {(vodka?.Name ?? "LARP")} 原生插件目录请求加载故事模式修改器。");
+                else if (vodka == null && StoryTrainer.Enabled(root) && !StoryTrainer.Supports(engineVersion))
+                    writer.WriteLine($"LARP {engineVersion} 尚未通过修改器兼容性验证，本次跳过加载。已保留启用状态和个人设置。");
                 bool community = engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL");
                 bool vodkaCommunity = vodka is { UsesControlsIni:false } && engine.StartInfo.Environment.ContainsKey("LARP_MFG_UNLOCKER");
                 if (vodkaCommunity)
