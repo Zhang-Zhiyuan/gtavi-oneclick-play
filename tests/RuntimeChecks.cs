@@ -137,12 +137,20 @@ internal static class RuntimeChecks
                     "the trainer displays real controller timing and distinguishes favorites from inventory");
                 File.WriteAllText(menuSettings, "menu_key=Page Down\npad_input=0\nmenu_pad=LS+LB\npad_combo_window=230\nfavthing.2=weapon|B46F4EFE|My ES18\n");
                 Activate();
+                var sprint=(ComboBox)second.FindName("SprintTrigger");
+                var sprintNote=(TextBlock)second.FindName("SprintNote");
+                sprint.SelectedIndex=1;
+                Check(sprintNote.Text.Contains("恢复修改器手柄输入") && !sprintNote.Text.Contains("0.12"),
+                    "disabled pad input cannot advertise automatic sprint");
                 Check(pad.Text.Contains("关闭") && restore.Visibility == Visibility.Visible && restore.IsEnabled &&
                     favoriteHint.Text.Contains("1/6") && fill.Visibility == Visibility.Visible && fill.IsEnabled,
                     "a partial collection and disabled gamepad offer only the relevant actions");
                 key.SelectedItem = "Page Up";
                 restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 WaitUntil(() => restore.Visibility == Visibility.Collapsed);
+                Check(sprintNote.Text.Contains("0.12") && !sprintNote.Text.Contains("恢复修改器手柄输入"),
+                    "restoring pad input also restores the automatic sprint hint");
+                sprint.SelectedIndex=0;
                 Check(pad.Text.Contains("LB + LS") && pad.Text.Contains("230") && (string?)key.SelectedItem == "Page Up",
                     "restoring pad input refreshes the actual custom combination and preserves a pending menu key");
                 fill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

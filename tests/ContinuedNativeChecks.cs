@@ -43,7 +43,29 @@ internal static class ContinuedNativeChecks
             !env.ContainsKey("VODKA_PLAY_ONLINE") && !env.ContainsKey("SIXM_LAUNCH_JOIN") && !env.ContainsKey("VODKA_NATIVE_VISE"),
             "Native keeps Turing frame generation offline");
         StoryTrainer.Install(larp, progress, default, vodka:runtime).GetAwaiter().GetResult();
-        StoryTrainer.PrepareVodka(larp, runtime, build, native);
+        string trainerIni=Path.Combine(StoryTrainer.Folder(larp),"mods","Kerosene","settings.ini");
+        LocalFiles.Text(trainerIni,"menu_key=auto\nghost_key=auto\n");
+        StoryTrainer.PrepareVodka(larp, runtime, build, native, reserveGuide:true);
+        Check(File.ReadAllText(trainerIni).Contains("ghost_key=auto") && VodkaRuntime.PrepareCommunityFrames(native,"Home")==null &&
+            !File.Exists(Path.Combine(path,"RTX40MFG-UI.ini")) && !File.Exists(Path.Combine(path,"native","RTX40MFG-UI.ini")),
+            "Native leaves automatic F2 rules and the Legacy overlay alone");
+        LocalFiles.Text(trainerIni,"menu_key=F2\n");
+        var app = new System.Windows.Application { ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown };
+        var prefs = new Preferences { Engine="continued", InstallRoot=larp, GameDir=game };
+        prefs.Profile("continued").VodkaRoot=runtime.Root;
+        var window = new MainWindow(prefs, new Releases(home), false, home, [gpu]);
+        var renderer = (System.Windows.Controls.ComboBox)window.FindName("RendererBox");
+        var hint = (System.Windows.Controls.TextBlock)window.FindName("TrainerMenuHint");
+        var key = (System.Windows.Controls.ComboBox)window.FindName("TrainerKeyBox");
+        Check(hint.Text.Contains("F2"), "Legacy displays the active user-assigned F2 menu key");
+        key.SelectedItem="Page Up";
+        renderer.SelectedIndex=1;
+        Check(hint.Text.Contains("F4") && !hint.Text.Contains("F2") && key.SelectedItem as string == "Page Up",
+            "Native reserves F2 and refreshes the effective key without losing pending edits");
+        renderer.SelectedIndex=0;
+        Check(hint.Text.Contains("F2") && File.ReadAllText(trainerIni)=="menu_key=F2\n",
+            "switching back to Legacy restores the previous shortcut without writing settings");
+        window.Close();
         Check(env["LARP_MODS_DIR_ONLY"] == "1" && File.Exists(Path.Combine(env["LARP_MODS_DIR"]!, "Kerosene.asi")) &&
             !native.ArgumentList.Contains("--mods") && !native.ArgumentList.Contains("--mods-dir"),
             "Native uses the shared trainer without conflicting standalone switches");
@@ -88,6 +110,15 @@ internal static class ContinuedNativeChecks
         catch (InvalidDataException ex) when (ex.Message.Contains("packtool.exe")) { }
         File.Delete(tool);
         var legacy = runtime.Command(build, game, "series-s", "auto", "off", gpu);
+        var community = runtime.Command(build, game, "series-s", "auto", "community2", gpu);
+        string nestedMenu=Path.Combine(path,"MFG-Unlocker","RTX40MFG-UI.ini");
+        string layout=Path.Combine(path,"MFG-Unlocker","RTX40MFG-UI-layout.ini");
+        LocalFiles.Text(nestedMenu,"[Overlay]\nToggleKey=119\nOpacity=0.5\n");
+        LocalFiles.Text(layout,"position=77");
+        Check(VodkaRuntime.PrepareCommunityFrames(community,"Home")==null &&
+            IniFile.Read(nestedMenu,"Overlay")["ToggleKey"]=="119" &&
+            IniFile.Read(nestedMenu,"Overlay")["FirstLaunchMenuShown"]=="1" && !File.Exists(Path.Combine(path,"RTX40MFG-UI.ini")),
+            "Legacy keeps a custom MFG 1.8 key without creating a stale import file");
         Check(runtime.Ready(build) && runtime.ContinuedNativeIssue(build, gpu) != null &&
             legacy.FileName == runtime.Executable(build) && legacy.ArgumentList[0] == "run" &&
             !legacy.Environment.ContainsKey("VODKA_NATIVE_ROOT") && legacy.Environment["LARP_DATA_DIR"] == runtime.Data,
@@ -99,5 +130,9 @@ internal static class ContinuedNativeChecks
         Install();
         Check(runtime.ContinuedNativeIssue(runtime.Installed(), gpu) == null,
             "Continued repair restores Native even if the missing tool vanished from the manifest");
+        string restored=Path.Combine(runtime.BuildPath(runtime.Installed()!),"MFG-Unlocker");
+        Check(IniFile.Read(Path.Combine(restored,"RTX40MFG-UI.ini"),"Overlay")["ToggleKey"]=="119" &&
+            File.ReadAllText(Path.Combine(restored,"RTX40MFG-UI-layout.ini"))=="position=77",
+            "Continued repair preserves the real MFG 1.8 menu and layout");
     }
 }

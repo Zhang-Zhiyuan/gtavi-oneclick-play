@@ -72,12 +72,22 @@ internal static class TrainerSpawnChecks
         Check(TrainerMenuKey.Effective(home) == "F4" && TrainerMenuKey.Read(home,true).Key == "F2", "F2 is reserved only by the LARP host");
         Check(TrainerMenuKey.Read(home, "lmb").Key == "F4" && TrainerMenuKey.Read(home, "tequila").Key == "F2" &&
               TrainerMenuKey.Read(home, "emu").Key == "F2", "portable menu uses the actual host's F2 reservation");
+        Check(TrainerMenuKey.Read(home, "reborn") is { Key: "F2", ExplicitF2: true } &&
+              TrainerMenuKey.Read(home, "continued") is { Key: "F2", ExplicitF2: true },
+              "Reborn and Continued Legacy show a manually assigned F2 conflict");
+        Check(TrainerMenuKey.Read(home, "continued", nativeRenderer:true) is { Key: "F4", ExplicitF2: false } &&
+              TrainerMenuKey.Read(home, "anachronic") is { Key: "F4", ExplicitF2: false },
+              "Continued Native and Anachronic run the LARP plugin host, which reserves F2");
         File.WriteAllText(path, "menu_key=[\n");
+        Check(TrainerMenuKey.Read(home, "continued", true).Key == "[" && TrainerMenuKey.Read(home, "anachronic").Key == "[" &&
+              TrainerMenuKey.Read(home, "continued").Key == "F4", "bracket keys follow the renderer executable");
         Check(TrainerMenuKey.Read(home, "lmb").Key == "[" && TrainerMenuKey.Read(home, "tequila").Key == "F4" &&
               TrainerMenuKey.Read(home, "emu").Key == "[", "only VODKA-based hosts reserve the sensitivity keys");
         File.WriteAllText(path, "menu_key=auto\n");
         Check(TrainerMenuKey.Read(home, "emu").Key == "F7", "EMU-XBOX inherits the host's automatic F7 menu key");
+        Check(TrainerMenuKey.Read(home, "clancy").Key == "F7", "Clancy inherits Victory's automatic F7 menu key");
         File.AppendAllText(path, "screenshot_key=0x76\n");
+        Check(TrainerMenuKey.Read(home, "clancy").Key == "F5", "Clancy skips a manually occupied F7");
         Check(TrainerMenuKey.Read(home, "emu").Key == "F5", "EMU-XBOX uses the first free host spare when F7 is taken");
         File.WriteAllText(path, "menu_key=0x79\n");
         Check(TrainerMenuKey.Read(home, "emu").Key == "F10" && TrainerMenuKey.Read(home, "tequila").Key == "F4" &&
@@ -130,6 +140,11 @@ internal static class TrainerSpawnChecks
             "keyboard-only profiles never suggest a nonworking controller hotkey");
         File.WriteAllText(path, "pad_input=bad\npad_combo_window=bad\nmenu_pad=RT + LS\n");
         Check(TrainerMenuKey.Read(home) is { PadCombo: "RT + LS", PadWindow: 150 }, "malformed settings fall back to host defaults");
+        string damaged = "menu_key=Home\nKerosene settingsmenu_key=End\nKerosene settingsremember.Aim Assist.Mode=2 # direct\n" +
+            "remember.Aim Assist.Aim Part=1|旧名称\nKerosene settingsKerosene settingsmenu_pad=LB+Y\n";
+        File.WriteAllText(path, damaged);
+        Check(TrainerMenuKey.Read(home) is { Key: "End", PadCombo: "LB + Y", Aim: { Direct: true, Shot: "chest" } } &&
+            File.ReadAllText(path) == damaged, "legacy-prefixed hotkeys, pad and aim rows match the host without editing the file");
         var full = Enumerable.Range(1, 200).ToDictionary(n => "favthing." + n, n => $"weapon|{n:X8}|custom");
         try { TrainerFavorites.Missing(full).Lines(); throw new Exception("filled a full collection"); }
         catch (IOException) { Check(true, "manual fill refuses to hide items beyond the host limit"); }
@@ -154,6 +169,11 @@ internal static class TrainerSpawnChecks
             TrainerMenuKey.Set(root, "End");
             Check(File.ReadAllText(path) == "language=en\nmenu_key=End\n" && TrainerMenuKey.Read(root).WeaponCount == 0,
                 "choosing a shortcut keeps an existing language and deliberately empty collection");
+            File.WriteAllText(path, "menu_key=Home\nKerosene settingsmenu_key=End\nKerosene settingsnotes=untouched\n");
+            TrainerMenuKey.Set(root, "F11");
+            Check(TrainerMenuKey.Read(root).Key == "F11" &&
+                File.ReadAllText(path) == "menu_key=Home\nmenu_key=F11\nKerosene settingsnotes=untouched\n",
+                "editing the effective legacy-prefixed shortcut keeps unrelated and shadowed rows intact");
             foreach (string action in new[] { "noclip_faster_key", "noclip_slower_key", "screenshot_key" })
             {
                 string conflict = $"menu_key=End\n{action}=0x24\n";

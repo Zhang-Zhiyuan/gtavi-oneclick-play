@@ -17,7 +17,12 @@ internal static partial class TrainerMenuKey
             int bar = value.IndexOf('|');
             int named = bar < 0 ? -1 : Array.IndexOf(labels, value[(bar + 1)..]);
             if (named >= 0) return named;
-            return int.TryParse(bar < 0 ? value : value[..bar], out int n) && n >= 0 && n < labels.Length ? n : fallback;
+            // Kerosene's fallback uses strtol(..., 10), including the numeric
+            // prefix of a setting whose label was renamed or hand-annotated.
+            int end = value.StartsWith('+') || value.StartsWith('-') ? 1 : 0;
+            while (end < value.Length && char.IsAsciiDigit(value[end])) ++end;
+            return int.TryParse(value.AsSpan(0, end), System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture, out int n) && n >= 0 && n < labels.Length ? n : fallback;
         }
         int mode = List("Mode", 0, "Off", "Silent Aim (Bullet)", "Silent Aim (Direct Hit)");
         string? follow = cfg.GetValueOrDefault(FollowKey);

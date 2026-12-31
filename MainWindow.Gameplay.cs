@@ -64,26 +64,28 @@ public partial class MainWindow
             note.Add("两项独立选敌，可能选中不同目标。");
         }
         if (note.Count == 0) note.Add("两项可分别开启，均不会自动开火。键鼠和手柄通用。");
-        note.Add("两套引擎共用，保存后下次进入剧情生效。");
+        note.Add("支持修改器的引擎共用，保存后下次进入剧情生效。");
         AimNote.Text = string.Concat(note);
     }
 
     void DescribeSprint()
     {
         if (SprintTrigger.SelectedIndex < 0) return;
-        const string next = "两套引擎共用，保存后下次启动游戏生效。";
+        const string next = "各引擎共用，保存后下次启动游戏生效。";
         if (Value(SprintTrigger) != "tilt")
         {
             SprintNote.Text = "移动时按下左摇杆冲刺，推满只按所选速度移动。" + next;
             return;
         }
 
-        string issue = !TrainerSupported ? "当前引擎版本不支持修改器。" :
+        string issue = TrainerNeedsPreparation ? "请先在「安装与恢复」完成引擎首次准备。" :
+            !TrainerSupported ? "当前引擎版本不支持修改器。" :
             trainerError != null ? "无法确认修改器状态，请检查修改器设置。" :
             !trainer.Installed || !trainer.Enabled ? "请先在「故事模式修改器」启用修改器和快捷工具。" :
             trainer.QuickTools == TrainerQuickTools.Status.Conflict ? "请先解决快捷工具的同名文件冲突。" :
             !trainer.Healthy && !trainer.CanAutoUpgrade ? "请先在「故事模式修改器」更新或修复修改器和快捷工具。" :
-            !trainerMenu.QuickToolsEnabled ? "请在修改器的「扩展 → 扩展设置」启用快捷工具。" : "";
+            !trainerMenu.QuickToolsEnabled ? "请在修改器的「扩展 → 扩展设置」启用快捷工具。" :
+            trainerMenu.PadCombo == null ? "请在「修改器设置」点「恢复修改器手柄输入」。" : "";
         SprintNote.Text = issue.Length > 0 ? issue + "自动冲刺不可用时，请按下左摇杆冲刺。" :
             "徒步时推到约八成并保持约 0.12 秒可冲刺，回中再推可再次触发。驾驶或瞄准时不触发。" + next;
     }

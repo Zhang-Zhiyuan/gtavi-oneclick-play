@@ -101,6 +101,7 @@ internal static partial class VodkaChecks
         {
             var start = runtime.Command(build, game, "series-s", "auto", mode, card);
             start.WorkingDirectory = folder;
+            start.FileName = Path.Combine(folder, "vodka.exe");
             return start;
         }
         uint Read(string key) => GetPrivateProfileInt("Overlay", key, -1, file);
@@ -138,6 +139,19 @@ internal static partial class VodkaChecks
             "MFG avoids a Scroll Lock trainer shortcut");
         Check(VodkaRuntime.PrepareCommunityFrames(first, "Pause") == null && Read("ToggleKey") == 145,
             "MFG moves off Pause when the trainer claims the fallback key");
+        foreach (var (trainerKey, code) in new[]{("Home","36"),("Home","0x24"),("F4","115"),("Page Down","0X22"),("Num +","107")})
+        {
+            LocalFiles.Text(file, $"[Overlay]\r\nToggleKey={code} ; retain note\r\n");
+            Check(VodkaRuntime.PrepareCommunityFrames(first, trainerKey) == null && Read("ToggleKey") == 145 &&
+                File.ReadAllText(file).Contains("; retain note"), $"MFG respects the trainer's {trainerKey} ({code})");
+        }
+        var separate = Start("community2", Old);
+        separate.FileName = Path.Combine(folder, "bin", "larp.exe");
+        string other = Path.Combine(folder, "bin", "RTX40MFG-UI.ini");
+        LocalFiles.Text(file, "[Overlay]\r\nToggleKey=36\r\n");
+        Check(VodkaRuntime.PrepareCommunityFrames(separate, "Home") == null && Read("ToggleKey")==36 &&
+            GetPrivateProfileInt("Overlay","ToggleKey",-1,other)==145 && separate.Environment["RTX_MFG_CONFIG_PATH"]==privateProfile,
+            "Anachronic writes the menu beside bin/larp.exe and keeps the private profile in the working directory");
         LocalFiles.Text(file, "[Overlay]\r\nToggleKey=119\r\n");
         Check(VodkaRuntime.PrepareCommunityFrames(first, "Home") == null && Read("ToggleKey") == 119,
             "trainer migration preserves a custom MFG shortcut");

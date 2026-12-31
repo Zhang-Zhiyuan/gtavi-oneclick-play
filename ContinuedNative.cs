@@ -58,9 +58,7 @@ internal sealed partial class VodkaRuntime
                 throw new InvalidDataException("Native 版本目录无效。");
             string generation = LocalFiles.Inside(nativeRoot, id);
             if (!HasBytes(Path.Combine(generation, "larp.exe"))) return null;
-            // The plug-in imports a pre-existing INI beside the exe on its next load.
-            string folder = File.Exists(Path.Combine(generation, MfgMenu)) ? generation : Path.Combine(generation, "MFG-Unlocker");
-            return PrepareMfgMenu(folder, trainerKey);
+            return PrepareMfgMenu(generation, trainerKey, useModFolder:true);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {

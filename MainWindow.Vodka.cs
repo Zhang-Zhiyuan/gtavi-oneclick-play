@@ -34,7 +34,12 @@ public partial class MainWindow
         Choose(EngineBox, "larp");
         Set(RendererBox, ("legacy","Legacy · 经典"), ("native","Native · 原生"));
         Choose(RendererBox, prefs.ContinuedNative ? "native" : "legacy");
-        RendererBox.SelectionChanged += (_, _) => { if (initialized && EngineKey == "continued" && !switchingEngines) Refresh(); };
+        RendererBox.SelectionChanged += (_, _) =>
+        {
+            if (!initialized || EngineKey != "continued" || switchingEngines) return;
+            LoadTrainerState(keepChoice: true);
+            Refresh();
+        };
         SetEngineRoot();
     }
     void SetEngineRoot()
@@ -49,7 +54,7 @@ public partial class MainWindow
 
     string EngineRoot => VodkaSelected ? VodkaRootBox.Text : RootBox.Text;
     string larpKeyboardNote = "";
-    bool switchingEngines, loadingPicture, vodkaReady, vodkaTrainerSupported;
+    bool switchingEngines, loadingPicture, vodkaReady, vodkaTrainerSupported, vodkaNeedsPreparation;
     sealed record EngineDraft(Picture Edits, Picture? Disk, Dictionary<string,string> Details,
         Dictionary<string,string> DetailChanges, string Console, string Input, string Monitor, string Side, string? Error,
         bool FollowKeys, bool Guide);
@@ -298,6 +303,7 @@ public partial class MainWindow
         if (note.Length == 0) note = "已就绪。使用此引擎可继续共享存档中的进度。";
         string? checkStatus = vodkaChecking != null ? $"正在检查 {EngineName} 官方发布。" : vodkaError;
         if (checkStatus == null && confirmedBundle) checkStatus = $"{EngineName} 官方稳定版与内置包一致。";
+        vodkaNeedsPreparation = ready && needsSetup && !prepared;
         vodkaReady = ready && prepared;
         vodkaTrainerSupported = vodkaReady && build != null && VodkaRuntime.SupportsTrainer(build, RuntimeKey);
         ReleaseNote.Text = checkStatus + (issue ?? unsupported ?? settingsError ?? rendererIssue ?? note);

@@ -257,7 +257,7 @@ public static class Game
                         args[4] != "pad" && Environment.GetEnvironmentVariable("LARP_MANAGER_VODKA_GUIDE") == "1");
                     if (!vodka.UsesControlsIni && start.Environment.ContainsKey(StoryTrainer.LaunchVariable) && start.Environment.ContainsKey("LARP_MFG_UNLOCKER"))
                     {
-                        try { trainerKey = TrainerMenuKey.Read(root, true).Key; }
+                        try { trainerKey = TrainerMenuKey.Read(root, vodka.Engine, native).Key; }
                         catch (InvalidDataException) { trainerKey = TrainerMenuKey.Default; } // Leave unsupported settings encodings intact.
                     }
                     if (!vodka.UsesControlsIni) menuWarning = VodkaRuntime.PrepareCommunityFrames(start, trainerKey);

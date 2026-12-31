@@ -209,7 +209,7 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <StackPanel><TextBlock Text="操作方式" Style="{StaticResource Label}"/><ComboBox x:Name="Input" AutomationProperties.Name="操作方式" ToolTip="前两项都支持游戏中换用手柄。保存或启动时会启用键鼠映射。仅手柄模式下不改动键鼠配置。"/></StackPanel>
-                                    <StackPanel Grid.Column="2"><TextBlock Text="游戏按键提示" Style="{StaticResource Label}"/><ComboBox x:Name="ButtonPrompts" AutomationProperties.Name="游戏按键提示" ToolTip="两套引擎共用。固定图标不会改变按键绑定。"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="游戏按键提示" Style="{StaticResource Label}"/><ComboBox x:Name="ButtonPrompts" AutomationProperties.Name="游戏按键提示" ToolTip="各引擎共用。固定图标不会改变按键绑定。"/></StackPanel>
                                     <StackPanel Grid.Column="4"><TextBlock Text="游戏语言（菜单和字幕）" Style="{StaticResource Label}"/><ComboBox x:Name="TextLanguage" AutomationProperties.Name="游戏语言（菜单和字幕）"/></StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="PromptNote" Style="{StaticResource Help}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
@@ -263,7 +263,7 @@
                                     <Button DockPanel.Dock="Right" x:Name="GyroTest" Content="检测手柄" Click="GyroTest_Click" Padding="10,4"/>
                                     <TextBlock FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Text="手柄体感瞄准"/>
                                 </DockPanel>
-                                <TextBlock Style="{StaticResource Help}" Text="北通、澳加狮、易速马等手柄需向电脑提供陀螺仪数据。两套引擎共用此设置，下次启动生效。"/>
+                                <TextBlock Style="{StaticResource Help}" Text="北通、澳加狮、易速马等手柄需向电脑提供陀螺仪数据。各引擎共用此设置，下次启动生效。"/>
                                 <Grid Margin="0,8,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <StackPanel><TextBlock Text="启用方式" Style="{StaticResource Label}"/><ComboBox x:Name="GyroMode" AutomationProperties.Name="体感启用方式"/></StackPanel>
@@ -373,7 +373,7 @@
                                               Content="启动游戏前自动备份" Click="BackupBeforePlay_Click"/>
                                     <TextBlock Text="进度备份" FontSize="18" FontWeight="SemiBold"/>
                                 </DockPanel>
-                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="两套引擎共用最近 5 份进度备份。内容相同时跳过。关闭自动备份后，已有备份仍会保留。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,0" Text="各引擎共用最近 5 份进度备份。内容相同时跳过。关闭自动备份后，已有备份仍会保留。"/>
                                 <DockPanel Margin="0,9,0,0">
                                     <Button DockPanel.Dock="Right" x:Name="DeletePointsButton" Content="删除备份…" Click="DeletePoints_Click"
                                             Padding="9,5" Margin="8,0,0,0" Foreground="#993529" Background="#FFF6F3" BorderBrush="#E7C6BE"
@@ -388,7 +388,7 @@
                         <Border Style="{StaticResource Card}" Margin="0,9,0,4">
                             <StackPanel>
                                 <TextBlock Text="导入与恢复" FontSize="18" FontWeight="SemiBold"/>
-                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,5" Text="退出两套引擎后，可导入启动器导出的 ZIP 或原生存档文件夹。导入前可勾选槽位，已有的同名存档会自动备份。"/>
+                                <TextBlock Style="{StaticResource Help}" Margin="0,6,0,5" Text="退出所有正在运行的引擎后，可导入启动器导出的 ZIP 或原生存档文件夹。导入前可勾选槽位，已有的同名存档会自动备份。"/>
                                 <WrapPanel>
                                     <Button x:Name="ImportZipButton" Content="导入存档包…" Click="ImportSaveZip_Click" Style="{StaticResource Primary}" Margin="0,4,8,0"/>
                                     <Button x:Name="ImportFolderButton" Content="导入原生文件夹…" Click="ImportSaveFolder_Click" Margin="0,4,8,0"/>

@@ -562,7 +562,7 @@ public partial class MainWindow : Window
             try
             {
                 trainer = StoryTrainer.Read(RootBox.Text);
-                if (trainer.Installed) trainerMenu = TrainerMenuKey.Read(RootBox.Text, EngineKey);
+                if (trainer.Installed) trainerMenu = TrainerMenuKey.Read(RootBox.Text, EngineKey, ContinuedNative);
             }
             catch (Exception ex) { trainerError = ex.Message; }
         TrainerKeyBox.SelectedItem = pending ?? (trainerError == null && TrainerMenuKey.Choices.Contains(trainerMenu.Key) ? trainerMenu.Key : null);
@@ -641,9 +641,11 @@ public partial class MainWindow : Window
         UpdateSaveButtons();
     }
     bool TrainerSupported => VodkaSelected ? vodkaTrainerSupported : StoryTrainer.Supports(currentVersion);
+    bool TrainerNeedsPreparation => VodkaSelected && vodkaNeedsPreparation;
 
     string UnsupportedTrainerNote()
     {
+        if (TrainerNeedsPreparation) return $"{EngineName} 已部署。请在「安装与恢复」打开首次准备，完成后即可使用修改器。";
         if (VodkaSelected) return $"请先部署支持原生插件的 {EngineName} 正式版。";
         if (release != null && packageSource != PackageSource.Missing && StoryTrainer.Supports(release.BuildTag) &&
             (currentVersion == null || ReleaseInfo.CompareVersions(release.BuildTag,currentVersion) > 0))
@@ -674,6 +676,7 @@ public partial class MainWindow : Window
         TrainerInstall.IsEnabled = !busy && trainerSupported && available && trainerError == null &&
             trainer.QuickTools != TrainerQuickTools.Status.Conflict;
         TrainerMenuHint.Text = trainerError != null ? "当前无法确认菜单呼出键。" :
+            TrainerNeedsPreparation ? "完成引擎首次准备后可设置呼出键。" :
             !trainer.Installed ? $"安装并启用后，默认按 {TrainerMenuKey.Default} 呼出菜单。" :
             !trainerSupported ? (VodkaSelected ? $"修改器设置已保留，更新 {EngineName} 后生效。" :
                 $"当前 LARP {currentVersion} 暂不支持修改器，设置已保留。") :
@@ -684,10 +687,11 @@ public partial class MainWindow : Window
         if (trainer.Enabled && trainer.Healthy && UsesVodkaKeys && VodkaGuide.IsChecked == true && Value(Input) != "pad" && trainerMenu.ExplicitF2)
             TrainerMenuHint.Text += trainerMenu.Key == "F2" ? "呼出键与 F2 对照冲突，建议改用 Home。"
                 : "修改器内有手动绑定的 F2，可在修改器里改键或关闭 F2 对照。";
-        if (trainer.Enabled && trainer.Healthy && EngineKey == "emu" && trainerMenu.Key is ("F5" or "F6" or "F7" or "F8" or "F9" or "F10"))
+        if (trainer.Enabled && trainer.Healthy && EngineKey is ("emu" or "clancy") && trainerMenu.Key is ("F5" or "F6" or "F7" or "F8" or "F9" or "F10"))
             TrainerMenuHint.Text += "该键可能与引擎快捷键冲突，建议改用 Home。";
         bool configured = trainer.HostHealthy && trainerError == null;
-        TrainerPadHint.Text = !trainerSupported ? "当前引擎暂不可加载修改器。" : trainerError != null ? "无法确认当前手柄呼出键。" :
+        TrainerPadHint.Text = TrainerNeedsPreparation ? "完成引擎首次准备后可使用手柄呼出修改器。" :
+            !trainerSupported ? "当前引擎暂不可加载修改器。" : trainerError != null ? "无法确认当前手柄呼出键。" :
             trainer.UpdateAvailable ? "更新后可查看手柄呼出键。" : trainerMenu.PadHint;
         TrainerPadEnable.Visibility = configured && trainerMenu.PadCombo == null ? Visibility.Visible : Visibility.Collapsed;
         TrainerPadEnable.IsEnabled = TrainerInstall.IsEnabled;

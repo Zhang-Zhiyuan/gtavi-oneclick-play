@@ -214,7 +214,9 @@ internal sealed partial class VodkaRuntime
         @"dlss\LICENSE.txt", @"fsr\LICENSE.md", @"streamline\license.txt", @"streamline\3rd-party-licenses.md",
         @"streamline\nvngx_dlss.license.txt", @"streamline\reflex.license.txt"];
     const string MfgMenu = "RTX40MFG-UI.ini";
-    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", MfgMenu, "RTX40MFG-UI-layout.ini"];
+    const string MfgLayout = "RTX40MFG-UI-layout.ini";
+    static readonly string[] UserSettings = [@"ultrawide\uw-options.ini", MfgMenu, MfgLayout,
+        @"MFG-Unlocker\" + MfgMenu, @"MFG-Unlocker\" + MfgLayout, @"bin\" + MfgMenu, @"bin\" + MfgLayout];
     static bool HasBytes(string path)
     {
         LocalFiles.NoLinks(path);
@@ -573,15 +575,36 @@ internal sealed partial class VodkaRuntime
             LocalFiles.Text(profile, config);
         env["RTX_MFG_CONFIG_PATH"] = profile;
         env.Remove("RTX_MFG_ACTIVE_MULTIPLIER");
-        return PrepareMfgMenu(start.WorkingDirectory, trainerKey);
+        // The private JSON follows the working directory, but the overlay looks
+        // beside the rendering EXE. The Native supervisor has no overlay itself.
+        string runner = Path.GetFileName(start.FileName);
+        if (runner.Equals(Path.GetFileName(ContinuedNativeRunner), StringComparison.OrdinalIgnoreCase)) return null;
+        string folder = Path.GetDirectoryName(start.FileName) is { Length: > 0 } bin ? bin : start.WorkingDirectory;
+        return PrepareMfgMenu(folder, trainerKey, runner.Equals(RunnerFor("continued"), StringComparison.OrdinalIgnoreCase));
+    }
+
+    static bool KeepMfgKey(string value, string? trainerKey)
+    {
+        bool hex = value.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+        var style = hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer;
+        if (!int.TryParse(value.AsSpan(hex ? 2 : 0), style, System.Globalization.CultureInfo.InvariantCulture, out int key) ||
+            key is <= 0 or > 255 or 8) return false;
+        return trainerKey == null || (key != 0x2D && !TrainerMenuKey.MatchesVirtualKey(trainerKey, key));
     }
 
     // The first-run panel reads its own INI beside the game runner, which
     // can differ from the working directory when a renderer is prepared.
-    static string? PrepareMfgMenu(string folder, string? trainerKey)
+    static string? PrepareMfgMenu(string folder, string? trainerKey, bool useModFolder = false)
     {
         string file = Path.Combine(folder, MfgMenu);
         LocalFiles.NoLinks(file);
+        // MFG 1.8 imports any old root INI over the live one and removes the old file.
+        // Don't recreate that import file once the user's menu has been migrated.
+        if (useModFolder && !File.Exists(file))
+        {
+            file = Path.Combine(folder, "MFG-Unlocker", MfgMenu);
+            LocalFiles.NoLinks(file);
+        }
         try
         {
             string prior = "";
@@ -605,10 +628,7 @@ internal sealed partial class VodkaRuntime
                 ["FirstLaunchMenuShown"] = "1", ["ToggleKey"] = toggle
             }, (key, value) => key.Equals("FirstLaunchMenuShown", StringComparison.OrdinalIgnoreCase)
                 ? value == "1"
-                : value.Length != 0 && !Regex.IsMatch(value, @"^(?:0[xX])?0*[08]$") &&
-                  !(trainerKey != null && Regex.IsMatch(value, @"^(?:0*45|0[xX]0*2[dD])$")) &&
-                  !(trainerKey == "Scroll Lock" && Regex.IsMatch(value, @"^(?:0*145|0[xX]0*91)$")) &&
-                  !(trainerKey == "Pause" && Regex.IsMatch(value, @"^(?:0*19|0[xX]0*13)$")));
+                : KeepMfgKey(value, trainerKey));
             if (updated == prior && !transcode) return null;
             LocalFiles.AtomicWrite(file, output =>
             {

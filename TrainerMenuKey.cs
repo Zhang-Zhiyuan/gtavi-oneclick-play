@@ -58,12 +58,12 @@ internal static partial class TrainerMenuKey
     static readonly string[] Other = ["clean_key", "ghost_key", "noclip_key", "first_person_key", "waypoint_key",
         "undo_teleport_key", "auto_drive_key", "vehicle_jump_key", "restore_character_key", "spooner_key",
         "search_key", "favorites_key", "favorite_row_key", "noclip_faster_key", "noclip_slower_key", "screenshot_key"];
-    // EMU-XBOX is not a named host in Kerosene 0.15.0. It uses Victory's
-    // default menu key (F7) followed by kSpare. LARP and VODKA reserve F5–F10.
-    static readonly string[] EmuAutomatic = ["F7", "F5", "F4", "F12", "F11", "F8", "F3", "F6", "F9", "F10", "F1", "F2",
+    // Kerosene 0.15.0 falls back to Victory for unrecognized executable names,
+    // including Clancy and EMU-XBOX. It tries the menu default (F7) before kSpare.
+    static readonly string[] VictoryAutomatic = ["F7", "F5", "F4", "F12", "F11", "F8", "F3", "F6", "F9", "F10", "F1", "F2",
         "Home", "End", "Page Up", "Page Down", "Delete", "Pause", "Scroll Lock"];
     static bool EngineReserved(string? key) => key is "F5" or "F6" or "F7" or "F8" or "F9" or "F10";
-    static readonly string[] Automatic = EmuAutomatic.Where(key => !EngineReserved(key)).ToArray();
+    static readonly string[] Automatic = VictoryAutomatic.Where(key => !EngineReserved(key)).ToArray();
     // Hotkeys with a nonzero VODKA default, in Kerosene's allocation order.
     static readonly (string Name, string DefaultKey)[] VodkaDefaults =
     [
@@ -80,7 +80,7 @@ internal static partial class TrainerMenuKey
         foreach (char c in "BCEFGHIJKLMNOPQRTUVXYZ0123456789") CustomKeys[c] = c.ToString();
         for (int n = 5; n <= 10; ++n) CustomKeys[0x6f + n] = "F" + n;
     }
-    static string? Normalize(string? raw, bool emu = false)
+    static string? Normalize(string? raw, bool victory = false)
     {
         if (raw == null) return null;
         string? result;
@@ -92,8 +92,10 @@ internal static partial class TrainerMenuKey
                 ? CustomKeys.GetValueOrDefault(vk) : null;
         }
         else result = CustomKeys.Values.FirstOrDefault(key => key.Equals(raw, StringComparison.OrdinalIgnoreCase));
-        return !emu && EngineReserved(result) ? null : result;
+        return !victory && EngineReserved(result) ? null : result;
     }
+    internal static bool MatchesVirtualKey(string? menuKey, int vk) =>
+        menuKey != null && CustomKeys.TryGetValue(vk, out var key) && key.Equals(menuKey, StringComparison.OrdinalIgnoreCase);
     static string Settings(string root) => Path.Combine(StoryTrainer.Folder(root), "mods", "Kerosene", "settings.ini");
     // Kerosene 0.10.1's visual settings writer prepends this header directly to
     // the first assignment. Its INI implementation retains unknown keys in order.
@@ -235,36 +237,47 @@ internal static partial class TrainerMenuKey
             string line = raw.Trim(' ', '\t', '\r');
             int eq = line.IndexOf('=');
             if (eq <= 0 || line[0] is '#' or ';' or '[') continue;
-            values[line[..eq].TrimEnd(' ', '\t')] = line[(eq+1)..].Trim(' ', '\t', '\r');
+            var key = line[..eq].TrimEnd(' ', '\t');
+            // The host's INI reader strips the old visual prefix on any key,
+            // including names with spaces. Don't rewrite unrelated lines on disk.
+            while (key.Length > VisualHeader.Length && key.StartsWith(VisualHeader, StringComparison.Ordinal))
+                key = key[VisualHeader.Length..];
+            values[key] = line[(eq+1)..].Trim(' ', '\t', '\r');
         }
         return values;
     }
+    // Kerosene chooses its layer from the process running the plugin.
+    // Anachronic and Continued Native both use larp.exe, even with VODKA controls.
+    internal static bool UsesVodkaHotkeys(string engine, bool nativeRenderer = false) =>
+        engine is "vodka" or "tequila" or "reborn" || (engine == "continued" && !nativeRenderer);
+
     internal static Menu Read(string root, bool vodka = false) => Read(root, vodka ? "vodka" : "larp");
-    internal static Menu Read(string root, string engine)
+    internal static Menu Read(string root, string engine, bool nativeRenderer = false)
     {
-        bool vodka = VodkaRuntime.UsesVodkaKeys(engine) || engine == "tequila", emu = engine == "emu";
+        bool vodka = UsesVodkaHotkeys(engine, nativeRenderer);
+        bool victory = engine is "clancy" or "emu";
         string path = Settings(root);
         var cfg = Values(RecoverVisualHeader(Contents(path, out _), protect: false));
         if (!File.Exists(path)) return new(Default, true, WeaponCount: TrainerFavorites.Total);
-        var key = Normalize(cfg.GetValueOrDefault("menu_key"), emu);
-        if ((!vodka && !emu && key == "F2") || (vodka && key is "[" or "]")) key = null;
-        var candidates = emu ? EmuAutomatic : Automatic;
-        key ??= candidates.FirstOrDefault(candidate => (vodka || emu || candidate != "F2") &&
-            !Other.Any(id => Normalize(cfg.GetValueOrDefault(id), emu) == candidate)) ?? candidates[0];
+        var key = Normalize(cfg.GetValueOrDefault("menu_key"), victory);
+        if ((!vodka && !victory && key == "F2") || (vodka && key is "[" or "]")) key = null;
+        var candidates = victory ? VictoryAutomatic : Automatic;
+        key ??= candidates.FirstOrDefault(candidate => (vodka || victory || candidate != "F2") &&
+            !Other.Any(id => Normalize(cfg.GetValueOrDefault(id), victory) == candidate)) ?? candidates[0];
         bool enabled = Number(cfg.GetValueOrDefault("addons_enabled", ""), 1) != 0;
         var disabled = cfg.GetValueOrDefault("addon_disabled", "").Split(',');
         string? pad = Number(cfg.GetValueOrDefault("pad_input", ""), 1) == 0 ? null : PadCombo(cfg.GetValueOrDefault("menu_pad", ""));
         return new(key, enabled && !disabled.Any(id => id.Trim(' ', '\t', '\r') == "gtavi.oneclick.quicktools"),
             pad, Math.Max(0, Number(cfg.GetValueOrDefault("pad_combo_window", ""), 150)),
             TrainerFavorites.Total - TrainerFavorites.Missing(cfg).Count,
-            VodkaRuntime.UsesVodkaKeys(engine) && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
+            vodka && VodkaRuntime.UsesVodkaKeys(engine) && Other.Append("menu_key").Any(id => Normalize(cfg.GetValueOrDefault(id)) == "F2"), ReadAim(cfg));
     }
     internal static string Effective(string root) => Read(root).Key;
 
     static string WithSetting(string text, string name, string key)
     {
         var eol = text.Contains("\r\n") ? "\r\n" : "\n";
-        var matches = Regex.Matches(text, @"^(?<indent>[ \t]*)(?<name>" + Regex.Escape(name) +
+        var matches = Regex.Matches(text, @"^(?<indent>[ \t]*)(?:" + Regex.Escape(VisualHeader) + @")*(?<name>" + Regex.Escape(name) +
             @"[ \t]*=[ \t]*)(?<value>[^\r\n]*)(?=\r?$)", RegexOptions.Multiline);
         if (matches.Count == 0) return AppendLines(text, name + "=" + key);
         var last = matches[^1];

@@ -36,6 +36,17 @@ internal static class LmbNativeChecks
         string dir = runtime.BuildPath(build);
         Check(build.Tag=="v0.9.1" && runtime.Ready(build) && !runtime.LmbPrepared(build,game),
             "LMB 0.9.1 setup files are distinct from a prepared game");
+        var app = new System.Windows.Application { ShutdownMode=System.Windows.ShutdownMode.OnExplicitShutdown };
+        var prefs = new Preferences { Engine="lmb", InstallRoot=larp, GameDir=game };
+        prefs.Profile("lmb").VodkaRoot=runtime.Root;
+        var window = new MainWindow(prefs,service,false,home,[gpu]);
+        ((System.Windows.Controls.ComboBox)window.FindName("SprintTrigger")).SelectedIndex=1;
+        Check(new[]{"TrainerNote","TrainerMenuHint","TrainerPadHint","SprintNote"}.All(name =>
+            ((System.Windows.Controls.TextBlock)window.FindName(name)).Text.Contains("首次准备")) &&
+            !((System.Windows.Controls.Button)window.FindName("PlayButton")).IsEnabled &&
+            ((System.Windows.Controls.Button)window.FindName("AnachronicSetupButton")).IsEnabled,
+            "LMB pending setup points to preparation instead of telling players to redeploy or update");
+        window.Close();
         var setup = runtime.LmbSetup(build,game);
         Check(setup.FileName==Path.Combine(dir,"larp-launcher.exe") && setup.ArgumentList.Count==0 &&
             setup.WorkingDirectory==dir, "LMB setup opens only the verified upstream UI");

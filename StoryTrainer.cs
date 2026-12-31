@@ -199,7 +199,10 @@ internal static class StoryTrainer
             !vodka.IsContinuedNativeCommand(build, start))
             throw new IOException($"{vodka.Name} 启动路径与安装记录不一致。");
         CheckLaunch(root, start, usesVodkaMods:true);
-        start.Environment["LARP_MODS_DIR"] = PrepareMods(root, start, reserveGuide);
+        // Native and Anachronic run as larp.exe. Kerosene already reserves F2
+        // on those hosts, so changing their automatic keys would affect other engines.
+        start.Environment["LARP_MODS_DIR"] = PrepareMods(root, start, reserveGuide &&
+            TrainerMenuKey.UsesVodkaHotkeys(vodka.Engine, vodka.IsContinuedNativeCommand(build, start)));
     }
 
     internal static IDisposable? PreparePortable(string root, System.Diagnostics.ProcessStartInfo start)
