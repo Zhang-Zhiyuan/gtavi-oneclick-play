@@ -31,6 +31,13 @@ internal static partial class Program
             shown.All(p => LocalFiles.Hash(SavePoints.Archive(root, p)).Equals(p.Sha256, StringComparison.OrdinalIgnoreCase));
         void Delete(params SavePoint[] selected) => SavePoints.Delete(root, shown, selected, Token);
 
+        Reject(() => SaveManager.Export(root, null, firstPath, Token), "manual export cannot overwrite a registered backup");
+        File.Move(firstPath, firstPath + ".missing");
+        try { Reject(() => SaveManager.Export(root, null, firstPath, Token), "a missing indexed backup cannot become a manual export"); }
+        finally { File.Move(firstPath + ".missing", firstPath); }
+        var manual = Path.Combine(Path.GetDirectoryName(firstPath)!, "manual.zip");
+        SaveManager.Export(root, null, manual, Token);
+        Check(File.Exists(manual) && Intact(), "manual exports beside managed backups preserve registered history");
         Reject(() => Delete(), "an empty deletion is rejected");
         Reject(() => Delete(first, first), "duplicate selections are rejected");
         Reject(() => Delete(first with { Id = Guid.NewGuid() }), "unregistered archive is rejected");
@@ -68,7 +75,7 @@ internal static partial class Program
         try { Reject(() => Delete(middle), "a junction to valid ZIPs cannot authorize a deletion"); }
         finally { Directory.Delete(play, false); Directory.Move(displaced, play); }
         var engine = Path.Combine(root, "bin", "larp.exe");
-        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), engine, true);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), engine, true);
         StartingProcess.BeforeUserCode(engine, () => Reject(() => Delete(last), "a starting game protects its backups"));
         Check(Intact(), "all guarded backups remain usable");
         Delete(middle);

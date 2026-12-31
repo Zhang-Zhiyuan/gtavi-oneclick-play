@@ -275,12 +275,9 @@ internal static class CacheChecks
                 Blocked(()=>installer.CleanScannedCache(plan,default),"the install lock excludes simultaneous cleanup");
             var shadow=Directory.CreateDirectory(Path.Combine(root,".larp-manager-high-fps")).FullName;
             var dummy=Path.Combine(shadow,"larp.exe");
-            File.Copy(Path.Combine(Environment.SystemDirectory,"ping.exe"),dummy);
-            using (var game=Process.Start(new ProcessStartInfo(dummy,"-n 60 127.0.0.1"){UseShellExecute=false,CreateNoWindow=true})!)
-            {
-                try { Blocked(()=>installer.CleanScannedCache(plan,default),"a running companion engine prevents deletion"); }
-                finally { if(!game.HasExited) game.Kill(); game.WaitForExit(); }
-            }
+            File.Copy(Path.Combine(Environment.SystemDirectory,"cmd.exe"),dummy);
+            StartingProcess.WhileIdle(dummy, () =>
+                Blocked(()=>installer.CleanScannedCache(plan,default),"a running companion engine prevents deletion"));
             var changed=Item(old);
             File.SetLastWriteTimeUtc(changed,DateTime.UtcNow.AddMinutes(-4));
             var added=Shader(old,'4');

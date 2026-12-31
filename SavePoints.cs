@@ -17,10 +17,15 @@ internal static class SavePoints
 {
     internal const int Limit = 5;
     static string Index(string root) => Path.Combine(LocalFiles.BasePath(root), LocalFiles.PrivateFolder, "save-points.json");
-    internal static string Archive(string root, SavePoint point) => Path.Combine(SaveManager.BackupFolder(root),
-        "play", FormattableString.Invariant($"GTAVI-{point.Utc:yyyyMMdd-HHmmss}-{point.Id:N}.zip"));
+    static string Folder(string root) => Path.Combine(SaveManager.BackupFolder(root), "play");
+    internal static string Archive(string root, SavePoint point) => Path.Combine(Folder(root),
+        FormattableString.Invariant($"GTAVI-{point.Utc:yyyyMMdd-HHmmss}-{point.Id:N}.zip"));
 
-    internal static List<SavePoint> Read(string root)
+    internal static bool IsRegisteredArchive(string root, string path) =>
+        string.Equals(Path.GetDirectoryName(path), Folder(root), StringComparison.OrdinalIgnoreCase) &&
+        Registered(root).Any(point => string.Equals(Archive(root, point), path, StringComparison.OrdinalIgnoreCase));
+
+    static List<SavePoint> Registered(string root)
     {
         var index = Index(root);
         LocalFiles.NoLinks(index);
@@ -33,13 +38,16 @@ internal static class SavePoints
             !GitHubReleases.ValidHash(p.Content) || !GitHubReleases.ValidHash(p.Sha256)) ||
             points.Select(p => p.Id).Distinct().Count() != points.Count)
             throw new InvalidDataException("启动备份索引损坏。可在「打开自动备份」的 play 文件夹中手动导入原 ZIP。");
-        return points.Where(p =>
+        return points;
+    }
+
+    internal static List<SavePoint> Read(string root) =>
+        Registered(root).Where(p =>
         {
             var path = Archive(root, p);
             LocalFiles.NoLinks(path);
             return File.Exists(path);
         }).Select(p => p with { Content = p.Content.ToUpperInvariant(), Sha256 = p.Sha256.ToUpperInvariant() }).ToList();
-    }
 
     static string Digest(Stream input, CancellationToken ct) =>
         SavePackage.Transfer(input, Stream.Null, input.Length, ct);

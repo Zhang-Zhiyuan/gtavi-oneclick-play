@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using LarpManager;
@@ -50,7 +49,8 @@ internal static class SharedSaveChecks
     internal static void Run(string home)
     {
         string root=Path.Combine(home,"Larp 中文 & [test]"), v=Path.Combine(home,"VODKA (1)"), game=Path.Combine(home,"game");
-        var runtime=new VodkaRuntime(v,new Releases(home).Feed);
+        using var client = new System.Net.Http.HttpClient(new OfflinePackageHandler(home));
+        var runtime=new VodkaRuntime(v,new Releases(home,client).Feed);
         string canonical=NativeSaves.Profile(root), link=NativeSaves.Profile(v);
         void Connect(string? dest=null) => SharedSaves.Connect(dest??root,runtime,game,default);
         Connect();
@@ -189,17 +189,12 @@ internal static class SharedSaveChecks
                 Reject(() => runtime.RequireStopped(), "starting VODKA protects its build before its module list is ready");
                 Reject(() => LocalFiles.RequireStopped(root), "starting VODKA already owns the shared save profile");
             });
-            using(var process=Process.Start(new ProcessStartInfo(exe,"/D /Q"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
-                RedirectStandardOutput=true,RedirectStandardError=true})!)
+            StartingProcess.WhileIdle(exe, () =>
             {
-                try
-                {
-                    Reject(()=>LocalFiles.RequireStopped(root),"a live VODKA excludes another engine using the same profile");
-                    Reject(()=>SaveManager.Export(root,null,Path.Combine(home,"busy.zip"),default),"shared export and import guard includes VODKA after launcher exit");
-                    Connect();Check(SaveManager.Read(root).Slots.Count>0,"reading connected slots is allowed while the engine runs");
-                }
-                finally {process.StandardInput.Close();if(!process.WaitForExit(3000))process.Kill();}
-            }
+                Reject(()=>LocalFiles.RequireStopped(root),"a live VODKA excludes another engine using the same profile");
+                Reject(()=>SaveManager.Export(root,null,Path.Combine(home,"busy.zip"),default),"shared export and import guard includes VODKA after launcher exit");
+                Connect();Check(SaveManager.Read(root).Slots.Count>0,"reading connected slots is allowed while the engine runs");
+            });
             Directory.Delete(link,false);
             var foreign=Directory.CreateDirectory(Path.Combine(home,"foreign")).FullName;
             LocalFiles.Text(Path.Combine(foreign,"untouched"),"user");DirectoryJunction.Create(link,foreign);

@@ -200,15 +200,13 @@ internal static partial class Program
         Slot(root, "Committed", 1, "new profile");
         Check(SaveManager.Read(root).Slots.Single().Name == "Committed" && !Directory.Exists(work), "crash after commit retains imported profile");
         string engine = Path.Combine(root, "bin", "larp.exe");
-        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), engine, true);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), engine, true);
         StartingProcess.BeforeUserCode(engine, () => Reject(() => LocalFiles.RequireStopped(root), "starting LARP protects saves before its module list is ready"));
-        using var process = Process.Start(new ProcessStartInfo(engine, "-n 12 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
-        try
+        StartingProcess.WhileIdle(engine, () =>
         {
             Reject(() => SaveManager.Export(root, null, Path.Combine(Path.GetDirectoryName(root)!, "busy.zip"), Token), "running game guard");
             Reject(() => SavePoints.Create(root, Token), "running game blocks a new save point");
-        }
-        finally { if (!process.HasExited) process.Kill(); process.WaitForExit(); }
+        });
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
@@ -336,7 +334,8 @@ internal static partial class Program
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
-        var win = new MainWindow(new Preferences { InstallRoot = root }, new Releases(), false, home) { ShowActivated = false, ShowInTaskbar = false };
+        using var offline = new System.Net.Http.HttpClient(new OfflinePackageHandler(home));
+        var win = new MainWindow(new Preferences { InstallRoot = root }, new Releases(home,offline), false, home) { ShowActivated = false, ShowInTaskbar = false };
         win.Show();
         ((TabControl)win.FindName("Tabs")).SelectedItem = win.FindName("SavesTab");
         var list = (DataGrid)win.FindName("SaveList");
@@ -436,7 +435,8 @@ internal static partial class Program
         Slot(root, "SideSlot", 1, "before game");
         string file = Get(root, "SideSlot").Files[0];
         var prefs = new Preferences { InstallRoot = root, GameDir = game, PerformanceHud = "off" };
-        var window = new MainWindow(prefs, new Releases(home), false, home,
+        using var offline = new System.Net.Http.HttpClient(new OfflinePackageHandler(home));
+        var window = new MainWindow(prefs, new Releases(home,offline), false, home,
             [new GraphicsCard("NVIDIA GeForce RTX 2080 Ti", GpuPlatform.Nvidia, 11UL << 30)])
             { ShowActivated = false, ShowInTaskbar = false };
         window.Show();

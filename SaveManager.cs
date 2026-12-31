@@ -73,6 +73,8 @@ internal static class SaveManager
             throw new IOException("请选择存档数据与管理器工作目录以外的 ZIP 文件。");
         using var guard = LocalFiles.Lock(root);
         RequireReady(root);
+        if (SavePoints.IsRegisteredArchive(root, dest))
+            throw new IOException("无法覆盖已登记的进度备份，请另选导出文件名。");
         var inventory = NativeSaves.Scan(NativeSaves.Profile(root));
         if (name == null) RequireComplete(inventory);
         var slots = name == null ? inventory.Slots : inventory.Slots.Where(s => s.Name == name).ToList();

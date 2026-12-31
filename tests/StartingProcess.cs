@@ -28,6 +28,22 @@ internal static class StartingProcess
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
 
+    // Use an idle local shell instead of sending loopback pings or relying on a fixed timeout.
+    internal static void WhileIdle(string fixture, Action check)
+    {
+        using var process = Process.Start(new ProcessStartInfo(fixture, "/D /Q")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        }) ?? throw new InvalidOperationException("Could not start the idle test fixture.");
+        try { check(); }
+        finally
+        {
+            process.StandardInput.Close();
+            if (!process.WaitForExit(3000)) { process.Kill(); process.WaitForExit(); }
+        }
+    }
+
     internal static void BeforeUserCode(string executable, Action check)
     {
         const uint createSuspended = 0x00000004, createNoWindow = 0x08000000;
