@@ -129,7 +129,8 @@ internal static partial class VodkaChecks
         LocalFiles.Text(Path.Combine(root,LocalFiles.PrivateFolder,"manager.json"),"{}");
         LocalFiles.Text(Path.Combine(root,"controls.ini"),"profile = custom\nmove_up = Y\n");
         LocalFiles.Text(Path.Combine(game,LocalFiles.GameExe),"fixture");
-        var service=new Releases(home);
+        using var http = new HttpClient(new OfflinePackageHandler(packages));
+        var service=new Releases(home,http);
         var quiet=new Quiet();
         var links=new List<string>();
         try

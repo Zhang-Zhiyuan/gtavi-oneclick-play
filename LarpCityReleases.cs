@@ -11,7 +11,19 @@ internal sealed partial class GitHubReleases
     internal const string LarpReleases = "https://" + LarpHost + "/" + Larp + "/releases";
     internal const string LarpApi = "https://" + LarpHost + "/api/v1/repos/" + Larp + "/releases";
 
-    static bool IsTestTag(string tag) => Regex.IsMatch(tag, @"-(rc|alpha|beta)\b", RegexOptions.IgnoreCase);
+    internal static bool IsTestTag(string tag) => Regex.IsMatch(tag, @"-(rc|alpha|beta)\b", RegexOptions.IgnoreCase);
+
+    static bool HasLarpPage(string html, int page)
+    {
+        var releases = new Uri(LarpReleases);
+        foreach (Match link in Regex.Matches(html, """\bhref\s*=\s*["']([^"']+)["']""", RegexOptions.IgnoreCase))
+        {
+            var href = WebUtility.HtmlDecode(link.Groups[1].Value);
+            if (Uri.TryCreate(releases, href, out var target) && target.GetLeftPart(UriPartial.Path) == LarpReleases &&
+                target.Query.TrimStart('?').Split('&').Contains($"page={page}")) return true;
+        }
+        return false;
+    }
 
     async Task<GitHubAsset?> LarpFromWeb(bool preview, Func<string,bool> supportsTag,
         Func<string,string,bool> matches, CancellationToken ct)
@@ -51,7 +63,7 @@ internal sealed partial class GitHubReleases
                     throw new InvalidDataException("LarpCity 发布页未提供有效的完整包大小。");
                 return best with { Bytes = file.Content.Headers.ContentLength.Value };
             }
-            if (!html.Contains($"/{Larp}/releases?page={page+1}&",StringComparison.Ordinal)) break;
+            if (!HasLarpPage(html, page + 1)) break;
         }
         return null;
     }

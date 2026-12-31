@@ -201,11 +201,18 @@ internal sealed class LauncherUpdate(Releases releases)
     }
     internal static bool RestoreOriginal(string target, string previousHash, string? backup, string expectedHash)
     {
-        string current=LocalFiles.Hash(target);
-        if (current==previousHash) return true;
-        if (!current.Equals(expectedHash,StringComparison.OrdinalIgnoreCase) || backup==null || !File.Exists(backup) ||
-            LocalFiles.Hash(backup)!=previousHash) return false;
-        File.Replace(backup,target,null,true);
+        LocalFiles.NoLinks(target);
+        string? current;
+        try { current=LocalFiles.Hash(target); }
+        catch (FileNotFoundException) { current=null; }
+        if (string.Equals(current,previousHash,StringComparison.OrdinalIgnoreCase)) return true;
+        if (current!=null && !current.Equals(expectedHash,StringComparison.OrdinalIgnoreCase)) return false;
+        if (backup==null || !File.Exists(backup)) return false;
+        LocalFiles.NoLinks(backup);
+        if (!LocalFiles.Hash(backup).Equals(previousHash,StringComparison.OrdinalIgnoreCase)) return false;
+        // If a different installation reappears, never overwrite it on the missing-file path.
+        if (current==null) File.Move(backup,target,overwrite:false);
+        else File.Replace(backup,target,null,true);
         return true;
     }
     static bool ImageRunning(string path)

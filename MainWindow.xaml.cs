@@ -858,32 +858,45 @@ public partial class MainWindow : Window
             LauncherStatus.ToolTip="上次核对 "+launcherOffer.Checked.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         else LauncherStatus.ToolTip=null;
         UpdateLauncherButton.Visibility=launcherOffer?.IsNewer==true && launcherError==null ? Visibility.Visible : Visibility.Collapsed;
-        UpdateLauncherButton.IsEnabled=!busy && launcherChecking==null;
+        UpdateLauncherButton.IsEnabled=!busy && launcherChecking==null && launcherError==null;
+    }
+    async Task<LauncherOffer?> RefreshLauncherOffer(CancellationToken ct)
+    {
+        try
+        {
+            var fresh=await launcherUpdates.Check(ct);
+            launcherOffer=fresh;
+            launcherFromCache=false;
+            launcherError=null;
+            return fresh;
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested) { throw; }
+        catch(Exception ex)
+        {
+            launcherError=ex.Message;
+            return null;
+        }
     }
     async Task CheckLauncher(bool automatic)
     {
         if(launcherChecking!=null || automatic && launcherError==null && launcherOffer!=null && LauncherUpdate.Recent(launcherOffer.Checked)) return;
         using var operation=new CancellationTokenSource();
         launcherChecking=operation;
-        launcherError=null;
         Refresh();
-        try { launcherOffer=await launcherUpdates.Check(operation.Token); launcherFromCache=false; }
+        try { await RefreshLauncherOffer(operation.Token); }
         catch(OperationCanceledException) when(operation.IsCancellationRequested) { }
-        catch(Exception ex) { launcherError=ex.Message; }
         finally { launcherChecking=null; if(!closing) Refresh(); }
     }
     async void UpdateLauncher_Click(object sender,RoutedEventArgs e)
     {
-        if(busy || launcherOffer?.IsNewer!=true) return;
+        if(busy || launcherChecking!=null || launcherError!=null || launcherOffer?.IsNewer!=true) return;
         bool handoff=false;
         string result="";
         await Work(async (progress,ct)=>
         {
             progress.Report(new("正在核对启动器的最新正式 Release…"));
-            var offer=await launcherUpdates.Check(ct);
-            launcherOffer=offer;
-            launcherFromCache=false;
-            if(!offer.IsNewer) { result="本机启动器已是最新版。";return; }
+            var offer=await RefreshLauncherOffer(ct) ?? throw new IOException(launcherError);
+            if(!offer.IsNewer) { result="本机启动器无需更新。";return; }
             var cached=await launcherUpdates.Download(offer,progress,ct);
             progress.Report(new("正在准备替换启动器并重启…"));
             await Task.Run(()=>LauncherUpdate.HandOff(cached,offer,ct),ct);

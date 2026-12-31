@@ -44,6 +44,16 @@ internal static partial class UpdateChecks
     static string RuntimeName(string tag) => "larp-"+tag+"-windows-FULL.zip";
     static async Task PortableFeeds(string home)
     {
+        foreach (string key in new[] { "continued", "reborn", "anachronic", "lmb", "clancy" })
+        {
+            var pin = VodkaRuntime.Baseline(key)!;
+            string alias = "v0" + pin.Tag[1..];
+            var changed = pin with { Tag=alias, Name=VodkaRuntime.Package(key, alias), Sha256=Hash };
+            try { VodkaRuntime.Offer(key, changed); throw new Exception("accepted repack of " + key); }
+            catch (InvalidDataException) { }
+            Check(ReleaseInfo.CompareVersions(alias, pin.Tag)==0 && VodkaRuntime.Offer(key, pin)==pin,
+                key+" rejects same-version replacements even when the tag contains leading zeroes");
+        }
         foreach (string key in new[] { "tequila", "emu" })
         {
             var stub = new Stub(_ => throw new Exception("an archived engine attempted a network request"));
@@ -272,7 +282,7 @@ internal static partial class UpdateChecks
         {
             ReleaseInfo? Pick(ReleaseInfo? version) => Releases.PreferredOffer(version,GpuPlatform.Nvidia,"preview");
             var stable = Releases.BuiltIn(GpuPlatform.Nvidia);
-            Check(Pick(null)==null && Pick(stable)==null && Pick(shortRc)==shortRc && Pick(later)==later &&
+            Check(Pick(null)==null && Pick(stable)==null && Pick(shortAmd)==null && Pick(shortRc)==shortRc && Pick(later)==later &&
                 Releases.PreferredOffer(later,GpuPlatform.Nvidia,"stable")==stable &&
                 !Releases.CanReturnToStable(shortRc.BuildTag,stable) && !Releases.CanReturnToStable("v1.4.0",stable) &&
                 Releases.CanReturnToStable("v1.5-rc.1",stable) &&
@@ -289,16 +299,29 @@ internal static partial class UpdateChecks
             "the NVIDIA package keeps the shared version without the Radeon suffix");
         const string notes = "### Shader cache impact\n- **Coming from `v1.3.1-rc.4` (any platform): NONE.**\n- **Coming from `v1.3.0` or older: FULL, once.**";
         string amdFile = "larp-v1.3.1-amd-windows-amd-FULL.zip";
-        var combined = JsonSerializer.SerializeToElement(new {
-            tag_name="v1.3.1", draft=false, prerelease=false, published_at="2026-12-11T00:00:00Z", body=notes,
+        JsonElement WithNotes(string body) => JsonSerializer.SerializeToElement(new {
+            tag_name="v1.3.1", draft=false, prerelease=false, published_at="2026-12-11T00:00:00Z", body,
             assets=new[] { Asset(amdFile,123,"sha256:"+Hash), Asset(RuntimeName("v1.3.1"),234,"sha256:"+Hash) }
         });
+        var combined = WithNotes(notes);
         var amd = Releases.SelectRelease(combined, false, GpuPlatform.Amd)!;
         var nv = Releases.SelectRelease(combined, false, GpuPlatform.Nvidia)!;
         Check(!amd.SeparateCache("v1.3.1-amd-rc.4") && !nv.SeparateCache("v1.3.1-rc.4") &&
             amd.SeparateCache("v1.3.1-rc.4") && nv.SeparateCache("v1.3.1-amd-rc.4") &&
             amd.SeparateCache("v1.3.0-amd") && nv.SeparateCache("v1.3.0") && nv.SeparateCache("v1.3.1-rc.3"),
             "per-version cache reuse requires the exact compatible source and the same GPU platform");
+        const string more = "\n- Coming from v1.3.1-rc.3 (any platform): NONE.\n- Coming from v1.3.1-rc.2: NONE.";
+        var several = WithNotes(notes + more + "\n### Older releases\n- Coming from v1.3.1-rc.1: NONE.");
+        var multiNv = Releases.SelectRelease(several,false,GpuPlatform.Nvidia)!;
+        var multiAmd = Releases.SelectRelease(several,false,GpuPlatform.Amd)!;
+        Check(!multiNv.SeparateCache("v1.3.1-rc.4") && !multiNv.SeparateCache("v1.3.1-rc.3") &&
+            !multiAmd.SeparateCache("v1.3.1-amd-rc.3") && !multiNv.SeparateCache("v1.3.1-rc.2") &&
+            multiAmd.SeparateCache("v1.3.1-amd-rc.2") && multiNv.SeparateCache("v1.3.1-rc.1"),
+            "all explicit cache reuse rules apply within the section and only to their named platforms");
+        var conflict = WithNotes(notes + more + "\n- Coming from v1.3.1-rc.3 (any platform): FULL.\n- Coming from v1.3.1-rc.2: unknown");
+        var restrictedCache = Releases.SelectRelease(conflict,false,GpuPlatform.Nvidia)!;
+        Check(!restrictedCache.SeparateCache("v1.3.1-rc.4") && restrictedCache.SeparateCache("v1.3.1-rc.3") &&
+            restrictedCache.SeparateCache("v1.3.1-rc.2"),"conflicting or unknown cache rules prevent accidental reuse");
         string larpPrefix="/" + GitHubReleases.Larp + "/releases/";
         using var website = new HttpClient(new Stub(request =>
         {
@@ -308,13 +331,16 @@ internal static partial class UpdateChecks
             var embedded = Releases.BuiltIn(GpuPlatform.Amd);
             if (uri.AbsolutePath.EndsWith("SHA256SUMS.txt")) return Body($"{embedded.Sha256.ToUpperInvariant()}  {amdFile}\r\n");
             if (request.Method==HttpMethod.Head) { var response=Body(""); response.Content.Headers.ContentLength=embedded.Bytes; return response; }
+            if (uri.Query=="?page=1") return Body($"<a href=\"/{GitHubReleases.Larp}/releases?page=2\">Next</a>");
+            if (uri.Query=="?page=2") return Body("<a href='?filter=all&amp;page=3'>Next</a>");
+            if (uri.Query!="?page=3") throw new Exception("unexpected LarpCity page "+uri);
             return Body($"<div class=\"release-title-wrap\"><h4><a href=\"{larpPrefix}tag/v1.3.1\">LarpCity</a></h4>" +
                 "<relative-time datetime=\"2026-12-12T00:00:00Z\"></relative-time>" +
                 "<h3>Shader cache impact</h3><ul><li><strong>Coming from <code>v1.3.1-rc.4</code> (any platform): NONE.</strong></li></ul>" +
                 $"<a href=\"{larpPrefix}download/v1.3.1/{amdFile}\">zip</a>");
         }));
         var fromWeb = await new Releases(home, website).Check("stable", default, GpuPlatform.Amd);
-        Check(fromWeb.CacheNote == amd.CacheNote, "website fallback preserves the per-version shader cache rule");
+        Check(fromWeb.CacheNote == amd.CacheNote, "website fallback follows plain and escaped page links and preserves the shader cache rule");
         await LarpCityChecks(home);
 
         string prefix="/"+GitHubReleases.Launcher+"/releases/";
@@ -388,6 +414,18 @@ internal static partial class UpdateChecks
         LocalFiles.Save(Path.Combine(home,"gitea","stable.json"),conflicting);
         Check(service.Cached("stable")==null && Releases.PreferredOffer(conflicting,pin.Platform,"stable")==pin,
             "cached metadata cannot substitute a different build of the same stable version");
+        foreach (string testTag in new[] { "v9.0-rc.1", "v9.0.0-alpha", "v9.0.0-BETA.2" })
+        {
+            var mislabeled = pin with { Tag=testTag, Asset=RuntimeName(testTag), Sha256=Hash };
+            LocalFiles.Save(Path.Combine(home,"gitea","stable.json"), new {
+                mislabeled.Tag, mislabeled.Asset, mislabeled.Bytes, mislabeled.AssetId, mislabeled.Sha256, mislabeled.CacheNote
+            });
+            var row = JsonSerializer.SerializeToElement(Row(testTag,false,"2026-12-16T22:00:53Z",
+                Asset(mislabeled.Asset,mislabeled.Bytes,"sha256:"+Hash)));
+            Check(service.Cached("stable")==null && Releases.PreferredOffer(mislabeled,pin.Platform,"stable")==pin &&
+                Releases.SelectRelease(row,false,pin.Platform)==null,
+                testTag+" stays out of stable offers even when the prerelease flag is missing or false");
+        }
         LocalFiles.Save(Path.Combine(home,"gitea","stable.json"),pin);
         Check(service.Cached("stable")==pin, "the pinned archive remains usable offline");
         using var altered=new HttpClient(new Stub(r=>r.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt")
@@ -489,10 +527,17 @@ internal static partial class UpdateChecks
         File.Replace(staged,dest,backup,true);
         Check(LauncherUpdate.RestoreOriginal(dest,original,backup,updated) && LocalFiles.Hash(dest)==original && !File.Exists(backup),
             "verified backup atomically restores a failed launcher update");
-        File.WriteAllText(backup,"original but changed");
+        File.Move(dest,backup);
+        Check(LauncherUpdate.RestoreOriginal(dest,original,backup,updated) && LocalFiles.Hash(dest)==original && !File.Exists(backup),
+            "rollback recovers a missing launcher from a verified original");
+        File.Move(dest,backup);
         File.WriteAllText(dest,"changed by another process");
         Check(!LauncherUpdate.RestoreOriginal(dest,original,backup,updated) && File.ReadAllText(dest)=="changed by another process" && File.Exists(backup),
             "rollback preserves files changed by another process");
+        File.Delete(dest);
+        File.WriteAllText(backup,"original but changed");
+        Check(!LauncherUpdate.RestoreOriginal(dest,original,backup,updated) && !File.Exists(dest) && File.Exists(backup),
+            "rollback refuses a corrupt backup even when the launcher is missing");
     }
     static void Ui(string home)
     {
@@ -523,9 +568,9 @@ internal static partial class UpdateChecks
         var check=(Button)win.FindName("CheckButton");
         var apply=(Button)win.FindName("UpdateLauncherButton");
         var message=(TextBlock)win.FindName("LauncherStatus");
-        void ClickAndWait()
+        void ClickAndWait(Button? action = null)
         {
-            check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            (action ?? check).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var stop=DateTime.UtcNow.AddSeconds(10);
             while(!check.IsEnabled && DateTime.UtcNow<stop)
                 app.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
@@ -534,6 +579,18 @@ internal static partial class UpdateChecks
         Check(check.IsEnabled,"launcher checks available without a detected GPU");
         ClickAndWait();
         Check(apply.Visibility==Visibility.Visible && message.Text.Contains(tag),"manual check offers install and restart for a newer launcher");
+        githubDown=true;
+        ClickAndWait(apply);
+        Check(apply.Visibility==Visibility.Collapsed && message.Text.Contains("失败"),
+            "an unavailable release at install time invalidates the previous launcher offer");
+        githubDown=false;
+        ClickAndWait();
+        Check(apply.Visibility==Visibility.Visible && message.Text.Contains(tag),"retry restores the update action after a failed install check");
+        tag="v1.0.0";
+        ClickAndWait(apply);
+        Check(apply.Visibility==Visibility.Collapsed && message.Text.Contains("高于正式版") &&
+            ((TextBlock)win.FindName("StatusText")).Text.Contains("无需更新"),
+            "a withdrawn release does not trigger a downgrade or label a local build as the latest release");
         tag="v"+LauncherUpdate.Current.ToString(3);ClickAndWait();
         Check(apply.Visibility==Visibility.Collapsed && message.Text.Contains("最新正式版"),"manual refresh discovers the current version and clears stale update action");
         win.Close();

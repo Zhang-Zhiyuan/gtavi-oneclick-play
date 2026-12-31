@@ -98,10 +98,12 @@ internal sealed partial class VodkaRuntime
     {
         if (engine == "vodka") return PreferredOffer(online);
         var pin = Baseline(engine)!;
-        if (online == null || ReleaseInfo.CompareVersions(online.Tag, pin.Tag) < 0) return pin;
+        if (online == null) return pin;
+        int order = ReleaseInfo.CompareVersions(online.Tag, pin.Tag);
+        if (order < 0) return pin;
         if (online.Preview || !ValidTag(online.Tag) || online.Name != Package(engine, online.Tag) ||
             !GitHubReleases.ValidHash(online.Sha256) || online.Bytes <= 0 || online.Bytes > GitHubReleases.MaxAsset ||
-            online.Tag == pin.Tag && (online.Bytes != pin.Bytes || !pin.Sha256.Equals(online.Sha256, StringComparison.OrdinalIgnoreCase)))
+            order == 0 && (online.Tag != pin.Tag || online.Bytes != pin.Bytes || !pin.Sha256.Equals(online.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"{NameFor(engine)} 完整包与发布记录不匹配。");
         if (IsLocalOnly(engine)) return pin;
         return online;

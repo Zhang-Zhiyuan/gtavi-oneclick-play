@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Net.Http;
 using LarpManager;
 
 internal static class LmbNativeChecks
@@ -20,7 +21,8 @@ internal static class LmbNativeChecks
     // Inspect real packages and launch plans only. No upstream tool or game runs.
     internal static void Run(string home,string packages)
     {
-        var service = new Releases(home);
+        using var http = new HttpClient(new OfflinePackageHandler(packages));
+        var service = new Releases(home, http);
         var quiet = new Quiet();
         var gpu = new GraphicsCard("GeForce RTX 2080 Ti",GpuPlatform.Nvidia,11UL<<30);
         string game = Path.Combine(home,"Game"), larp = Path.Combine(home,"Larp");
@@ -30,6 +32,10 @@ internal static class LmbNativeChecks
         var runtime = new VodkaRuntime(Path.Combine(home,"LMB"),service.Feed,"lmb");
         var pin = VodkaRuntime.Baseline("lmb")!;
         var archive = Path.Combine(packages,pin.Name);
+        var portable = VodkaRuntime.LmbPortable;
+        var olderArchive = Path.Combine(packages,portable.Name);
+        if (File.Exists(olderArchive))
+            runtime.Install(portable,larp,game,gpu,quiet,default,olderArchive).GetAwaiter().GetResult();
         void Install() => runtime.Install(pin,larp,game,gpu,quiet,default,archive).GetAwaiter().GetResult();
         Install();
         var build = runtime.Installed()!;
@@ -85,6 +91,22 @@ internal static class LmbNativeChecks
         Directory.CreateDirectory(Path.GetDirectoryName(pack)!);
         File.WriteAllBytes(pack,header);
         Check(runtime.LmbPrepared(build,game),"LMB recognizes a matching manifest and texture pack");
+        if (File.Exists(olderArchive))
+        {
+            var cache = Path.Combine(runtime.CacheFor(build),"compiled.test");
+            LocalFiles.Text(cache,"warm");
+            runtime.Restore(quiet,default,true);
+            Check(runtime.Installed()?.Tag == portable.Tag,"LMB restores the earlier portable installation");
+            runtime.Install(pin,larp,game,gpu,quiet,default).GetAwaiter().GetResult();
+            Check(runtime.Installed()==build && File.ReadAllText(cache)=="warm" && runtime.LmbPrepared(build,game),
+                "LMB reactivation without the ZIP preserves the prepared build, rollback and cache");
+            runtime.Restore(quiet,default,true);
+            File.Delete(Path.Combine(dir,"tools","larp-baker.exe"));
+            Install();
+            Check(runtime.Installed()==build && File.ReadAllText(cache)=="warm" && runtime.LmbPrepared(build,game) &&
+                runtime.LmbSetup(build,game).FileName==setup.FileName,
+                "LMB repairs the inactive build from the exact ZIP before reactivating its prepared output");
+        }
         string menu = Path.Combine(runtime.Data,"7952987A","menu_style.ini");
         LocalFiles.Text(menu,"other_option = keep\nconsole = series-x\n");
         var plan = Plan();
@@ -107,7 +129,8 @@ internal static class LmbNativeChecks
         var off = Plan("off");
         Check(off.Environment["LARP_MFG_UNLOCKER"]=="0" && !off.Environment.ContainsKey("LARP_MFG_UNLOCKER_DLL") &&
             off.Environment["LARP_FRAME_GENERATION"]=="off","LMB disabling frame generation disables both community providers");
-        StoryTrainer.Install(larp,quiet,default,vodka:runtime).GetAwaiter().GetResult();
+        using var trainerClient = OfflinePackageHandler.TrainerClient(packages);
+        StoryTrainer.Install(larp,quiet,default,trainerClient,runtime).GetAwaiter().GetResult();
         string mods = Path.Combine(dir,"mods");
         using (var mounted = StoryTrainer.PreparePortable(larp,official))
             Check(mounted!=null && File.Exists(Path.Combine(mods,"ViceHook.dll")) &&

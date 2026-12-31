@@ -36,6 +36,7 @@ public sealed record ReleaseInfo(string Tag, bool Preview, DateTimeOffset Publis
     public void Validate()
     {
         if(string.IsNullOrEmpty(Tag) || string.IsNullOrEmpty(Asset) || CacheNote==null || !Matches(Tag,Asset,Platform) ||
+           !Preview && GitHubReleases.IsTestTag(Tag) ||
            !GitHubReleases.ValidHash(Sha256) || AssetId<0 || Bytes<=0 || Bytes>GitHubReleases.MaxAsset)
             throw new InvalidDataException("官方发布信息或完整包的 SHA-256 不完整。");
     }
@@ -107,15 +108,15 @@ public sealed class Releases
     internal static bool CanReturnToStable(string? current, ReleaseInfo target) =>
         Packaged && target == BuiltIn(target.Platform) && current != null &&
         ReleaseInfo.Supports(current, target.Platform) &&
-        Regex.IsMatch(current, @"-(?:rc|alpha|beta)\b", RegexOptions.IgnoreCase) &&
+        GitHubReleases.IsTestTag(current) &&
         ReleaseInfo.CompareVersions(current, target.BuildTag) > 0;
 
     internal static ReleaseInfo? PreferredOffer(ReleaseInfo? online, GpuPlatform platform, string channel)
     {
         // Preview builds are available only from an explicit online channel.
-        if (channel == "preview") return online is { Preview: true } ? online : null;
+        if (channel == "preview") return online is { Preview: true } && online.Platform == platform ? online : null;
         var pin = BuiltIn(platform);
-        return online == null || online.Platform != platform || online.Preview || ConflictsWithPin(online) ||
+        return online == null || online.Platform != platform || online.Preview || GitHubReleases.IsTestTag(online.Tag) || ConflictsWithPin(online) ||
             ReleaseInfo.CompareVersions(online.BuildTag, pin.BuildTag) < 0
             ? pin : online;
     }
@@ -158,7 +159,8 @@ public sealed class Releases
     }
     static ReleaseInfo Runtime(GitHubAsset a) => new(a.Tag, a.Preview, a.Published, a.Name, a.Id, a.Bytes, a.Sha256, a.CacheNote, DateTimeOffset.UtcNow);
     internal static ReleaseInfo? SelectRelease(JsonElement root,bool preview,GpuPlatform platform) =>
-        GitHubReleases.SelectApi(root, preview, (tag,name)=>ReleaseInfo.Matches(tag,name,platform)) is {} found ? Runtime(found) : null;
+        GitHubReleases.SelectApi(root, preview, (tag,name)=>ReleaseInfo.Matches(tag,name,platform) &&
+            (preview || !GitHubReleases.IsTestTag(tag))) is {} found ? Runtime(found) : null;
 
     public async Task<ReleaseInfo> Check(string channel,CancellationToken ct,GpuPlatform platform=GpuPlatform.Nvidia)
     {

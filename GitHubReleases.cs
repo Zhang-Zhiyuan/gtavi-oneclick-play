@@ -123,16 +123,22 @@ internal sealed partial class GitHubReleases
         if (start < 0) return "";
         string header = lines[start].Trim();
         if (!header.TrimStart('#', ' ').Equals("Shader cache impact", StringComparison.OrdinalIgnoreCase)) return header;
+        var reusable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string line in lines.Skip(start + 1))
         {
             if (line.TrimStart().StartsWith('#')) break;
-            var rule = Regex.Match(line, @"^\s*-?\s*\**Coming from `?(v[\w.-]+)`?( \(any platform\))?: NONE\b", RegexOptions.IgnoreCase);
+            var rule = Regex.Match(line, @"^\s*-?\s*\**Coming from `?(v[\w.-]+)`?( \(any platform\))?:\s*(.*)$", RegexOptions.IgnoreCase);
             if (!rule.Success) continue;
             string tag = rule.Groups[1].Value;
             if (!ReleaseInfo.Supports(tag, GpuPlatform.Amd)) continue;
-            return rule.Groups[2].Success ? $"NONE from {tag} {ReleaseInfo.PlatformTag(tag, GpuPlatform.Amd)}" : $"NONE from {tag}";
+            var targets = rule.Groups[3].Value.Trim(' ', '\t', '\r', '.', '*').Equals("NONE", StringComparison.OrdinalIgnoreCase)
+                ? reusable : blocked;
+            targets.Add(tag);
+            if (rule.Groups[2].Success) targets.Add(ReleaseInfo.PlatformTag(tag, GpuPlatform.Amd));
         }
-        return header;
+        reusable.ExceptWith(blocked);
+        return reusable.Count == 0 ? header : "NONE from " + string.Join(" ", reusable);
     }
 
     internal static GitHubAsset? SelectApi(JsonElement root, bool preview, Func<string, string, bool> matches, bool hasManifest = false)

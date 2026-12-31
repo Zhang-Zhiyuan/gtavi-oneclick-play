@@ -59,7 +59,8 @@ internal sealed partial class VodkaRuntime
         value == "auto" || ((engine is "vodka" or "continued" or "reborn") && value == "ultrawide") || ResolutionsFor(engine).Contains(value);
     // VODKA accepts at most three generated frames per rendered frame.
     internal static readonly string[] DlssModes = ["2x", "3x", "4x"];
-    internal static bool ValidTag(string? tag) => tag != null && Regex.IsMatch(tag, @"\Av[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z");
+    internal static bool ValidTag(string? tag) => tag != null &&
+        Regex.IsMatch(tag, @"\Av(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z");
     internal async Task<GitHubAsset> Latest(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -77,16 +78,22 @@ internal sealed partial class VodkaRuntime
         }
         var offer = await feed.Find(GitHubReleases.Vodka, false, ValidTag,
             (tag, name) => ValidTag(tag) && name == AssetName, ct).ConfigureAwait(false);
-        if (Releases.BundledVodka?.Tag == offer.Tag && !Releases.IsBundledVodka(offer))
-            throw new InvalidDataException("VODKA 同版本在线文件与内置包的大小或校验值不一致，已停止在线更新。");
+        CheckBundledArchive(offer);
         return offer;
+    }
+
+    static void CheckBundledArchive(GitHubAsset offer)
+    {
+        if (Releases.BundledVodka is {} pin && ReleaseInfo.CompareVersions(offer.Tag, pin.Tag) == 0 &&
+            !Releases.IsBundledVodka(offer))
+            throw new InvalidDataException("VODKA 同版本文件与内置包的大小或校验值不一致，已停止更新。");
     }
 
     internal static GitHubAsset? PreferredOffer(GitHubAsset? online)
     {
         var pin = Releases.BundledVodka;
         if (pin == null) return online;
-        if (online == null || ReleaseInfo.CompareVersions(online.Tag, pin.Tag) < 0 || Releases.IsBundledVodka(online)) return pin;
+        if (online == null || ReleaseInfo.CompareVersions(online.Tag, pin.Tag) <= 0) return pin;
         return online;
     }
 
@@ -366,6 +373,7 @@ internal sealed partial class VodkaRuntime
         ct.ThrowIfCancellationRequested();
         if (offer != null && (offer.Preview || !ValidTag(offer.Tag) || offer.Name != Package(Engine, offer.Tag) || !GitHubReleases.ValidHash(offer.Sha256)))
             throw new InvalidDataException($"无效的 {Name} 正式版。");
+        if (Engine == "vodka" && offer != null) CheckBundledArchive(offer);
         bool oldLmb = Engine == "lmb" && offer == LmbPortable;
         if (oldLmb && localArchive == null)
             localArchive = adjacentArchive ?? throw new IOException($"请导入原始的 {LmbPortable.Name} 以修复便携版。");
@@ -379,28 +387,17 @@ internal sealed partial class VodkaRuntime
         RequireStopped();
         var old = ReadInstalled(out _);
         bool legacy = Engine == "lmb" || (Engine == "clancy" || UsesVodkaKeys(Engine)) && Hardware.SupportsCommunityDlssFg(card.Name);
-        if (old != null && (ExternalFrameProvider || old.LegacyFrames == legacy) && (offer == null || old.Tag == offer.Tag &&
+        bool Compatible(VodkaBuild candidate) => ExternalFrameProvider || candidate.LegacyFrames == legacy;
+        if (old != null && Compatible(old) && (offer == null || old.Tag == offer.Tag &&
             string.Equals(old.ArchiveHash, offer.Sha256, StringComparison.OrdinalIgnoreCase)))
         {
             progress.Report(new($"正在按安装清单校验 {Name} 本地运行文件…"));
             if (VerifyInstalled(old, ct)) return offer;
         }
-        if (localArchive == null && adjacentArchive != null && offer != null)
-        {
-            try
-            {
-                if (MatchesArchive(adjacentArchive, offer)) localArchive = adjacentArchive;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { /* An unavailable optional package must not block the selected online version. */ }
-            if (localArchive == null && !IsLocalOnly(Engine))
-                progress.Report(new($"未找到匹配 {Name} {offer.Tag} 的本地包，将下载所选版本。"));
-        }
-        if (IsLocalOnly(Engine) && localArchive == null)
-            throw new IOException($"{Name} 原下载已下架。请导入 {Baseline(Engine)!.Name} 以部署或修复。");
         if (offer == null)
         {
             var pin = Baseline(Engine);
+            if (IsLocalOnly(Engine)) throw new IOException($"{Name} 原下载已下架。请导入 {pin!.Name} 以部署或修复。");
             if (pin != null && (old == null || ReleaseInfo.CompareVersions(old.Tag, pin.Tag) <= 0 && !DifferentArchive(old, pin)))
                 offer = pin;
             else
@@ -413,10 +410,69 @@ internal sealed partial class VodkaRuntime
         if (old != null && DifferentArchive(old, offer))
             throw new IOException($"{Name} 同版本安装包的校验值发生变化，已保留本机版本。");
         bool upgrading = old != null && old.Tag != offer.Tag;
+        void Activate(VodkaBuild next)
+        {
+            ct.ThrowIfCancellationRequested();
+            RequireStopped();
+            if (old != null)
+            {
+                VodkaBindings.PreserveRunnerKeysLocked(this, old);
+                foreach (string settings in UserSettings)
+                {
+                    string source = Path.Combine(BuildPath(old), settings);
+                    LocalFiles.NoLinks(source);
+                    if (File.Exists(source)) LocalFiles.CopyAtomic(source, Path.Combine(BuildPath(next), settings));
+                }
+            }
+            if (upgrading) MarkCache(old!);
+            MarkCache(next);
+            ct.ThrowIfCancellationRequested();
+            LocalFiles.Save(ActivePath, next);
+        }
+        void Reactivate(VodkaBuild target)
+        {
+            Activate(target with { Rollback = old! with { Rollback = null } });
+            if (autoClean) CleanAfterActivation(progress, ct);
+        }
+        // After a rollback, Update may request the exact build already on disk.
+        // Its generated files and cache belong to that build, not to a fresh ID.
+        VodkaBuild? repairTarget = upgrading ? null : old;
+        if (upgrading && old!.Rollback is { Rollback: null } saved && saved.Tag == offer.Tag &&
+            !string.Equals(saved.Id, old.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.Equals(saved.ArchiveHash, offer.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"{Name} 同版本安装包的校验值发生变化，已保留本机版本。");
+            if (Compatible(saved))
+            {
+                LocalFiles.NoLinks(BuildPath(saved));
+                LocalFiles.NoLinks(CacheFor(saved));
+                progress.Report(new($"正在核对本机保留的 {Name} {saved.Tag} 运行文件…"));
+                if (VerifyInstalled(saved, ct))
+                {
+                    Reactivate(saved);
+                    return offer;
+                }
+                repairTarget = saved;
+            }
+        }
+        if (localArchive == null && adjacentArchive != null)
+        {
+            try
+            {
+                if (MatchesArchive(adjacentArchive, offer)) localArchive = adjacentArchive;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { /* An unavailable optional package must not block the selected online version. */ }
+            if (localArchive == null && !IsLocalOnly(Engine))
+                progress.Report(new($"未找到匹配 {Name} {offer.Tag} 的本地包，将下载所选版本。"));
+        }
+        if (IsLocalOnly(Engine) && localArchive == null)
+            throw new IOException($"{Name} 原下载已下架。请导入 {Baseline(Engine)!.Name} 以部署或修复。");
         var previous = old == null ? null : Previous(old);
         var build = new VodkaBuild(offer.Tag, Guid.NewGuid().ToString("N"), offer.Sha256, legacy)
         {
-            CacheId = upgrading && !ReusesShaderCache(old, offer) ? Guid.NewGuid().ToString("N") : old?.CacheId,
+            CacheId = repairTarget != null ? repairTarget.CacheId :
+                upgrading && !ReusesShaderCache(old, offer) ? Guid.NewGuid().ToString("N") : old?.CacheId,
             Rollback = upgrading ? old! with { Rollback = null } : previous
         };
         string stage = BuildPath(build);
@@ -456,14 +512,14 @@ internal sealed partial class VodkaRuntime
                 files.Add(Path.GetRelativePath(stage, file), LocalFiles.Hash(file));
             }
             LocalFiles.Save(Path.Combine(stage, Inventory), files);
-            if (old != null && !upgrading && (Engine == "anachronic" || NativeSetup(Engine, old.Tag)))
+            if (repairTarget != null && (Engine == "anachronic" || NativeSetup(Engine, repairTarget.Tag)))
             {
                 // A new build directory would strand locally prepared assets (up to
                 // tens of GB). A same-release repair can only restore the exact
                 // files in the verified ZIP. The worker still cleans its stage.
                 ct.ThrowIfCancellationRequested();
                 RequireStopped();
-                var installed = BuildPath(old);
+                var installed = BuildPath(repairTarget);
                 foreach (var (relative, digest) in files)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -473,23 +529,11 @@ internal sealed partial class VodkaRuntime
                     LocalFiles.CopyAtomic(LocalFiles.Inside(stage, relative), destination);
                 }
                 LocalFiles.Save(Path.Combine(installed, Inventory), files);
-                if (!VerifyInstalled(old, ct)) throw new IOException($"{Name} 运行文件未通过修复后的校验。");
+                if (!VerifyInstalled(repairTarget, ct)) throw new IOException($"{Name} 运行文件未通过修复后的校验。");
+                if (upgrading) Reactivate(repairTarget);
                 return offer;
             }
-            if (old != null)
-            {
-                VodkaBindings.PreserveRunnerKeysLocked(this, old);
-                foreach (string settings in UserSettings)
-                {
-                    string source = Path.Combine(BuildPath(old), settings);
-                    LocalFiles.NoLinks(source);
-                    if (File.Exists(source)) LocalFiles.CopyAtomic(source, Path.Combine(stage, settings));
-                }
-            }
-            ct.ThrowIfCancellationRequested();
-            if (upgrading) MarkCache(old!);
-            MarkCache(build);
-            LocalFiles.Save(ActivePath, build);
+            Activate(build);
             activated = true;
             var retired = upgrading ? previous : old;
             if (retired != null && retired.Id != build.Id && retired.Id != build.Rollback?.Id) Retire(BuildPath(retired));

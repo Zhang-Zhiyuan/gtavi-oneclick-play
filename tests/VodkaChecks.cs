@@ -211,6 +211,9 @@ internal static partial class VodkaChecks
         var runtime=new VodkaRuntime(root,service.Feed);
         var quiet=new Quiet();
         Check(!VodkaRuntime.ValidTag("../v1.2.3") && !VodkaRuntime.ValidTag("v1.2.3-beta") && VodkaRuntime.ValidTag(source.Tag),"stable release tag boundary");
+        Check(VodkaRuntime.ValidTag("v0.0.0") && VodkaRuntime.ValidTag("v12345.10.0") &&
+            new[]{"v00.9.2","v0.09.2","v0.9.02","v0.9.000","v0.9.123456"}.All(tag=>!VodkaRuntime.ValidTag(tag)),
+            "VODKA tags require canonical decimal components without leading zeroes");
         Check(VodkaRuntime.Card([Radeon])==Radeon && VodkaRuntime.Card([new("AMD Radeon RX 5700 XT", GpuPlatform.Amd), new("GeForce GTX 1080",GpuPlatform.Nvidia)])==null,"only recognized RDNA 2+ or RTX hardware passes the compatibility gate");
         Check(VodkaRuntime.Card([Old,Blackwell,Ada])==Ada,"mixed RTX machines restrict generation to native");
         Reject(()=>new VodkaRuntime(game,service.Feed).ValidateLocation(larp,game),"game directory protected");
@@ -234,6 +237,11 @@ internal static partial class VodkaChecks
             Check(VodkaRuntime.PreferredOffer(future)==future &&
                 VodkaRuntime.PreferredOffer(pin with {Id=0, Published=default, Sha256=pin.Sha256.ToUpperInvariant()})==pin,
                 "newer online VODKA wins and matching web metadata uses the embedded archive");
+            var repacked = pin with { Sha256=source.Digest };
+            Reject(()=>runtime.Install(repacked,larp,game,Ada,quiet,default).GetAwaiter().GetResult(),
+                "a conflicting first-install archive cannot bypass the bundled VODKA digest");
+            Check(source.Requests==initialRequests && !runtime.Managed && VodkaRuntime.PreferredOffer(repacked)==pin,
+                "same-version conflicts retain the pinned VODKA offer without writing or downloading");
             var v072 = new VodkaBuild("v0.7.2", Guid.NewGuid().ToString("N"),
                 "1409b689d96a380bb0b36298226e581eb538212732ccae8a753325f211e23760", true);
             var oldPin = pin with { Tag = "v0.7.3", Sha256 = "6fc2091e7f894448ae57934873c2848472aa63996b9678ff5eb25769fbb61047" };
@@ -364,8 +372,37 @@ internal static partial class VodkaChecks
         int beforeConflict=source.Requests;
         Reject(()=>runtime.Install(updated with {Sha256=new string('1',64)},larp,game,Ada,quiet,default).GetAwaiter().GetResult(),
             "same-tag VODKA with a different archive cannot replace the active build");
+        Reject(()=>runtime.Install(updated with {Tag="v0.05.6"},larp,game,Ada,quiet,default).GetAwaiter().GetResult(),
+            "alternate spelling of the installed version cannot cause a fresh activation");
         Check(source.Requests==beforeConflict && runtime.Installed()==second,
             "same-tag conflict does not download or change the activation receipt");
+        LocalFiles.Text(customized,"test"); // Restore the original shader so rollback verification can pass.
+        runtime.Restore(quiet,default,true);
+        var restored=runtime.Installed()!;
+        Check(restored.Id==first.Id && restored.Rollback?.Id==second.Id,"VODKA rollback keeps the newer build available");
+        LocalFiles.Text(oldUltrawide,"new fov");
+        Reject(()=>runtime.Install(updated with {Sha256=new string('1',64)},larp,game,Ada,quiet,default).GetAwaiter().GetResult(),
+            "a changed archive cannot replace a saved rollback target with the same tag");
+        Check(source.Requests==beforeConflict && runtime.Installed()==restored,"rollback hash conflict leaves both builds intact");
+        source.Corrupt=true;
+        Reject(()=>runtime.Install(updated,larp,game,Old,quiet,default).GetAwaiter().GetResult(),
+            "RTX 20 cannot reactivate an RTX 40 build without the required community components");
+        Check(source.Requests>beforeConflict && runtime.Installed()==restored,"an incompatible saved build still needs a verified package");
+        string savedDll=Path.Combine(runtime.BuildPath(second),"streamline","sl.common.dll");
+        LocalFiles.Text(savedDll,"xxxx");
+        Reject(()=>runtime.Install(updated,larp,game,Ada,quiet,default).GetAwaiter().GetResult(),
+            "a damaged rollback target cannot activate without a verified replacement");
+        Check(runtime.Installed()==restored,"a failed repair keeps the current release and rollback order");
+        LocalFiles.Text(savedDll,"test");
+        source.Corrupt=false;
+        source.Offline=true;
+        int beforeReuse=source.Requests;
+        runtime.Install(updated,larp,game,Ada,quiet,default).GetAwaiter().GetResult();
+        source.Offline=false;
+        Check(runtime.Installed()==second && source.Requests==beforeReuse &&
+            File.ReadAllText(Path.Combine(runtime.BuildPath(second),"ultrawide","uw-options.ini"))=="new fov",
+            "VODKA update after rollback reuses verified files offline, carries settings and retains one rollback");
+        LocalFiles.Text(customized,"custom shader");
         string? inherited=Environment.GetEnvironmentVariable("LARP_MFG_UNLOCKER");
         try
         {

@@ -89,7 +89,8 @@ internal static class RebornChecks
                 Check(!env.ContainsKey("LARP_MFG_UNLOCKER") && env["LARP_FRAME_GENERATOR"]=="dlss" && env["LARP_MNK"]=="0",
                     model+" uses official frame generation and controller input");
             }
-            StoryTrainer.Install(original,progress,default,vodka:runtime).GetAwaiter().GetResult();
+            using var trainerClient = OfflinePackageHandler.TrainerClient(folder);
+            StoryTrainer.Install(original,progress,default,trainerClient,runtime).GetAwaiter().GetResult();
             StoryTrainer.PrepareVodka(original,runtime,build,cmd);
             Check(File.Exists(Path.Combine(cmd.Environment["LARP_MODS_DIR"]!,"ViceHook.dll")),
                 "stock VISE works alongside the shared private trainer directory");
